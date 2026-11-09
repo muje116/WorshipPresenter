@@ -7,6 +7,7 @@ export type Command = {
   icon?: string
   category?: string
   keywords?: string[]
+  searchOnly?: boolean
   action: () => void
 }
 
@@ -23,10 +24,11 @@ export const CommandPalette: React.FC<Props> = ({ commands, onClose }) => {
 
   const filtered = React.useMemo(() => {
     const q = query.toLowerCase().trim()
-    if (!q) return commands
+    if (!q) return commands.filter((cmd) => !cmd.searchOnly)
+    const terms = q.split(/\s+/).filter(Boolean)
     return commands.filter((cmd) => {
       const hay = [cmd.label, cmd.description, cmd.category, ...(cmd.keywords ?? [])].join(' ').toLowerCase()
-      return hay.includes(q)
+      return terms.every((term) => hay.includes(term))
     })
   }, [commands, query])
 
@@ -83,7 +85,7 @@ export const CommandPalette: React.FC<Props> = ({ commands, onClose }) => {
           <input
             ref={inputRef}
             className="palette-input"
-            placeholder="Type a command or search…"
+            placeholder="Search commands, songs, cues, and media…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             autoComplete="off"

@@ -1,4 +1,5 @@
 import { Song, Section, ScheduleItem, Theme } from '../store'
+import { OutputLook, StageDisplayLayout } from '../../../shared/presentation'
 
 declare const window: any
 
@@ -7,6 +8,17 @@ export const dbService = {
     async getAll(): Promise<Song[]> {
       if (typeof window === 'undefined' || !window.worship?.songs?.getAll) return []
       return window.worship.songs.getAll()
+    },
+
+    async importMany(songs: Array<{ title: string; artist?: string; tempo?: number; key?: string; sections: Array<{ type: string; text: string }> }>): Promise<Song[]> {
+      if (typeof window === 'undefined' || !window.worship?.songs?.importMany) {
+        return songs.map((song, index) => ({
+          ...song,
+          id: Date.now() + index,
+          sections: song.sections.map((section, sectionIndex) => ({ ...section, id: Date.now() + index * 1000 + sectionIndex })),
+        }))
+      }
+      return window.worship.songs.importMany({ songs })
     },
 
     async create(title: string, artist?: string, tempo?: number, key?: string): Promise<Song> {
@@ -60,11 +72,11 @@ export const dbService = {
       }))
     },
 
-    async addItem(type: string, content: string): Promise<ScheduleItem> {
+    async addItem(type: string, content: string, scheduleId = 1): Promise<ScheduleItem> {
       if (typeof window === 'undefined' || !window.worship?.schedule?.addItem) {
         return { id: Date.now(), type, content }
       }
-      const item = await window.worship.schedule.addItem({ scheduleId: 1, type, content })
+      const item = await window.worship.schedule.addItem({ scheduleId, type, content })
       return {
         id: item.id,
         type: item.item_type,
@@ -82,9 +94,9 @@ export const dbService = {
       return window.worship.schedule.deleteItem({ id })
     },
 
-    async moveItems(itemIds: number[]): Promise<void> {
+    async moveItems(itemIds: number[], scheduleId = 1): Promise<void> {
       if (typeof window === 'undefined' || !window.worship?.schedule?.moveItems) return
-      return window.worship.schedule.moveItems({ scheduleId: 1, itemIds })
+      return window.worship.schedule.moveItems({ scheduleId, itemIds })
     }
   },
 
@@ -114,6 +126,40 @@ export const dbService = {
     }
   },
 
+  outputs: {
+    async getConfigs(): Promise<Array<{ id: number; role: string; resolution: string; active: boolean; name?: string; displayId?: number | null }>> {
+      if (typeof window === 'undefined' || !window.worship?.outputs?.getConfigs) return []
+      return window.worship.outputs.getConfigs()
+    },
+
+    async saveConfig(config: { id: number; role?: string; resolution?: string; active?: boolean; name?: string; displayId?: number | null }): Promise<void> {
+      if (typeof window === 'undefined' || !window.worship?.outputs?.saveConfig) return
+      await window.worship.outputs.saveConfig(config)
+    },
+
+    async getLooks(projectId = 1): Promise<Record<number, OutputLook>> {
+      if (typeof window === 'undefined' || !window.worship?.looks?.getAll) return {}
+      return window.worship.looks.getAll(projectId)
+    },
+
+    async saveLook(outputId: number, look: OutputLook, projectId = 1): Promise<void> {
+      if (typeof window === 'undefined' || !window.worship?.looks?.save) return
+      await window.worship.looks.save(outputId, look, projectId)
+    }
+  },
+
+  stageLayouts: {
+    async getAll(projectId: number): Promise<Record<number, StageDisplayLayout>> {
+      if (typeof window === 'undefined' || !window.worship?.stageLayouts?.getAll) return {}
+      return window.worship.stageLayouts.getAll(projectId)
+    },
+
+    async save(projectId: number, outputId: number, layout: Partial<StageDisplayLayout>): Promise<StageDisplayLayout> {
+      if (typeof window === 'undefined' || !window.worship?.stageLayouts?.save) return { showCurrent: true, showChords: false, showNext: true, showNotes: true, showMessage: true, showClock: true, showTimer: true, fontScale: 1 }
+      return window.worship.stageLayouts.save(projectId, outputId, layout)
+    },
+  },
+
   media: {
     async getFolders(): Promise<any[]> {
       if (typeof window === 'undefined' || !window.worship?.media?.getFolders) return []
@@ -130,9 +176,28 @@ export const dbService = {
       return window.worship.media.getAssets({ folderId, type })
     },
 
-    async createAsset(path: string, type: string, name: string, duration?: number | null, folderId?: number | null, thumbnail?: string): Promise<any> {
+    async createAsset(path: string, type: string, name: string, duration?: number | null, folderId?: number | null, thumbnail?: string, tags?: string[]): Promise<any> {
       if (typeof window === 'undefined' || !window.worship?.media?.createAsset) return
-      return window.worship.media.createAsset({ path, type, name, duration, folderId, thumbnail })
+      return window.worship.media.createAsset({ path, type, name, duration, folderId, thumbnail, tags })
+    },
+
+    async createAssets(assets: Array<{ path: string; type: string; name: string; duration?: number | null; folderId?: number | null; thumbnail?: string; tags?: string[] }>): Promise<any[]> {
+      if (typeof window === 'undefined' || !window.worship?.media?.createAssets) {
+        const imported: any[] = []
+        for (const asset of assets) imported.push(await dbService.media.createAsset(asset.path, asset.type, asset.name, asset.duration, asset.folderId, asset.thumbnail, asset.tags))
+        return imported
+      }
+      return window.worship.media.createAssets({ assets })
+    },
+
+    async updateAsset(args: { id: number; name?: string; path?: string; tags?: string[]; folderId?: number | null }): Promise<any> {
+      if (typeof window === 'undefined' || !window.worship?.media?.updateAsset) return
+      return window.worship.media.updateAsset(args)
+    },
+
+    async getAssetInfo(filePath: string): Promise<{ exists: boolean; size: number; modifiedAt: number | null }> {
+      if (typeof window === 'undefined' || !window.worship?.media?.getAssetInfo) return { exists: true, size: 0, modifiedAt: null }
+      return window.worship.media.getAssetInfo(filePath)
     },
 
     async deleteAsset(id: number): Promise<void> {

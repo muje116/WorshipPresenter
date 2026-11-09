@@ -8,6 +8,16 @@ exports.dbService = {
                 return [];
             return window.worship.songs.getAll();
         },
+        async importMany(songs) {
+            if (typeof window === 'undefined' || !window.worship?.songs?.importMany) {
+                return songs.map((song, index) => ({
+                    ...song,
+                    id: Date.now() + index,
+                    sections: song.sections.map((section, sectionIndex) => ({ ...section, id: Date.now() + index * 1000 + sectionIndex })),
+                }));
+            }
+            return window.worship.songs.importMany({ songs });
+        },
         async create(title, artist, tempo, key) {
             if (typeof window === 'undefined' || !window.worship?.songs?.create) {
                 return { id: Date.now(), title, artist, sections: [{ id: 1, type: 'Verse', text: '[C]Verse text' }] };
@@ -57,11 +67,11 @@ exports.dbService = {
                 content: item.content
             }));
         },
-        async addItem(type, content) {
+        async addItem(type, content, scheduleId = 1) {
             if (typeof window === 'undefined' || !window.worship?.schedule?.addItem) {
                 return { id: Date.now(), type, content };
             }
-            const item = await window.worship.schedule.addItem({ scheduleId: 1, type, content });
+            const item = await window.worship.schedule.addItem({ scheduleId, type, content });
             return {
                 id: item.id,
                 type: item.item_type,
@@ -78,10 +88,10 @@ exports.dbService = {
                 return;
             return window.worship.schedule.deleteItem({ id });
         },
-        async moveItems(itemIds) {
+        async moveItems(itemIds, scheduleId = 1) {
             if (typeof window === 'undefined' || !window.worship?.schedule?.moveItems)
                 return;
-            return window.worship.schedule.moveItems({ scheduleId: 1, itemIds });
+            return window.worship.schedule.moveItems({ scheduleId, itemIds });
         }
     },
     themes: {
@@ -110,6 +120,40 @@ exports.dbService = {
             });
         }
     },
+    outputs: {
+        async getConfigs() {
+            if (typeof window === 'undefined' || !window.worship?.outputs?.getConfigs)
+                return [];
+            return window.worship.outputs.getConfigs();
+        },
+        async saveConfig(config) {
+            if (typeof window === 'undefined' || !window.worship?.outputs?.saveConfig)
+                return;
+            await window.worship.outputs.saveConfig(config);
+        },
+        async getLooks(projectId = 1) {
+            if (typeof window === 'undefined' || !window.worship?.looks?.getAll)
+                return {};
+            return window.worship.looks.getAll(projectId);
+        },
+        async saveLook(outputId, look, projectId = 1) {
+            if (typeof window === 'undefined' || !window.worship?.looks?.save)
+                return;
+            await window.worship.looks.save(outputId, look, projectId);
+        }
+    },
+    stageLayouts: {
+        async getAll(projectId) {
+            if (typeof window === 'undefined' || !window.worship?.stageLayouts?.getAll)
+                return {};
+            return window.worship.stageLayouts.getAll(projectId);
+        },
+        async save(projectId, outputId, layout) {
+            if (typeof window === 'undefined' || !window.worship?.stageLayouts?.save)
+                return { showCurrent: true, showChords: false, showNext: true, showNotes: true, showMessage: true, showClock: true, showTimer: true, fontScale: 1 };
+            return window.worship.stageLayouts.save(projectId, outputId, layout);
+        },
+    },
     media: {
         async getFolders() {
             if (typeof window === 'undefined' || !window.worship?.media?.getFolders)
@@ -126,10 +170,29 @@ exports.dbService = {
                 return [];
             return window.worship.media.getAssets({ folderId, type });
         },
-        async createAsset(path, type, name, duration, folderId, thumbnail) {
+        async createAsset(path, type, name, duration, folderId, thumbnail, tags) {
             if (typeof window === 'undefined' || !window.worship?.media?.createAsset)
                 return;
-            return window.worship.media.createAsset({ path, type, name, duration, folderId, thumbnail });
+            return window.worship.media.createAsset({ path, type, name, duration, folderId, thumbnail, tags });
+        },
+        async createAssets(assets) {
+            if (typeof window === 'undefined' || !window.worship?.media?.createAssets) {
+                const imported = [];
+                for (const asset of assets)
+                    imported.push(await exports.dbService.media.createAsset(asset.path, asset.type, asset.name, asset.duration, asset.folderId, asset.thumbnail, asset.tags));
+                return imported;
+            }
+            return window.worship.media.createAssets({ assets });
+        },
+        async updateAsset(args) {
+            if (typeof window === 'undefined' || !window.worship?.media?.updateAsset)
+                return;
+            return window.worship.media.updateAsset(args);
+        },
+        async getAssetInfo(filePath) {
+            if (typeof window === 'undefined' || !window.worship?.media?.getAssetInfo)
+                return { exists: true, size: 0, modifiedAt: null };
+            return window.worship.media.getAssetInfo(filePath);
         },
         async deleteAsset(id) {
             if (typeof window === 'undefined' || !window.worship?.media?.deleteAsset)

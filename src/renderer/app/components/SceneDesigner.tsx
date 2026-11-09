@@ -1,0 +1,1059 @@
+import React from 'react'
+import { presentationService } from '../services/presentations'
+import { AUDIO_BUSES, AudioBus, PresentationElement, PresentationElementType, PresentationFillLayer, PresentationGradientStop, PresentationScene, PresentationSceneSummary, PresentationTemplate, presentationElementFilter, presentationFillLayers, presentationGradientStops, presentationMaskClipPath, ShowCue, withTemplateElementKeys } from '../../../shared/presentation'
+import { DynamicText, SceneShapeFill, SceneVideoElement } from './OutputView'
+import { richTextToPlainText } from './RichText'
+import { AppIcon } from './ui'
+
+declare const window: any
+
+type Props = {
+  projectId: number | null
+  cues: ShowCue[]
+}
+
+const DEFAULT_CANVAS = { width: 1920, height: 1080 }
+const ELEMENT_TYPES: Array<{ type: PresentationElementType; label: string }> = [
+  { type: 'text', label: 'Text' },
+  { type: 'scripture', label: 'Scripture' },
+  { type: 'image', label: 'Image' },
+  { type: 'video', label: 'Video' },
+  { type: 'shape', label: 'Shape' },
+  { type: 'timer', label: 'Timer' },
+  { type: 'audio', label: 'Audio' },
+  { type: 'overlay', label: 'Overlay' },
+]
+
+const blankScene = (projectId: number, cueId: number | null): PresentationScene => ({
+  version: 1,
+  projectId,
+  cueId,
+  title: 'New Slide',
+  canvas: { ...DEFAULT_CANVAS },
+  theme: { bg: '#101a2b', color: '#ffffff' },
+  layers: [{ name: 'Main', visible: true, locked: false, opacity: 1, blendMode: 'normal', elements: [] }],
+})
+
+const readText = (element: PresentationElement) => String(element.content.text || '')
+const readString = (element: PresentationElement, key: string, fallback = '') => String(element.content[key] ?? fallback)
+const readNumber = (element: PresentationElement, key: string, fallback: number) => Number(element.content[key] ?? fallback)
+const isGenericSceneTitle = (title: string) => !title.trim() || /^(?:untitled|new\s+slide|slide)(?:\s+\d+)?$/i.test(title.trim())
+const sceneAutoLabel = (scene: PresentationScene) => {
+  const visibleElements = scene.layers.flatMap((layer) => layer.visible ? layer.elements.filter((element) => element.visible) : [])
+  const textElement = visibleElements.find((element) => (element.type === 'text' || element.type === 'scripture') && !/reference/i.test(element.name || '') && readText(element).trim())
+    || visibleElements.find((element) => (element.type === 'text' || element.type === 'scripture') && readText(element).trim())
+  let candidate = textElement
+    ? richTextToPlainText(readText(textElement)).split(/\r?\n/).map((line) => line.trim()).find(Boolean) || ''
+    : ''
+  if (!candidate) {
+    const mediaElement = visibleElements.find((element) => element.type === 'image' || element.type === 'video')
+    if (mediaElement) {
+      const source = readString(mediaElement, 'src')
+      const elementName = mediaElement.name?.trim() || ''
+      candidate = source.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || (/^(image|video)$/i.test(elementName) ? '' : elementName)
+    }
+  }
+  const normalized = candidate.replace(/\s+/g, ' ').trim()
+  const characters = Array.from(normalized)
+  return characters.length > 56 ? `${characters.slice(0, 55).join('').trimEnd()}…` : normalized
+}
+const readEffectValue = (element: PresentationElement, key: string, fallback: number, minimum: number, maximum: number) => {
+  const value = readNumber(element, key, fallback)
+  return Number.isFinite(value) ? Math.max(minimum, Math.min(maximum, value)) : fallback
+}
+const shapeFillMode = (element: PresentationElement) => {
+  const configured = readString(element, 'fillType')
+  if (['solid', 'linear', 'radial', 'image', 'custom'].includes(configured)) return configured
+  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(readString(element, 'fill', '#536dfe')) ? 'solid' : 'custom'
+}
+const shapeFillHex = (element: PresentationElement, key: 'fillColor' | 'fillEndColor', fallback: string) => {
+  const legacyFill = key === 'fillColor' ? readString(element, 'fill', fallback) : fallback
+  const value = readString(element, key, legacyFill)
+  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value) ? value : fallback
+}
+type TemplateUpdateReview = {
+  templateId: number
+  templateName: string
+  scene: PresentationScene
+  dependents: PresentationSceneSummary[]
+  selectedIds: number[]
+}
+
+export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
+  const [scenes, setScenes] = React.useState<PresentationSceneSummary[]>([])
+  const [templates, setTemplates] = React.useState<PresentationTemplate[]>([])
+  const [scene, setScene] = React.useState<PresentationScene | null>(null)
+  const [selectedSceneId, setSelectedSceneId] = React.useState<number | null>(null)
+  const [selectedElementId, setSelectedElementId] = React.useState<number | null>(null)
+  const [selectedElementIds, setSelectedElementIds] = React.useState<number[]>([])
+  const [selectedLayerIndex, setSelectedLayerIndex] = React.useState(0)
+  const [selectedCueId, setSelectedCueId] = React.useState<number | null>(cues[0]?.id ?? null)
+  const [dragSession, setDragSession] = React.useState<{ mode: 'move' | 'resize'; startX: number; startY: number; initial: PresentationElement[]; before: PresentationScene } | null>(null)
+  const [undoStack, setUndoStack] = React.useState<PresentationScene[]>([])
+  const [redoStack, setRedoStack] = React.useState<PresentationScene[]>([])
+  const [projectHistory, setProjectHistory] = React.useState<{ canUndo: boolean; canRedo: boolean; undoLabel: string | null; redoLabel: string | null }>({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null })
+  const [busy, setBusy] = React.useState(false)
+  const [status, setStatus] = React.useState('')
+  const [templateUpdateReview, setTemplateUpdateReview] = React.useState<TemplateUpdateReview | null>(null)
+  const canvasRef = React.useRef<HTMLDivElement | null>(null)
+  const sceneRef = React.useRef<PresentationScene | null>(null)
+  const persistedSceneJson = React.useRef<string | null>(null)
+
+  const selectedElement = scene?.layers[selectedLayerIndex]?.elements.find((element) => element.id === selectedElementId) || null
+  const hasUnsavedSceneChanges = Boolean(scene && selectedSceneId != null && persistedSceneJson.current !== JSON.stringify(scene))
+
+  const replaceScene = (next: PresentationScene | null) => {
+    sceneRef.current = next
+    setScene(next)
+  }
+
+  const refreshScenes = React.useCallback(async () => {
+    if (!projectId) {
+      setScenes([])
+      setProjectHistory({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null })
+      persistedSceneJson.current = null
+      replaceScene(null)
+      setSelectedSceneId(null)
+      setUndoStack([])
+      setRedoStack([])
+      return
+    }
+    try {
+      const [rows, templateRows, history] = await Promise.all([presentationService.listScenes(projectId), presentationService.listTemplates(projectId), presentationService.getHistoryStatus(projectId)])
+      setScenes(rows)
+      setTemplates(templateRows)
+      setProjectHistory(history)
+    } catch (error) {
+      setStatus(String(error))
+    }
+  }, [projectId])
+
+  React.useEffect(() => {
+    replaceScene(null)
+    persistedSceneJson.current = null
+    setUndoStack([])
+    setRedoStack([])
+    setSelectedSceneId(null)
+    setSelectedElementId(null)
+    setSelectedCueId(cues[0]?.id ?? null)
+    void refreshScenes()
+  }, [projectId, refreshScenes])
+
+  React.useEffect(() => {
+    if (selectedSceneId == null) return
+    let cancelled = false
+    presentationService.getScene(selectedSceneId).then((loaded) => {
+      if (cancelled) return
+      replaceScene(loaded)
+      persistedSceneJson.current = JSON.stringify(loaded)
+      setUndoStack([])
+      setRedoStack([])
+      setSelectedCueId(loaded.cueId ?? null)
+      setSelectedLayerIndex(0)
+      setSelectedElementId(null)
+      setSelectedElementIds([])
+      setStatus('Scene loaded')
+    }).catch((error) => setStatus(String(error)))
+    return () => { cancelled = true }
+  }, [selectedSceneId])
+
+  const updateScene = (update: (current: PresentationScene) => PresentationScene, recordHistory = true) => {
+    const currentScene = sceneRef.current
+    if (!currentScene) return
+    const next = update(currentScene)
+    if (next === currentScene) return
+    if (recordHistory) {
+      setUndoStack((current) => [...current, currentScene].slice(-50))
+      setRedoStack([])
+    }
+    replaceScene(next)
+  }
+
+  const undoScene = () => {
+    const currentScene = sceneRef.current
+    if (!currentScene || !undoStack.length) return
+    setRedoStack((current) => [...current, currentScene].slice(-50))
+    replaceScene(undoStack[undoStack.length - 1])
+    setUndoStack((current) => current.slice(0, -1))
+  }
+
+  const redoScene = () => {
+    const currentScene = sceneRef.current
+    if (!currentScene || !redoStack.length) return
+    setUndoStack((current) => [...current, currentScene].slice(-50))
+    replaceScene(redoStack[redoStack.length - 1])
+    setRedoStack((current) => current.slice(0, -1))
+  }
+
+  const applyProjectHistory = async (direction: 'undo' | 'redo') => {
+    if (!projectId || busy) return
+    const label = direction === 'undo' ? projectHistory.undoLabel : projectHistory.redoLabel
+    setBusy(true)
+    try {
+      const history = direction === 'undo'
+        ? await presentationService.undoProject(projectId)
+        : await presentationService.redoProject(projectId)
+      setProjectHistory(history)
+      await refreshScenes()
+      if (selectedSceneId != null) {
+        try {
+          const restored = await presentationService.getScene(selectedSceneId)
+          replaceScene(restored)
+          persistedSceneJson.current = JSON.stringify(restored)
+          setSelectedCueId(restored.cueId ?? null)
+        } catch {
+          replaceScene(null)
+          persistedSceneJson.current = null
+        }
+      }
+      setUndoStack([])
+      setRedoStack([])
+      setStatus(`${direction === 'undo' ? 'Undid' : 'Redid'} saved change${label ? `: ${label}` : ''}`)
+    } catch (error) {
+      setStatus(`Project ${direction} failed: ${String(error)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const finishElementGesture = () => {
+    const currentScene = sceneRef.current
+    if (dragSession && currentScene && currentScene !== dragSession.before) {
+      setUndoStack((current) => [...current, dragSession.before].slice(-50))
+      setRedoStack([])
+    }
+    setDragSession(null)
+  }
+
+  const cancelElementGesture = () => {
+    if (dragSession && sceneRef.current !== dragSession.before) replaceScene(dragSession.before)
+    setDragSession(null)
+  }
+
+  React.useEffect(() => {
+    const handleUndoKeys = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.matches('input, textarea, select, [contenteditable="true"]')) return
+      if (!(event.ctrlKey || event.metaKey)) return
+      if (event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) redoScene()
+        else undoScene()
+      } else if (event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        redoScene()
+      }
+    }
+    window.addEventListener('keydown', handleUndoKeys)
+    return () => window.removeEventListener('keydown', handleUndoKeys)
+  }, [scene, undoStack, redoStack])
+
+  const updateElement = (elementId: number, patch: Partial<PresentationElement>) => {
+    updateScene((current) => ({
+      ...current,
+      layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : {
+        ...layer,
+        elements: layer.elements.map((element) => element.id === elementId ? { ...element, ...patch } : element),
+      }),
+    }))
+  }
+
+  const updateElementContent = (elementId: number, key: string, value: unknown) => {
+    updateScene((current) => ({
+      ...current,
+      layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : {
+        ...layer,
+        elements: layer.elements.map((element) => element.id === elementId
+          ? { ...element, content: { ...element.content, [key]: value } }
+          : element),
+      }),
+    }))
+  }
+
+  const updateElementContents = (elementId: number, patch: Record<string, unknown>) => {
+    updateScene((current) => ({
+      ...current,
+      layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : {
+        ...layer,
+        elements: layer.elements.map((element) => element.id === elementId
+          ? { ...element, content: { ...element.content, ...patch } }
+          : element),
+      }),
+    }))
+  }
+
+  const updateLayer = (index: number, patch: Partial<PresentationScene['layers'][number]>) => {
+    updateScene((current) => ({ ...current, layers: current.layers.map((layer, i) => i === index ? { ...layer, ...patch } : layer) }))
+  }
+
+  const moveLayer = (from: number, to: number) => {
+    if (!scene || to < 0 || to >= scene.layers.length) return
+    updateScene((current) => {
+      const layers = current.layers.slice()
+      const [moved] = layers.splice(from, 1)
+      layers.splice(to, 0, moved)
+      return { ...current, layers }
+    })
+    setSelectedLayerIndex(to)
+  }
+
+  const selectElement = (element: PresentationElement, multi: boolean) => {
+    if (element.id == null) return
+    if (!multi) {
+      setSelectedElementIds([element.id])
+      setSelectedElementId(element.id)
+      return
+    }
+    setSelectedElementIds((current) => {
+      const next = current.includes(element.id!) ? current.filter((id) => id !== element.id) : [...current, element.id!]
+      setSelectedElementId(next[next.length - 1] ?? null)
+      return next
+    })
+  }
+
+  const autoLabelSlide = () => {
+    if (!scene) return
+    const label = sceneAutoLabel(scene)
+    if (!label) {
+      setStatus('Add visible text or media before auto-labeling this slide')
+      return
+    }
+    updateScene((current) => ({ ...current, title: label }))
+    setStatus('Slide label generated from its visible content')
+  }
+
+  const autoLabelCueSlides = async () => {
+    if (!projectId || selectedCueId == null) {
+      setStatus('Choose a playlist cue before labeling its slides')
+      return
+    }
+    const cueId = selectedCueId
+    const activeScene = sceneRef.current
+    const cueScenes = scenes.filter((item) => item.cueId === cueId)
+    if (!cueScenes.length && !(activeScene && activeScene.id == null && activeScene.cueId === cueId)) {
+      setStatus('No saved slides are linked to this cue')
+      return
+    }
+    setBusy(true)
+    setStatus('Finding untitled slides…')
+    try {
+      const loadedScenes = await Promise.all(cueScenes.map((item) =>
+        activeScene && item.id === activeScene.id ? Promise.resolve(activeScene) : presentationService.getScene(item.id),
+      ))
+      if (activeScene && activeScene.id == null && activeScene.cueId === cueId) loadedScenes.push(activeScene)
+      const updates = loadedScenes.flatMap((candidate) => {
+        if (!isGenericSceneTitle(candidate.title)) return []
+        const title = sceneAutoLabel(candidate)
+        return title ? [{ ...candidate, projectId, cueId, title }] : []
+      })
+      if (!updates.length) {
+        setStatus('No untitled slides with visible text or media found for this cue')
+        return
+      }
+      if (updates.length > 500) {
+        setStatus('This cue has more than 500 untitled slides; narrow the selection before labeling')
+        return
+      }
+      const savedScenes = await presentationService.saveSceneSet(updates)
+      const updatedAt = new Date().toISOString()
+      setScenes((current) => {
+        const byId = new Map(current.map((item) => [item.id, item]))
+        savedScenes.forEach((saved) => {
+          if (saved.id == null) return
+          byId.set(saved.id, { id: saved.id, projectId, cueId: saved.cueId ?? null, title: saved.title, updatedAt })
+        })
+        return [...byId.values()].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+      })
+      const activeIndex = activeScene?.id == null && activeScene
+        ? updates.findIndex((item) => item.id == null && item.cueId === cueId && item.title === sceneAutoLabel(activeScene))
+        : -1
+      const savedActive = activeScene?.id != null
+        ? savedScenes.find((item) => item.id === activeScene.id)
+        : activeIndex >= 0 ? savedScenes[activeIndex] : undefined
+      if (savedActive) {
+        replaceScene(savedActive)
+        persistedSceneJson.current = JSON.stringify(savedActive)
+        setSelectedSceneId(savedActive.id ?? null)
+        setUndoStack([])
+        setRedoStack([])
+      }
+      setStatus(`Auto-labeled and saved ${savedScenes.length} slide${savedScenes.length === 1 ? '' : 's'} for this cue`)
+    } catch (error) {
+      setStatus(`Could not auto-label cue slides: ${String(error)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const addElement = (type: PresentationElementType) => {
+    if (!scene) return
+    const id = Date.now() + Math.floor(Math.random() * 1000)
+    const content: Record<string, unknown> = type === 'shape'
+      ? { text: '', fill: '#536dfe', borderRadius: 24 }
+      : type === 'image' || type === 'video'
+        ? { src: '', fit: 'cover' }
+        : type === 'audio'
+          ? { src: '', controls: true, loop: false }
+        : type === 'timer'
+          ? { text: '05:00', fontSize: 112 }
+          : { text: type === 'scripture' ? 'Add scripture passage' : type === 'overlay' ? 'Overlay text' : 'Edit text', fontSize: 72, color: '#ffffff', fontFamily: 'Manrope', fontWeight: 700, align: 'center' }
+    const element: PresentationElement = {
+      id,
+      type,
+      name: `${type[0].toUpperCase()}${type.slice(1)}`,
+      x: 260 + (scene.layers[selectedLayerIndex]?.elements.length || 0) * 28,
+      y: 210 + (scene.layers[selectedLayerIndex]?.elements.length || 0) * 26,
+      width: type === 'shape' ? 580 : type === 'audio' ? 180 : type === 'image' || type === 'video' ? 720 : 1280,
+      height: type === 'shape' ? 300 : type === 'audio' ? 100 : type === 'image' || type === 'video' ? 405 : 250,
+      rotation: 0,
+      visible: true,
+      locked: false,
+      opacity: 1,
+      content,
+    }
+    updateScene((current) => ({
+      ...current,
+      layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : { ...layer, elements: [...layer.elements, element] }),
+    }))
+    setSelectedElementId(id)
+    setSelectedElementIds([id])
+  }
+
+  const addLayer = () => {
+    if (!scene) return
+    updateScene((current) => ({ ...current, layers: [...current.layers, { name: `Layer ${current.layers.length + 1}`, visible: true, locked: false, opacity: 1, blendMode: 'normal', elements: [] }] }))
+    setSelectedLayerIndex(scene.layers.length)
+    setSelectedElementId(null)
+  }
+
+  const startNewScene = () => {
+    if (!projectId) return
+    replaceScene(blankScene(projectId, selectedCueId))
+    persistedSceneJson.current = null
+    setUndoStack([])
+    setRedoStack([])
+    setSelectedSceneId(null)
+    setSelectedElementId(null)
+    setSelectedElementIds([])
+    setSelectedLayerIndex(0)
+    setStatus('Unsaved slide')
+  }
+
+  const save = async () => {
+    if (!scene || !projectId) return
+    setBusy(true)
+    try {
+      const saved = await presentationService.saveScene({ ...scene, projectId, cueId: selectedCueId })
+      replaceScene(saved)
+      persistedSceneJson.current = JSON.stringify(saved)
+      setSelectedSceneId(saved.id ?? null)
+      await refreshScenes()
+      setStatus('Saved')
+    } catch (error) {
+      setStatus(`Save failed: ${String(error)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const sendLive = async () => {
+    if (!scene || !projectId) return
+    setBusy(true)
+    try {
+      const [windows, outputLooks, outputConfigs, stageLayouts] = await Promise.all([
+        window.worship.outputs.list(),
+        window.worship.looks?.getAll?.(projectId) || Promise.resolve({}),
+        window.worship.outputs.getConfigs?.() || Promise.resolve([]),
+        window.worship.stageLayouts?.getAll?.(projectId) || Promise.resolve({}),
+      ])
+      const outputIds = (windows || []).map((item: any) => Number(item.id)).filter(Boolean)
+      for (const id of outputIds.length ? outputIds : [1, 2]) {
+        const config = outputConfigs.find((item: any) => item.id === id)
+        window.worship.outputs.setState(id, { scene: { ...scene, projectId, cueId: selectedCueId }, slideTitle: scene.title, theme: scene.theme, role: config?.role || 'audience', look: outputLooks[id], stageLayout: stageLayouts[id] })
+      }
+      setStatus('Sent live to outputs')
+    } catch (error) {
+      setStatus(`Could not send live: ${String(error)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const moveElement = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!scene || !dragSession || !canvasRef.current) return
+    const bounds = canvasRef.current.getBoundingClientRect()
+    const x = (event.clientX - bounds.left) / bounds.width * scene.canvas.width
+    const y = (event.clientY - bounds.top) / bounds.height * scene.canvas.height
+    const dx = x - dragSession.startX
+    const dy = y - dragSession.startY
+    if (dx === 0 && dy === 0) return
+    const origins = new Map(dragSession.initial.map((element) => [element.id, element]))
+    updateScene((current) => ({
+      ...current,
+      layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : {
+        ...layer,
+        elements: layer.elements.map((element) => {
+          const origin = origins.get(element.id)
+          if (!origin) return element
+          if (dragSession.mode === 'resize' && element.id === selectedElementId) {
+            return { ...element, width: Math.max(20, Math.round(origin.width + dx)), height: Math.max(20, Math.round(origin.height + dy)) }
+          }
+          return dragSession.mode === 'move' ? { ...element, x: Math.max(0, Math.round(origin.x + dx)), y: Math.max(0, Math.round(origin.y + dy)) } : element
+        }),
+      }),
+    }), false)
+  }
+
+  const beginElementGesture = (event: React.PointerEvent<HTMLElement>, element: PresentationElement, mode: 'move' | 'resize') => {
+    event.stopPropagation()
+    if (!scene || element.id == null) return
+    if (selectedElementId !== element.id) {
+      setSelectedElementId(element.id)
+      setSelectedElementIds([element.id])
+    }
+    const layer = scene?.layers[selectedLayerIndex]
+    if (element.locked || layer?.locked) return
+    const targets = mode === 'move' && element.groupId
+      ? (layer?.elements || []).filter((item) => item.groupId === element.groupId && !item.locked)
+      : [element]
+    if (!canvasRef.current) return
+    const bounds = canvasRef.current.getBoundingClientRect()
+    const startX = (event.clientX - bounds.left) / bounds.width * (scene?.canvas.width || DEFAULT_CANVAS.width)
+    const startY = (event.clientY - bounds.top) / bounds.height * (scene?.canvas.height || DEFAULT_CANVAS.height)
+    setDragSession({ mode, startX, startY, initial: targets, before: scene })
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  const deleteSelectedElement = () => {
+    if (!scene || selectedElementId == null) return
+    updateScene((current) => ({
+      ...current,
+      layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : {
+        ...layer,
+        elements: layer.elements.filter((element) => !selectedElementIds.includes(element.id ?? -1)),
+      }),
+    }))
+    setSelectedElementId(null)
+    setSelectedElementIds([])
+  }
+
+  const duplicateSelected = () => {
+    if (!scene || !selectedElementIds.length) return
+    const copies = scene.layers[selectedLayerIndex].elements.filter((element) => selectedElementIds.includes(element.id ?? -1)).map((element, index) => {
+      const content = { ...element.content }
+      delete content.templateKey
+      return {
+        ...element, id: Date.now() + index + Math.floor(Math.random() * 1000), groupId: null,
+        x: element.x + 32, y: element.y + 32, name: `${element.name || element.type} copy`, content,
+      }
+    })
+    updateScene((current) => ({ ...current, layers: current.layers.map((layer, index) => index === selectedLayerIndex ? { ...layer, elements: [...layer.elements, ...copies] } : layer) }))
+    setSelectedElementIds(copies.map((element) => element.id!))
+    setSelectedElementId(copies[copies.length - 1]?.id ?? null)
+  }
+
+  const groupSelected = () => {
+    if (!scene || selectedElementIds.length < 2) return
+    const groupId = `group-${Date.now()}`
+    updateScene((current) => ({ ...current, layers: current.layers.map((layer, index) => index === selectedLayerIndex ? { ...layer, elements: layer.elements.map((element) => selectedElementIds.includes(element.id ?? -1) ? { ...element, groupId } : element) } : layer) }))
+  }
+
+  const ungroupSelected = () => {
+    if (!scene || !selectedElementIds.length) return
+    const groupIds = new Set(scene.layers[selectedLayerIndex].elements.filter((element) => selectedElementIds.includes(element.id ?? -1)).map((element) => element.groupId).filter((id): id is string => Boolean(id)))
+    updateScene((current) => ({ ...current, layers: current.layers.map((layer, index) => index === selectedLayerIndex ? { ...layer, elements: layer.elements.map((element) => element.groupId && groupIds.has(element.groupId) ? { ...element, groupId: null } : element) } : layer) }))
+  }
+
+  const alignSelected = (alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => {
+    if (!scene || selectedElementIds.length < 2) return
+    const selected = scene.layers[selectedLayerIndex].elements.filter((element) => selectedElementIds.includes(element.id ?? -1))
+    const minX = Math.min(...selected.map((element) => element.x))
+    const maxX = Math.max(...selected.map((element) => element.x + element.width))
+    const minY = Math.min(...selected.map((element) => element.y))
+    const maxY = Math.max(...selected.map((element) => element.y + element.height))
+    updateScene((current) => ({ ...current, layers: current.layers.map((layer, index) => index === selectedLayerIndex ? { ...layer, elements: layer.elements.map((element) => {
+      if (!selectedElementIds.includes(element.id ?? -1)) return element
+      const x = alignment === 'left' ? minX : alignment === 'center' ? (minX + maxX - element.width) / 2 : alignment === 'right' ? maxX - element.width : element.x
+      const y = alignment === 'top' ? minY : alignment === 'middle' ? (minY + maxY - element.height) / 2 : alignment === 'bottom' ? maxY - element.height : element.y
+      return { ...element, x: Math.round(x), y: Math.round(y) }
+    }) } : layer) }))
+  }
+
+  const alignToCanvas = (alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => {
+    if (!scene || selectedElementId == null) return
+    const element = scene.layers[selectedLayerIndex]?.elements.find((item) => item.id === selectedElementId)
+    if (!element) return
+    const x = alignment === 'left' ? 0 : alignment === 'center' ? (scene.canvas.width - element.width) / 2 : alignment === 'right' ? scene.canvas.width - element.width : element.x
+    const y = alignment === 'top' ? 0 : alignment === 'middle' ? (scene.canvas.height - element.height) / 2 : alignment === 'bottom' ? scene.canvas.height - element.height : element.y
+    updateElement(selectedElementId, { x: Math.round(x), y: Math.round(y) })
+  }
+
+  const reorderSelected = (direction: -1 | 1) => {
+    if (!scene || selectedElementId == null) return
+    updateScene((current) => ({ ...current, layers: current.layers.map((layer, index) => {
+      if (index !== selectedLayerIndex) return layer
+      const elements = layer.elements.slice()
+      const from = elements.findIndex((element) => element.id === selectedElementId)
+      const to = Math.max(0, Math.min(elements.length - 1, from + direction))
+      if (from < 0 || from === to) return layer
+      const [element] = elements.splice(from, 1)
+      elements.splice(to, 0, element)
+      return { ...layer, elements }
+    }) }))
+  }
+
+  const saveAsTemplate = async () => {
+    if (!scene || !projectId) return
+    const name = window.prompt('Template name', scene.title || 'New Template')
+    if (!name?.trim()) return
+    setBusy(true)
+    try {
+      const template = await presentationService.saveTemplate(projectId, name.trim(), scene)
+      const keyedTemplate = withTemplateElementKeys(template.scene)
+      const linkedScene: PresentationScene = {
+        ...scene,
+        projectId,
+        cueId: selectedCueId,
+        metadata: { ...scene.metadata, templateId: template.id },
+        layers: scene.layers.map((layer, layerIndex) => ({
+          ...layer,
+          elements: layer.elements.map((element, elementIndex) => {
+            const templateKey = keyedTemplate.layers[layerIndex]?.elements[elementIndex]?.content.templateKey
+            return typeof templateKey === 'string' ? { ...element, content: { ...element.content, templateKey } } : element
+          }),
+        })),
+      }
+      const saved = await presentationService.saveScene(linkedScene)
+      replaceScene(saved)
+      setSelectedSceneId(saved.id ?? null)
+      setSelectedElementId(null)
+      setSelectedElementIds([])
+      await refreshScenes()
+      setStatus(`Template “${name.trim()}” saved and linked to this slide`)
+    } catch (error) { setStatus(`Template save failed: ${String(error)}`) }
+    finally { setBusy(false) }
+  }
+
+  const beginTemplateUpdate = async () => {
+    if (!scene || !projectId) return
+    const templateId = Number(scene.metadata?.templateId)
+    const template = templates.find((item) => item.id === templateId)
+    if (!Number.isSafeInteger(templateId) || templateId < 1 || !template) return
+    setBusy(true)
+    try {
+      const savedSource = await presentationService.saveScene({ ...scene, projectId, cueId: selectedCueId })
+      replaceScene(savedSource)
+      setSelectedSceneId(savedSource.id ?? null)
+      setSelectedElementId(null)
+      setSelectedElementIds([])
+      setSelectedLayerIndex(0)
+      const dependents = await presentationService.listTemplateDependents(projectId, templateId)
+      setTemplateUpdateReview({
+        templateId,
+        templateName: template.name,
+        scene: savedSource,
+        dependents,
+        selectedIds: dependents.map((item) => item.id),
+      })
+      setStatus(`Choose which ${dependents.length} linked slide(s) receive the template update`)
+    } catch (error) {
+      setStatus(`Could not load template dependents: ${String(error)}`)
+    } finally { setBusy(false) }
+  }
+
+  const confirmTemplateUpdate = async (selectedIds: number[]) => {
+    if (!templateUpdateReview || !projectId) return
+    const review = templateUpdateReview
+    setBusy(true)
+    try {
+      const result = await presentationService.updateTemplate(projectId, review.templateId, review.scene, selectedIds)
+      setTemplates((current) => current.map((item) => item.id === result.template.id ? result.template : item))
+      await refreshScenes()
+      if (selectedSceneId != null && selectedIds.includes(selectedSceneId)) {
+        const refreshedScene = await presentationService.getScene(selectedSceneId)
+        replaceScene(refreshedScene)
+        setSelectedElementId(null)
+        setSelectedElementIds([])
+        setSelectedLayerIndex(0)
+      }
+      setTemplateUpdateReview(null)
+      setStatus(`Updated “${result.template.name}” and applied its design to ${result.updatedScenes.length} selected slide(s)`)
+    } catch (error) {
+      setStatus(`Template update failed: ${String(error)}`)
+    } finally { setBusy(false) }
+  }
+
+  const applyTemplate = (templateId: number) => {
+    const template = templates.find((item) => item.id === templateId)
+    if (!template || !scene) return
+    const keyedTemplate = withTemplateElementKeys(template.scene)
+    updateScene((current) => ({
+      ...keyedTemplate,
+      id: current.id,
+      projectId: current.projectId,
+      cueId: selectedCueId,
+      title: current.title,
+      metadata: { ...current.metadata, templateId },
+      layers: keyedTemplate.layers.map((layer) => ({ ...layer, id: undefined, elements: layer.elements.map((element) => ({ ...element, id: undefined })) })),
+    }))
+    setSelectedElementId(null)
+    setSelectedElementIds([])
+    setStatus(`Applied template: ${template.name}`)
+  }
+
+  const chooseMedia = async () => {
+    if (!selectedElement || !window?.worship?.dialog?.openFiles) return
+    const ext = selectedElement.type === 'image' ? ['png', 'jpg', 'jpeg', 'webp', 'gif'] : selectedElement.type === 'audio' ? ['mp3', 'wav', 'ogg', 'm4a'] : ['mp4', 'mov', 'webm', 'mkv', 'avi']
+    const paths: string[] = await window.worship.dialog.openFiles({ title: `Choose ${selectedElement.type}`, filters: [{ name: `${selectedElement.type} files`, extensions: ext }], multiSelections: false })
+    if (paths?.[0]) updateElementContent(selectedElement.id!, 'src', paths[0])
+  }
+
+  const chooseFillImage = async () => {
+    if (!selectedElement || selectedElement.type !== 'shape' || !window?.worship?.dialog?.openFiles) return
+    const paths: string[] = await window.worship.dialog.openFiles({ title: 'Choose shape fill image', filters: [{ name: 'Image files', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'] }], multiSelections: false })
+    if (paths?.[0]) updateElementContents(selectedElement.id!, { fillType: 'image', fillImagePath: paths[0] })
+  }
+
+  const changeShapeFillMode = (fillType: string) => {
+    if (!selectedElement || selectedElement.type !== 'shape') return
+    const patch: Record<string, unknown> = { fillType }
+    if (fillType === 'linear' || fillType === 'radial') patch.fillStops = presentationGradientStops(selectedElement.content)
+    updateElementContents(selectedElement.id!, patch)
+  }
+
+  const updateGradientStop = (index: number, patch: Partial<PresentationGradientStop>) => {
+    if (!selectedElement || selectedElement.type !== 'shape') return
+    const stops = presentationGradientStops(selectedElement.content).map((stop, stopIndex) => stopIndex === index ? { ...stop, ...patch } : stop)
+    updateElementContents(selectedElement.id!, { fillType: shapeFillMode(selectedElement), fillStops: stops })
+  }
+
+  const addGradientStop = () => {
+    if (!selectedElement || selectedElement.type !== 'shape') return
+    const stops = presentationGradientStops(selectedElement.content)
+    if (stops.length >= 8) return
+    let leftIndex = 0
+    let largestGap = -1
+    for (let index = 0; index < stops.length - 1; index += 1) {
+      const gap = stops[index + 1].position - stops[index].position
+      if (gap > largestGap) { largestGap = gap; leftIndex = index }
+    }
+    const left = stops[leftIndex]
+    const right = stops[leftIndex + 1]
+    const nextStop = { color: left.color, position: Math.round((left.position + right.position) / 2) }
+    const nextStops = [...stops, nextStop].sort((first, second) => first.position - second.position)
+    updateElementContents(selectedElement.id!, { fillType: shapeFillMode(selectedElement), fillStops: nextStops })
+  }
+
+  const removeGradientStop = (index: number) => {
+    if (!selectedElement || selectedElement.type !== 'shape') return
+    const stops = presentationGradientStops(selectedElement.content)
+    if (stops.length <= 2) return
+    updateElementContents(selectedElement.id!, { fillType: shapeFillMode(selectedElement), fillStops: stops.filter((_stop, stopIndex) => stopIndex !== index) })
+  }
+
+  const updateFillLayer = (index: number, patch: Partial<PresentationFillLayer>) => {
+    if (!selectedElement || selectedElement.type !== 'shape') return
+    const layers = presentationFillLayers(selectedElement.content).map((layer, layerIndex) => layerIndex === index ? { ...layer, ...patch } : layer)
+    updateElementContents(selectedElement.id!, { fillLayers: layers })
+  }
+
+  const addFillLayer = () => {
+    if (!selectedElement || selectedElement.type !== 'shape') return
+    const layers = presentationFillLayers(selectedElement.content)
+    if (layers.length >= 4) return
+    const nextLayer: PresentationFillLayer = { kind: 'linear', color: '#ffffff', secondColor: '#536dfe', angle: 135, opacity: 0.25, blendMode: 'screen' }
+    updateElementContents(selectedElement.id!, { fillLayers: [...layers, nextLayer] })
+  }
+
+  const removeFillLayer = (index: number) => {
+    if (!selectedElement || selectedElement.type !== 'shape') return
+    const layers = presentationFillLayers(selectedElement.content)
+    updateElementContents(selectedElement.id!, { fillLayers: layers.filter((_layer, layerIndex) => layerIndex !== index) })
+  }
+
+  const getElementStyle = (element: PresentationElement): React.CSSProperties => {
+    const style: React.CSSProperties = {
+      position: 'absolute',
+      left: `${element.x / (scene?.canvas.width || DEFAULT_CANVAS.width) * 100}%`,
+      top: `${element.y / (scene?.canvas.height || DEFAULT_CANVAS.height) * 100}%`,
+      width: `${element.width / (scene?.canvas.width || DEFAULT_CANVAS.width) * 100}%`,
+      height: `${element.height / (scene?.canvas.height || DEFAULT_CANVAS.height) * 100}%`,
+      transform: `rotate(${element.rotation}deg)`,
+      opacity: element.opacity,
+      overflow: 'hidden',
+      clipPath: presentationMaskClipPath(element.content.mask, element.content),
+      filter: presentationElementFilter(element.content),
+      cursor: element.locked ? 'default' : 'move',
+      border: element.id === selectedElementId ? '2px solid #9aaaff' : '1px solid transparent',
+      boxSizing: 'border-box',
+      touchAction: 'none',
+    }
+    if (['text', 'scripture', 'timer', 'overlay'].includes(element.type)) {
+      style.color = readString(element, 'color', '#ffffff')
+      style.fontFamily = readString(element, 'fontFamily', 'Manrope')
+      style.fontSize = `${readNumber(element, 'fontSize', element.type === 'timer' ? 112 : 72) / (scene?.canvas.height || DEFAULT_CANVAS.height) * 100}cqh`
+      style.fontWeight = readNumber(element, 'fontWeight', 700)
+      style.textAlign = readString(element, 'align', 'center') as React.CSSProperties['textAlign']
+      style.display = 'flex'
+      style.alignItems = 'center'
+      style.justifyContent = style.textAlign === 'left' ? 'flex-start' : style.textAlign === 'right' ? 'flex-end' : 'center'
+      style.textShadow = '0 2px 8px rgba(0,0,0,.55)'
+    }
+    if (element.type === 'shape') style.borderRadius = `${readNumber(element, 'borderRadius', 16) / (scene?.canvas.width || DEFAULT_CANVAS.width) * 100}cqw`
+    return style
+  }
+
+  return (
+    <div className="scene-designer">
+      <div className="scene-designer-toolbar">
+        <div className="scene-designer-heading">
+          <span className="panel-eyebrow">SLIDE DESIGNER</span>
+          <h2>Canvas &amp; layers</h2>
+        </div>
+        <div className="scene-designer-controls">
+          <select aria-label="Saved slides" value={selectedSceneId ?? ''} onChange={(event) => setSelectedSceneId(event.target.value ? Number(event.target.value) : null)} disabled={!projectId}>
+            <option value="">Choose a saved slide</option>
+            {scenes.map((item) => <option key={item.id} value={item.id}>{item.title || `Slide ${item.id}`}</option>)}
+          </select>
+          <button className="soft-button" onClick={() => { void autoLabelCueSlides() }} disabled={selectedCueId == null || busy} title="Generate titles from visible text or media for untitled slides linked to the selected cue">Auto-label cue slides</button>
+          <button className="soft-button" onClick={startNewScene} disabled={!projectId}><AppIcon name="plus" size={14} /> New Slide</button>
+          <button className="soft-button" onClick={undoScene} disabled={!scene || !undoStack.length || busy} title="Undo unsaved slide edit · Ctrl+Z">Undo scene</button>
+          <button className="soft-button" onClick={redoScene} disabled={!scene || !redoStack.length || busy} title="Redo unsaved slide edit · Ctrl+Y">Redo scene</button>
+          <button className="soft-button" onClick={() => void applyProjectHistory('undo')} disabled={!projectHistory.canUndo || busy || hasUnsavedSceneChanges} title={hasUnsavedSceneChanges ? 'Save or discard the current slide edit first' : projectHistory.undoLabel ? `Undo saved project change: ${projectHistory.undoLabel}` : 'Undo last saved project change'}>Undo saved</button>
+          <button className="soft-button" onClick={() => void applyProjectHistory('redo')} disabled={!projectHistory.canRedo || busy || hasUnsavedSceneChanges} title={hasUnsavedSceneChanges ? 'Save or discard the current slide edit first' : projectHistory.redoLabel ? `Redo saved project change: ${projectHistory.redoLabel}` : 'Redo last saved project change'}>Redo saved</button>
+          <button className="soft-button" onClick={() => { void save() }} disabled={!scene || busy}><AppIcon name="check" size={14} /> {busy ? 'Working…' : 'Save'}</button>
+          <button className="soft-button" onClick={() => { void saveAsTemplate() }} disabled={!scene || busy}>Save Template</button>
+          {scene && templates.some((item) => item.id === Number(scene.metadata?.templateId)) && <button className="soft-button" onClick={() => { void beginTemplateUpdate() }} disabled={busy}>Update linked template</button>}
+          <button className="action-button live" onClick={() => { void sendLive() }} disabled={!scene || busy}><AppIcon name="send" size={14} /> Send Live</button>
+        </div>
+      </div>
+
+      {!projectId ? <div className="scene-empty">Create or select a project before designing slides.</div> : !scene ? (
+        <div className="scene-empty"><strong>Select a saved slide or create a new one.</strong><span>Slides are stored with the active project and can be linked to a playlist cue.</span></div>
+      ) : (
+        <div className="scene-designer-grid">
+          <aside className="scene-tool-panel">
+            <div className="scene-panel-label">SLIDE</div>
+            <div className="scene-title-controls"><label className="scene-field"><span>Title</span><input value={scene.title} onChange={(event) => updateScene((current) => ({ ...current, title: event.target.value }))} /></label><button className="soft-button" onClick={autoLabelSlide} disabled={busy || !sceneAutoLabel(scene)} title="Name this slide from its visible text or media">Auto label</button></div>
+            <label className="scene-field"><span>Playlist cue</span>
+              <select value={selectedCueId ?? ''} onChange={(event) => setSelectedCueId(event.target.value ? Number(event.target.value) : null)}>
+                <option value="">No cue</option>
+                {cues.map((cue) => <option key={cue.id} value={cue.id}>{cue.title}</option>)}
+              </select>
+            </label>
+            <label className="scene-field"><span>Background color or CSS gradient</span><input value={String(scene.theme?.bg || '#101a2b')} onChange={(event) => updateScene((current) => ({ ...current, theme: { ...current.theme, bg: event.target.value } }))} placeholder="#101a2b or linear-gradient(...)" /></label>
+            <label className="scene-field"><span>Background image</span><input value={String(scene.theme?.backgroundImage || '')} onChange={(event) => updateScene((current) => ({ ...current, theme: { ...current.theme, backgroundImage: event.target.value } }))} placeholder="File path or URL" /></label>
+            <label className="scene-field"><span>Reusable template</span>
+              <select value="" onChange={(event) => event.target.value && applyTemplate(Number(event.target.value))}>
+                <option value="">Apply template…</option>
+                {templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <label className="scene-field"><span>Transition</span>
+              <select value={scene.transition?.type || 'cut'} onChange={(event) => updateScene((current) => ({ ...current, transition: { ...current.transition, type: event.target.value, durationMs: current.transition?.durationMs ?? 350 } }))}>
+                <option value="cut">Cut</option><option value="fade">Fade</option><option value="dissolve">Dissolve</option><option value="slide">Slide</option>
+              </select>
+            </label>
+            {scene.transition?.type !== 'cut' && <label className="scene-field"><span>Transition · {scene.transition?.durationMs ?? 350} ms</span><input type="range" min={100} max={3000} step={50} value={scene.transition?.durationMs ?? 350} onChange={(event) => updateScene((current) => ({ ...current, transition: { ...current.transition, type: current.transition?.type || 'fade', durationMs: Number(event.target.value) } }))} /></label>}
+            <div className="scene-panel-label scene-panel-spaced">ADD ELEMENT</div>
+            <div className="scene-add-grid">
+              {ELEMENT_TYPES.map(({ type, label }) => <button key={type} className="soft-button" onClick={() => addElement(type)}>{label}</button>)}
+              <button className="soft-button scene-add-layer" onClick={addLayer}>+ Layer</button>
+            </div>
+            <div className="scene-panel-label scene-panel-spaced">LAYERS</div>
+            <div className="scene-layer-list">
+              {scene.layers.map((layer, index) => <div key={layer.id ?? index} className={`scene-layer-item ${selectedLayerIndex === index ? 'active' : ''}`}>
+                <button className="scene-layer-select" onClick={() => { setSelectedLayerIndex(index); setSelectedElementId(null); setSelectedElementIds([]) }}><span>{layer.name}</span><small>{layer.elements.length}</small></button>
+                <button className="scene-layer-toggle" title={layer.visible ? 'Hide layer' : 'Show layer'} onClick={() => updateLayer(index, { visible: !layer.visible })}>{layer.visible ? '◉' : '○'}</button>
+                <button className="scene-layer-toggle" title={layer.locked ? 'Unlock layer' : 'Lock layer'} onClick={() => updateLayer(index, { locked: !layer.locked })}>{layer.locked ? '🔒' : '↔'}</button>
+                <button className="scene-layer-toggle" title="Move layer up" disabled={index === 0} onClick={() => moveLayer(index, index - 1)}>↑</button>
+                <button className="scene-layer-toggle" title="Move layer down" disabled={index === scene.layers.length - 1} onClick={() => moveLayer(index, index + 1)}>↓</button>
+              </div>)}
+            </div>
+          </aside>
+
+          <section className="scene-canvas-stage">
+            <div className="scene-canvas-toolbar"><span>{scene.canvas.width} × {scene.canvas.height}</span><span>{scene.layers[selectedLayerIndex]?.name || 'Layer'}</span></div>
+            <div
+              ref={canvasRef}
+              className="scene-canvas"
+              style={{ background: String(scene.theme?.bg || '#101a2b') }}
+              onPointerMove={moveElement}
+              onPointerUp={finishElementGesture}
+              onPointerCancel={cancelElementGesture}
+            >
+              {(scene.layers[selectedLayerIndex]?.visible ? scene.layers[selectedLayerIndex]?.elements : []).map((element, index) => (
+                <div
+                  key={element.id ?? index}
+                  style={getElementStyle(element)}
+                  onPointerDown={(event) => {
+                    if (event.shiftKey) { selectElement(element, true); return }
+                    if (!selectedElementIds.includes(element.id ?? -1)) selectElement(element, false)
+                    beginElementGesture(event, element, 'move')
+                  }}
+                >
+                  {element.type === 'image' && readString(element, 'src')
+                    ? <img src={readString(element, 'src')} alt="" style={{ width: '100%', height: '100%', objectFit: readString(element, 'fit', 'cover') as any, pointerEvents: 'none' }} />
+                    : element.type === 'video' && readString(element, 'src')
+                      ? <SceneVideoElement element={element} style={{ width: '100%', height: '100%', pointerEvents: 'none' }} />
+                      : element.type === 'audio'
+                        ? <span>Audio: {readString(element, 'src') || 'Choose a track'}</span>
+                      : element.type === 'shape'
+                        ? <SceneShapeFill content={element.content} />
+                        : <span><DynamicText value={readText(element)} /></span>}
+                  {element.id === selectedElementId && !element.locked && !scene.layers[selectedLayerIndex]?.locked && <button type="button" className="scene-resize-handle" aria-label="Resize element" onPointerDown={(event) => beginElementGesture(event, element, 'resize')} />}
+                </div>
+              ))}
+              {!scene.layers[selectedLayerIndex]?.elements.length && <div className="scene-canvas-hint">Add an element, then drag it into place.</div>}
+            </div>
+          </section>
+
+          <aside className="scene-inspector-panel">
+            <div className="scene-panel-label">INSPECTOR</div>
+            {!selectedElement ? <div className="scene-inspector-empty">Select an element on the canvas to edit its content and position.</div> : <>
+              <strong className="scene-inspector-title">{selectedElement.name || selectedElement.type}</strong>
+              {['text', 'scripture', 'timer', 'overlay'].includes(selectedElement.type) && <label className="scene-field"><span>Text</span><textarea value={readText(selectedElement)} onChange={(event) => updateElementContent(selectedElement.id!, 'text', event.target.value)} rows={6} placeholder="Use {{clock}}, {{date}} or {{datetime}} for live values" /></label>}
+              {(selectedElement.type === 'image' || selectedElement.type === 'video' || selectedElement.type === 'audio') && <label className="scene-field"><span>Media path or URL</span><input value={readString(selectedElement, 'src')} onChange={(event) => updateElementContent(selectedElement.id!, 'src', event.target.value)} placeholder="Choose or paste media path" /></label>}
+              {['text', 'scripture', 'timer', 'overlay'].includes(selectedElement.type) && <label className="scene-field"><span>Text color</span><input type="color" value={readString(selectedElement, 'color', '#ffffff')} onChange={(event) => updateElementContent(selectedElement.id!, 'color', event.target.value)} /></label>}
+              {['text', 'scripture', 'timer', 'overlay'].includes(selectedElement.type) && <>
+                <label className="scene-field"><span>Font</span><input value={readString(selectedElement, 'fontFamily', 'Manrope')} onChange={(event) => updateElementContent(selectedElement.id!, 'fontFamily', event.target.value)} /></label>
+                <label className="scene-field"><span>Font size · {readNumber(selectedElement, 'fontSize', 72)} px</span><input type="range" min={12} max={300} value={readNumber(selectedElement, 'fontSize', 72)} onChange={(event) => updateElementContent(selectedElement.id!, 'fontSize', Number(event.target.value))} /></label>
+                <label className="scene-field"><span>Text alignment</span><select value={readString(selectedElement, 'align', 'center')} onChange={(event) => updateElementContent(selectedElement.id!, 'align', event.target.value)}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+              </>}
+              {selectedElement.type === 'shape' && <>
+                <label className="scene-field"><span>Fill type</span><select value={shapeFillMode(selectedElement)} onChange={(event) => changeShapeFillMode(event.target.value)}><option value="solid">Solid color</option><option value="linear">Linear gradient</option><option value="radial">Radial gradient</option><option value="image">Image / pattern</option><option value="custom">Custom CSS fill</option></select></label>
+                {shapeFillMode(selectedElement) === 'solid' && <label className="scene-field"><span>Fill color</span><input type="color" value={shapeFillHex(selectedElement, 'fillColor', '#536dfe')} onChange={(event) => updateElementContents(selectedElement.id!, { fillType: 'solid', fillColor: event.target.value })} /></label>}
+                {(shapeFillMode(selectedElement) === 'linear' || shapeFillMode(selectedElement) === 'radial') && <>
+                  <div className="scene-fill-stops">
+                    {presentationGradientStops(selectedElement.content).map((stop, stopIndex, stops) => <div key={`fill-stop-${stopIndex}`} className="scene-fill-stop">
+                      <label className="scene-field"><span>Stop {stopIndex + 1} color</span><input type="color" value={stop.color} onChange={(event) => updateGradientStop(stopIndex, { color: event.target.value })} /></label>
+                      <label className="scene-field"><span>Position · {Math.round(stop.position)}%</span><input type="range" min={0} max={100} value={Math.round(stop.position)} onChange={(event) => updateGradientStop(stopIndex, { position: Number(event.target.value) })} /></label>
+                      <button className="text-button danger" disabled={stops.length <= 2} aria-label={`Remove gradient stop ${stopIndex + 1}`} onClick={() => removeGradientStop(stopIndex)}>Remove stop</button>
+                    </div>)}
+                    <button className="soft-button" disabled={presentationGradientStops(selectedElement.content).length >= 8} onClick={addGradientStop}>Add gradient stop</button>
+                  </div>
+                  {shapeFillMode(selectedElement) === 'linear' && <label className="scene-field"><span>Gradient angle · {readEffectValue(selectedElement, 'fillAngle', 135, 0, 360)}°</span><input type="range" min={0} max={360} step={5} value={readEffectValue(selectedElement, 'fillAngle', 135, 0, 360)} onChange={(event) => updateElementContents(selectedElement.id!, { fillType: 'linear', fillAngle: Number(event.target.value) })} /></label>}
+                </>}
+                {shapeFillMode(selectedElement) === 'image' && <>
+                  <label className="scene-field"><span>Fill image path or URL</span><input value={readString(selectedElement, 'fillImagePath')} onChange={(event) => updateElementContents(selectedElement.id!, { fillType: 'image', fillImagePath: event.target.value })} placeholder="Choose or paste an image path" /></label>
+                  <button className="soft-button" onClick={() => { void chooseFillImage() }}>Browse fill image…</button>
+                  <label className="scene-field"><span>Image fit</span><select value={readString(selectedElement, 'fillImageFit', 'cover')} onChange={(event) => updateElementContents(selectedElement.id!, { fillType: 'image', fillImageFit: event.target.value })}><option value="cover">Cover shape</option><option value="contain">Fit inside shape</option><option value="tile">Tile as pattern</option></select></label>
+                  <label className="scene-field"><span>Missing-image fallback</span><input type="color" value={shapeFillHex(selectedElement, 'fillColor', '#101a2b')} onChange={(event) => updateElementContents(selectedElement.id!, { fillType: 'image', fillColor: event.target.value })} /></label>
+                </>}
+                {shapeFillMode(selectedElement) === 'custom' && <label className="scene-field"><span>CSS fill</span><input value={readString(selectedElement, 'fill', '#536dfe')} onChange={(event) => updateElementContents(selectedElement.id!, { fillType: 'custom', fill: event.target.value })} placeholder="CSS color or gradient" /></label>}
+                <label className="scene-field"><span>Fill animation</span><select value={readString(selectedElement, 'fillAnimation', 'none')} onChange={(event) => updateElementContents(selectedElement.id!, { fillAnimation: event.target.value })}><option value="none">None</option><option value="drift">Slow light sweep</option><option value="pulse">Breathing brightness</option><option value="hue">Hue cycle</option></select></label>
+                {readString(selectedElement, 'fillAnimation', 'none') !== 'none' && <label className="scene-field"><span>Cycle duration · {readEffectValue(selectedElement, 'fillAnimationDuration', 12, 2, 60)} s</span><input type="range" min={2} max={60} step={1} value={readEffectValue(selectedElement, 'fillAnimationDuration', 12, 2, 60)} onChange={(event) => updateElementContents(selectedElement.id!, { fillAnimationDuration: Number(event.target.value) })} /></label>}
+                <div className="scene-panel-label scene-panel-spaced">FILL LAYERS · {presentationFillLayers(selectedElement.content).length}/4</div>
+                <small className="scene-fill-layer-help">Overlay solid or gradient fills above this shape’s base fill.</small>
+                {presentationFillLayers(selectedElement.content).map((layer, layerIndex) => <div key={`shape-fill-layer-${layerIndex}`} className="scene-fill-layer-card">
+                  <div className="scene-fill-layer-heading"><strong>Overlay {layerIndex + 1}</strong><button className="text-button danger" aria-label={`Remove fill layer ${layerIndex + 1}`} onClick={() => removeFillLayer(layerIndex)}>Remove</button></div>
+                  <label className="scene-field"><span>Layer type</span><select value={layer.kind} onChange={(event) => updateFillLayer(layerIndex, { kind: event.target.value as PresentationFillLayer['kind'] })}><option value="solid">Solid</option><option value="linear">Linear gradient</option><option value="radial">Radial gradient</option></select></label>
+                  <label className="scene-field"><span>Color</span><input type="color" value={layer.color} onChange={(event) => updateFillLayer(layerIndex, { color: event.target.value })} /></label>
+                  {layer.kind !== 'solid' && <>
+                    <label className="scene-field"><span>Second color</span><input type="color" value={layer.secondColor} onChange={(event) => updateFillLayer(layerIndex, { secondColor: event.target.value })} /></label>
+                    {layer.kind === 'linear' && <label className="scene-field"><span>Angle · {Math.round(layer.angle)}°</span><input type="range" min={0} max={360} step={5} value={Math.round(layer.angle)} onChange={(event) => updateFillLayer(layerIndex, { angle: Number(event.target.value) })} /></label>}
+                  </>}
+                  <label className="scene-field"><span>Opacity · {Math.round(layer.opacity * 100)}%</span><input type="range" min={0} max={100} value={Math.round(layer.opacity * 100)} onChange={(event) => updateFillLayer(layerIndex, { opacity: Number(event.target.value) / 100 })} /></label>
+                  <label className="scene-field"><span>Blend mode</span><select value={layer.blendMode} onChange={(event) => updateFillLayer(layerIndex, { blendMode: event.target.value })}>{['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light'].map((mode) => <option key={mode} value={mode}>{mode.replace('-', ' ')}</option>)}</select></label>
+                </div>)}
+                <button className="soft-button" disabled={presentationFillLayers(selectedElement.content).length >= 4} onClick={addFillLayer}>Add fill layer</button>
+              </>}
+              {selectedElement.type !== 'audio' && <>
+                <label className="scene-field"><span>Mask</span><select value={readString(selectedElement, 'mask', 'none')} onChange={(event) => updateElementContent(selectedElement.id!, 'mask', event.target.value)}><option value="none">None</option><option value="circle">Circle</option><option value="ellipse">Ellipse</option><option value="diamond">Diamond</option><option value="hexagon">Hexagon</option><option value="rounded">Rounded</option><option value="custom-polygon">Regular polygon</option></select></label>
+                {readString(selectedElement, 'mask', 'none') === 'custom-polygon' && <>
+                  <label className="scene-field"><span>Sides · {readEffectValue(selectedElement, 'maskSides', 6, 3, 12)}</span><input type="range" min={3} max={12} step={1} value={readEffectValue(selectedElement, 'maskSides', 6, 3, 12)} onChange={(event) => updateElementContent(selectedElement.id!, 'maskSides', Number(event.target.value))} /></label>
+                  <label className="scene-field"><span>Rotation · {readEffectValue(selectedElement, 'maskRotation', 0, -180, 180)}°</span><input type="range" min={-180} max={180} step={5} value={readEffectValue(selectedElement, 'maskRotation', 0, -180, 180)} onChange={(event) => updateElementContent(selectedElement.id!, 'maskRotation', Number(event.target.value))} /></label>
+                  <label className="scene-field"><span>Inset · {readEffectValue(selectedElement, 'maskInset', 0, 0, 45)}%</span><input type="range" min={0} max={45} step={1} value={readEffectValue(selectedElement, 'maskInset', 0, 0, 45)} onChange={(event) => updateElementContent(selectedElement.id!, 'maskInset', Number(event.target.value))} /></label>
+                </>}
+              </>}
+              {selectedElement.type !== 'audio' && <>
+                <div className="scene-panel-label scene-panel-spaced">RENDER EFFECTS</div>
+                <label className="scene-field"><span>Brightness · {readEffectValue(selectedElement, 'brightness', 100, 0, 200)}%</span><input type="range" min={0} max={200} step={5} value={readEffectValue(selectedElement, 'brightness', 100, 0, 200)} onChange={(event) => updateElementContent(selectedElement.id!, 'brightness', Number(event.target.value))} /></label>
+                <label className="scene-field"><span>Contrast · {readEffectValue(selectedElement, 'contrast', 100, 0, 200)}%</span><input type="range" min={0} max={200} step={5} value={readEffectValue(selectedElement, 'contrast', 100, 0, 200)} onChange={(event) => updateElementContent(selectedElement.id!, 'contrast', Number(event.target.value))} /></label>
+                <label className="scene-field"><span>Saturation · {readEffectValue(selectedElement, 'saturation', 100, 0, 200)}%</span><input type="range" min={0} max={200} step={5} value={readEffectValue(selectedElement, 'saturation', 100, 0, 200)} onChange={(event) => updateElementContent(selectedElement.id!, 'saturation', Number(event.target.value))} /></label>
+                <label className="scene-field"><span>Hue · {readEffectValue(selectedElement, 'hue', 0, 0, 360)}°</span><input type="range" min={0} max={360} step={5} value={readEffectValue(selectedElement, 'hue', 0, 0, 360)} onChange={(event) => updateElementContent(selectedElement.id!, 'hue', Number(event.target.value))} /></label>
+                <label className="scene-field"><span>Blur · {readEffectValue(selectedElement, 'blur', 0, 0, 20)} px</span><input type="range" min={0} max={20} step={0.5} value={readEffectValue(selectedElement, 'blur', 0, 0, 20)} onChange={(event) => updateElementContent(selectedElement.id!, 'blur', Number(event.target.value))} /></label>
+                <button className="soft-button" onClick={() => updateElementContents(selectedElement.id!, { brightness: 100, contrast: 100, saturation: 100, hue: 0, blur: 0 })}>Reset render effects</button>
+              </>}
+              {(selectedElement.type === 'image' || selectedElement.type === 'video' || selectedElement.type === 'audio') && <button className="soft-button" onClick={() => { void chooseMedia() }}>Browse media…</button>}
+              {(selectedElement.type === 'image' || selectedElement.type === 'video') && <label className="scene-field"><span>Fit / crop</span><select value={readString(selectedElement, 'fit', 'cover')} onChange={(event) => updateElementContent(selectedElement.id!, 'fit', event.target.value)}><option value="cover">Fill frame</option><option value="contain">Fit inside</option><option value="fill">Stretch</option><option value="none">Original size</option></select></label>}
+              {selectedElement.type === 'video' && <>
+                <label className="scene-field"><span>Start marker · {readNumber(selectedElement, 'startAtSeconds', 0).toFixed(1)} s</span><input type="number" min={0} max={36000} step={0.1} value={readNumber(selectedElement, 'startAtSeconds', 0)} onChange={(event) => updateElementContent(selectedElement.id!, 'startAtSeconds', Number(event.target.value))} /></label>
+                <label className="scene-field"><span>End marker · seconds (0 = clip end)</span><input type="number" min={0} max={36000} step={0.1} value={readNumber(selectedElement, 'endAtSeconds', 0)} onChange={(event) => updateElementContent(selectedElement.id!, 'endAtSeconds', Number(event.target.value))} /></label>
+                <label className="scene-field"><span>Playback speed · {readNumber(selectedElement, 'playbackRate', 1).toFixed(2)}×</span><input type="range" min={0.25} max={4} step={0.25} value={readNumber(selectedElement, 'playbackRate', 1)} onChange={(event) => updateElementContent(selectedElement.id!, 'playbackRate', Number(event.target.value))} /></label>
+                <label className="scene-field"><span>Video countdown</span><select value={readString(selectedElement, 'countdownMode', 'off')} onChange={(event) => updateElementContent(selectedElement.id!, 'countdownMode', event.target.value)}><option value="off">Hidden</option><option value="remaining">Show remaining time</option></select></label>
+                {readString(selectedElement, 'countdownMode', 'off') === 'remaining' && <label className="scene-field"><span>Countdown position</span><select value={readString(selectedElement, 'countdownPosition', 'bottom-right')} onChange={(event) => updateElementContent(selectedElement.id!, 'countdownPosition', event.target.value)}><option value="top-left">Top left</option><option value="top-right">Top right</option><option value="bottom-left">Bottom left</option><option value="bottom-right">Bottom right</option></select></label>}
+                <label className="scene-field"><span>Loop</span><select value={selectedElement.content.loop === false ? 'false' : 'true'} onChange={(event) => updateElementContent(selectedElement.id!, 'loop', event.target.value === 'true')}><option value="true">Loop clip</option><option value="false">Play once</option></select></label>
+                <label className="scene-field"><span>Audio</span><select value={selectedElement.content.muted === false ? 'false' : 'true'} onChange={(event) => updateElementContent(selectedElement.id!, 'muted', event.target.value !== 'false')}><option value="true">Muted</option><option value="false">Play audio</option></select></label>
+                <label className="scene-field"><span>Embedded audio bus</span><select value={readString(selectedElement, 'audioBus', 'program')} onChange={(event) => updateElementContent(selectedElement.id!, 'audioBus', event.target.value as AudioBus)}>{AUDIO_BUSES.map((bus) => <option key={bus} value={bus}>{bus.charAt(0).toUpperCase() + bus.slice(1)}</option>)}</select></label>
+                <label className="scene-field"><span>Volume · {Math.round(readNumber(selectedElement, 'volume', 1) * 100)}%</span><input type="range" min={0} max={100} value={Math.round(readNumber(selectedElement, 'volume', 1) * 100)} onChange={(event) => updateElementContent(selectedElement.id!, 'volume', Number(event.target.value) / 100)} /></label>
+                <label className="scene-field"><span>Fade in · {readNumber(selectedElement, 'fadeInMs', 0)} ms</span><input type="range" min={0} max={10000} step={250} value={readNumber(selectedElement, 'fadeInMs', 0)} onChange={(event) => updateElementContent(selectedElement.id!, 'fadeInMs', Number(event.target.value))} /></label>
+                <label className="scene-field"><span>Fade out · {readNumber(selectedElement, 'fadeOutMs', 0)} ms</span><input type="range" min={0} max={10000} step={250} value={readNumber(selectedElement, 'fadeOutMs', 0)} onChange={(event) => updateElementContent(selectedElement.id!, 'fadeOutMs', Number(event.target.value))} /></label>
+              </>}
+              {selectedElement.type === 'audio' && <>
+                <label className="scene-field"><span>Loop</span><select value={selectedElement.content.loop === true ? 'true' : 'false'} onChange={(event) => updateElementContent(selectedElement.id!, 'loop', event.target.value === 'true')}><option value="false">Play once</option><option value="true">Loop track</option></select></label>
+                <label className="scene-field"><span>Audio</span><select value={selectedElement.content.muted === true ? 'true' : 'false'} onChange={(event) => updateElementContent(selectedElement.id!, 'muted', event.target.value === 'true')}><option value="false">Play audio</option><option value="true">Muted</option></select></label>
+                <label className="scene-field"><span>Audio bus</span><select value={readString(selectedElement, 'audioBus', 'program')} onChange={(event) => updateElementContent(selectedElement.id!, 'audioBus', event.target.value as AudioBus)}>{AUDIO_BUSES.map((bus) => <option key={bus} value={bus}>{bus.charAt(0).toUpperCase() + bus.slice(1)}</option>)}</select></label>
+                <label className="scene-field"><span>Volume · {Math.round(readNumber(selectedElement, 'volume', 1) * 100)}%</span><input type="range" min={0} max={100} value={Math.round(readNumber(selectedElement, 'volume', 1) * 100)} onChange={(event) => updateElementContent(selectedElement.id!, 'volume', Number(event.target.value) / 100)} /></label>
+                <label className="scene-field"><span>Fade in · {readNumber(selectedElement, 'fadeInMs', 0)} ms</span><input type="range" min={0} max={10000} step={250} value={readNumber(selectedElement, 'fadeInMs', 0)} onChange={(event) => updateElementContent(selectedElement.id!, 'fadeInMs', Number(event.target.value))} /></label>
+                <label className="scene-field"><span>Fade out · {readNumber(selectedElement, 'fadeOutMs', 0)} ms</span><input type="range" min={0} max={10000} step={250} value={readNumber(selectedElement, 'fadeOutMs', 0)} onChange={(event) => updateElementContent(selectedElement.id!, 'fadeOutMs', Number(event.target.value))} /></label>
+              </>}
+              {selectedElement.type === 'shape' && <label className="scene-field"><span>Corner radius</span><input type="number" min={0} max={500} value={readNumber(selectedElement, 'borderRadius', 0)} onChange={(event) => updateElementContent(selectedElement.id!, 'borderRadius', Number(event.target.value))} /></label>}
+              <div className="scene-inspector-grid">
+                {(['x', 'y', 'width', 'height'] as const).map((key) => <label className="scene-field" key={key}><span>{key}</span><input type="number" min={0} value={selectedElement[key]} onChange={(event) => updateElement(selectedElement.id!, { [key]: Number(event.target.value) })} /></label>)}
+              </div>
+              <label className="scene-field"><span>Opacity · {Math.round(selectedElement.opacity * 100)}%</span><input type="range" min={0} max={100} value={Math.round(selectedElement.opacity * 100)} onChange={(event) => updateElement(selectedElement.id!, { opacity: Number(event.target.value) / 100 })} /></label>
+              <label className="scene-field"><span>Rotation · {selectedElement.rotation}°</span><input type="range" min={-180} max={180} value={selectedElement.rotation} onChange={(event) => updateElement(selectedElement.id!, { rotation: Number(event.target.value) })} /></label>
+              <div className="scene-inspector-actions"><button className="soft-button" onClick={() => reorderSelected(-1)}>Send backward</button><button className="soft-button" onClick={() => reorderSelected(1)}>Bring forward</button></div>
+              <div className="scene-align-tools">{(['left', 'center', 'right', 'top', 'middle', 'bottom'] as const).map((alignment) => <button key={alignment} className="soft-button" title={`Align ${alignment}`} onClick={() => selectedElementIds.length > 1 ? alignSelected(alignment) : alignToCanvas(alignment)}>{alignment}</button>)}</div>
+              <div className="scene-inspector-actions">
+                <button className="soft-button" onClick={() => updateElement(selectedElement.id!, { locked: !selectedElement.locked })}>{selectedElement.locked ? 'Unlock' : 'Lock'}</button>
+                <button className="soft-button" onClick={duplicateSelected}>Duplicate</button>
+                <button className="soft-button" disabled={selectedElementIds.length < 2} onClick={groupSelected}>Group</button>
+                <button className="soft-button" onClick={ungroupSelected}>Ungroup</button>
+                <button className="soft-button danger" onClick={deleteSelectedElement}>Delete element</button>
+              </div>
+            </>}
+            <div className="scene-status">{status || 'Changes save to the current project.'}</div>
+          </aside>
+        </div>
+      )}
+      {templateUpdateReview && <div className="scene-modal-backdrop">
+        <section className="scene-template-review" role="dialog" aria-modal="true" aria-labelledby="template-update-title">
+          <div className="scene-template-review-heading">
+            <div><span className="panel-eyebrow">TEMPLATE UPDATE</span><h3 id="template-update-title">{templateUpdateReview.templateName}</h3></div>
+            <button className="soft-button" onClick={() => setTemplateUpdateReview(null)} disabled={busy}>Close</button>
+          </div>
+          <p>Choose linked slides to receive the new layout and style. Slide text, media paths, and notes stay with each slide. New template elements are added; removed template elements remain on linked slides.</p>
+          <div className="scene-template-review-actions">
+            <button className="soft-button" onClick={() => setTemplateUpdateReview((current) => current ? { ...current, selectedIds: current.dependents.map((item) => item.id) } : current)}>Select all</button>
+            <button className="soft-button" onClick={() => setTemplateUpdateReview((current) => current ? { ...current, selectedIds: [] } : current)}>Clear selection</button>
+            <span>{templateUpdateReview.selectedIds.length} of {templateUpdateReview.dependents.length} selected</span>
+          </div>
+          <div className="scene-template-dependent-list">
+            {templateUpdateReview.dependents.map((dependent) => <label key={dependent.id}>
+              <input
+                type="checkbox"
+                checked={templateUpdateReview.selectedIds.includes(dependent.id)}
+                onChange={(event) => setTemplateUpdateReview((current) => {
+                  if (!current) return current
+                  const selectedIds = event.target.checked
+                    ? [...current.selectedIds, dependent.id]
+                    : current.selectedIds.filter((id) => id !== dependent.id)
+                  return { ...current, selectedIds }
+                })}
+              />
+              <span><strong>{dependent.title || `Slide ${dependent.id}`}</strong><small>{dependent.cueId == null ? 'Unlinked slide' : `Playlist cue ${dependent.cueId}`}</small></span>
+            </label>)}
+            {!templateUpdateReview.dependents.length && <div className="scene-template-review-empty">No saved slides currently use this template.</div>}
+          </div>
+          <div className="scene-template-review-footer">
+            <button className="soft-button" onClick={() => setTemplateUpdateReview(null)} disabled={busy}>Cancel</button>
+            <button className="soft-button" onClick={() => { void confirmTemplateUpdate([]) }} disabled={busy}>{busy ? 'Updating…' : 'Update template only'}</button>
+            <button className="action-button live" onClick={() => { void confirmTemplateUpdate(templateUpdateReview.selectedIds) }} disabled={busy || templateUpdateReview.selectedIds.length === 0}>Apply to {templateUpdateReview.selectedIds.length} selected</button>
+          </div>
+        </section>
+      </div>}
+    </div>
+  )
+}

@@ -768,7 +768,7 @@
   var require_react_dom_production = __commonJS({
     "node_modules/react-dom/cjs/react-dom.production.js"(exports) {
       "use strict";
-      var React10 = require_react();
+      var React14 = require_react();
       function formatProdErrorMessage(code) {
         var url = "https://react.dev/errors/" + code;
         if (1 < arguments.length) {
@@ -808,7 +808,7 @@
           implementation
         };
       }
-      var ReactSharedInternals = React10.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+      var ReactSharedInternals = React14.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
       function getCrossOriginStringAs(as, input) {
         if ("font" === as) return "";
         if ("string" === typeof input)
@@ -944,7 +944,7 @@
     "node_modules/react-dom/cjs/react-dom-client.production.js"(exports) {
       "use strict";
       var Scheduler = require_scheduler();
-      var React10 = require_react();
+      var React14 = require_react();
       var ReactDOM = require_react_dom();
       function formatProdErrorMessage(code) {
         var url = "https://react.dev/errors/" + code;
@@ -1135,7 +1135,7 @@
         return null;
       }
       var isArrayImpl = Array.isArray;
-      var ReactSharedInternals = React10.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+      var ReactSharedInternals = React14.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
       var ReactDOMSharedInternals = ReactDOM.__DOM_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
       var sharedNotPendingObject = {
         pending: false,
@@ -12581,7 +12581,7 @@
           0 === i && attemptExplicitHydrationTarget(target);
         }
       };
-      var isomorphicReactPackageVersion$jscomp$inline_1840 = React10.version;
+      var isomorphicReactPackageVersion$jscomp$inline_1840 = React14.version;
       if ("19.2.5" !== isomorphicReactPackageVersion$jscomp$inline_1840)
         throw Error(
           formatProdErrorMessage(
@@ -12749,7 +12749,7 @@
   });
 
   // src/renderer/app/index.tsx
-  var import_react9 = __toESM(require_react());
+  var import_react13 = __toESM(require_react());
   var import_client = __toESM(require_client());
 
   // node_modules/zustand/esm/vanilla.mjs
@@ -12770,28 +12770,28 @@
       listeners.add(listener);
       return () => listeners.delete(listener);
     };
-    const api = { setState, getState, getInitialState, subscribe };
-    const initialState = state = createState(setState, getState, api);
-    return api;
+    const api2 = { setState, getState, getInitialState, subscribe };
+    const initialState = state = createState(setState, getState, api2);
+    return api2;
   };
   var createStore = ((createState) => createState ? createStoreImpl(createState) : createStoreImpl);
 
   // node_modules/zustand/esm/react.mjs
   var import_react = __toESM(require_react(), 1);
   var identity = (arg) => arg;
-  function useStore(api, selector = identity) {
+  function useStore(api2, selector = identity) {
     const slice = import_react.default.useSyncExternalStore(
-      api.subscribe,
-      import_react.default.useCallback(() => selector(api.getState()), [api, selector]),
-      import_react.default.useCallback(() => selector(api.getInitialState()), [api, selector])
+      api2.subscribe,
+      import_react.default.useCallback(() => selector(api2.getState()), [api2, selector]),
+      import_react.default.useCallback(() => selector(api2.getInitialState()), [api2, selector])
     );
     import_react.default.useDebugValue(slice);
     return slice;
   }
   var createImpl = (createState) => {
-    const api = createStore(createState);
-    const useBoundStore = (selector) => useStore(api, selector);
-    Object.assign(useBoundStore, api);
+    const api2 = createStore(createState);
+    const useBoundStore = (selector) => useStore(api2, selector);
+    Object.assign(useBoundStore, api2);
     return useBoundStore;
   };
   var create = ((createState) => createState ? createImpl(createState) : createImpl);
@@ -12802,6 +12802,16 @@
       async getAll() {
         if (typeof window === "undefined" || !window.worship?.songs?.getAll) return [];
         return window.worship.songs.getAll();
+      },
+      async importMany(songs) {
+        if (typeof window === "undefined" || !window.worship?.songs?.importMany) {
+          return songs.map((song, index) => ({
+            ...song,
+            id: Date.now() + index,
+            sections: song.sections.map((section, sectionIndex) => ({ ...section, id: Date.now() + index * 1e3 + sectionIndex }))
+          }));
+        }
+        return window.worship.songs.importMany({ songs });
       },
       async create(title, artist, tempo, key) {
         if (typeof window === "undefined" || !window.worship?.songs?.create) {
@@ -12846,11 +12856,11 @@
           content: item.content
         }));
       },
-      async addItem(type, content) {
+      async addItem(type, content, scheduleId = 1) {
         if (typeof window === "undefined" || !window.worship?.schedule?.addItem) {
           return { id: Date.now(), type, content };
         }
-        const item = await window.worship.schedule.addItem({ scheduleId: 1, type, content });
+        const item = await window.worship.schedule.addItem({ scheduleId, type, content });
         return {
           id: item.id,
           type: item.item_type,
@@ -12865,9 +12875,9 @@
         if (typeof window === "undefined" || !window.worship?.schedule?.deleteItem) return;
         return window.worship.schedule.deleteItem({ id });
       },
-      async moveItems(itemIds) {
+      async moveItems(itemIds, scheduleId = 1) {
         if (typeof window === "undefined" || !window.worship?.schedule?.moveItems) return;
-        return window.worship.schedule.moveItems({ scheduleId: 1, itemIds });
+        return window.worship.schedule.moveItems({ scheduleId, itemIds });
       }
     },
     themes: {
@@ -12894,6 +12904,34 @@
         });
       }
     },
+    outputs: {
+      async getConfigs() {
+        if (typeof window === "undefined" || !window.worship?.outputs?.getConfigs) return [];
+        return window.worship.outputs.getConfigs();
+      },
+      async saveConfig(config) {
+        if (typeof window === "undefined" || !window.worship?.outputs?.saveConfig) return;
+        await window.worship.outputs.saveConfig(config);
+      },
+      async getLooks(projectId = 1) {
+        if (typeof window === "undefined" || !window.worship?.looks?.getAll) return {};
+        return window.worship.looks.getAll(projectId);
+      },
+      async saveLook(outputId, look, projectId = 1) {
+        if (typeof window === "undefined" || !window.worship?.looks?.save) return;
+        await window.worship.looks.save(outputId, look, projectId);
+      }
+    },
+    stageLayouts: {
+      async getAll(projectId) {
+        if (typeof window === "undefined" || !window.worship?.stageLayouts?.getAll) return {};
+        return window.worship.stageLayouts.getAll(projectId);
+      },
+      async save(projectId, outputId, layout) {
+        if (typeof window === "undefined" || !window.worship?.stageLayouts?.save) return { showCurrent: true, showChords: false, showNext: true, showNotes: true, showMessage: true, showClock: true, showTimer: true, fontScale: 1 };
+        return window.worship.stageLayouts.save(projectId, outputId, layout);
+      }
+    },
     media: {
       async getFolders() {
         if (typeof window === "undefined" || !window.worship?.media?.getFolders) return [];
@@ -12907,9 +12945,25 @@
         if (typeof window === "undefined" || !window.worship?.media?.getAssets) return [];
         return window.worship.media.getAssets({ folderId, type });
       },
-      async createAsset(path, type, name, duration, folderId, thumbnail) {
+      async createAsset(path, type, name, duration, folderId, thumbnail, tags) {
         if (typeof window === "undefined" || !window.worship?.media?.createAsset) return;
-        return window.worship.media.createAsset({ path, type, name, duration, folderId, thumbnail });
+        return window.worship.media.createAsset({ path, type, name, duration, folderId, thumbnail, tags });
+      },
+      async createAssets(assets) {
+        if (typeof window === "undefined" || !window.worship?.media?.createAssets) {
+          const imported = [];
+          for (const asset of assets) imported.push(await dbService.media.createAsset(asset.path, asset.type, asset.name, asset.duration, asset.folderId, asset.thumbnail, asset.tags));
+          return imported;
+        }
+        return window.worship.media.createAssets({ assets });
+      },
+      async updateAsset(args) {
+        if (typeof window === "undefined" || !window.worship?.media?.updateAsset) return;
+        return window.worship.media.updateAsset(args);
+      },
+      async getAssetInfo(filePath) {
+        if (typeof window === "undefined" || !window.worship?.media?.getAssetInfo) return { exists: true, size: 0, modifiedAt: null };
+        return window.worship.media.getAssetInfo(filePath);
       },
       async deleteAsset(id) {
         if (typeof window === "undefined" || !window.worship?.media?.deleteAsset) return;
@@ -13048,7 +13102,17 @@
       });
     },
     looks: {},
-    setLook: (outId, look) => set((state) => ({ looks: { ...state.looks, [outId]: look } })),
+    setLook: (outId, look) => {
+      set((state) => ({ looks: { ...state.looks, [outId]: look } }));
+      let projectId = 1;
+      try {
+        projectId = Number(window.localStorage.getItem("worship-active-project-id") || 1) || 1;
+      } catch {
+      }
+      dbService.outputs.saveLook(outId, look, projectId).catch((err) => {
+        console.error("Failed to persist output look:", err);
+      });
+    },
     outputConfigs: (() => {
       try {
         if (typeof window !== "undefined") {
@@ -13066,12 +13130,8 @@
     updateOutputConfig: (id, patch) => set((state) => ({
       outputConfigs: (() => {
         const next = state.outputConfigs.map((item) => item.id === id ? { ...item, ...patch } : item);
-        try {
-          if (typeof window !== "undefined") {
-            window.localStorage.setItem("worship-output-configs", JSON.stringify(next));
-          }
-        } catch {
-        }
+        const updated = next.find((item) => item.id === id);
+        if (updated) dbService.outputs.saveConfig(updated).catch((err) => console.error("Failed to persist output configuration:", err));
         return next;
       })()
     })),
@@ -13105,11 +13165,550 @@
     }
   }));
 
+  // src/renderer/app/services/presentations.ts
+  var api = () => typeof window === "undefined" ? void 0 : window.worship?.presentations;
+  var presentationService = {
+    async getHistoryStatus(projectId) {
+      if (!api()?.getHistoryStatus) throw new Error("Project history is only available in the desktop app.");
+      return api().getHistoryStatus(projectId);
+    },
+    async undoProject(projectId) {
+      if (!api()?.undoProject) throw new Error("Project history is only available in the desktop app.");
+      return api().undoProject(projectId);
+    },
+    async redoProject(projectId) {
+      if (!api()?.redoProject) throw new Error("Project history is only available in the desktop app.");
+      return api().redoProject(projectId);
+    },
+    async listProjects() {
+      return api()?.listProjects ? api().listProjects() : [];
+    },
+    async createProject(name) {
+      if (!api()?.createProject) throw new Error("Project storage is only available in the desktop app.");
+      return api().createProject(name);
+    },
+    async getWorkspace(projectId) {
+      if (!api()?.getWorkspace) throw new Error("Project storage is only available in the desktop app.");
+      return api().getWorkspace(projectId);
+    },
+    async getProjectTheme(projectId) {
+      if (!api()?.getProjectTheme) throw new Error("Project theme storage is only available in the desktop app.");
+      return api().getProjectTheme(projectId);
+    },
+    async saveProjectTheme(projectId, theme) {
+      if (!api()?.saveProjectTheme) throw new Error("Project theme storage is only available in the desktop app.");
+      return api().saveProjectTheme(projectId, theme);
+    },
+    async exportBundle(projectId) {
+      if (!api()?.exportBundle) throw new Error("Project bundles are only available in the desktop app.");
+      return api().exportBundle(projectId);
+    },
+    async exportText(projectId) {
+      if (!api()?.exportText) throw new Error("Text project exports are only available in the desktop app.");
+      return api().exportText(projectId);
+    },
+    async exportPdf(projectId) {
+      if (!api()?.exportPdf) throw new Error("PDF project exports are only available in the desktop app.");
+      return api().exportPdf(projectId);
+    },
+    async exportSlidesPdf(projectId) {
+      if (!api()?.exportSlidesPdf) throw new Error("Slide PDF exports are only available in the desktop app.");
+      return api().exportSlidesPdf(projectId);
+    },
+    async importBundle() {
+      if (!api()?.importBundle) throw new Error("Project bundles are only available in the desktop app.");
+      return api().importBundle();
+    },
+    async createPlaylist(projectId, name) {
+      if (!api()?.createPlaylist) throw new Error("Project storage is only available in the desktop app.");
+      return api().createPlaylist(projectId, name);
+    },
+    async createCue(args) {
+      if (!api()?.createCue) throw new Error("Project storage is only available in the desktop app.");
+      return api().createCue(args);
+    },
+    async updateCue(args) {
+      if (!api()?.updateCue) throw new Error("Project storage is only available in the desktop app.");
+      return api().updateCue(args);
+    },
+    async deleteCue(cueId) {
+      if (!api()?.deleteCue) throw new Error("Project storage is only available in the desktop app.");
+      return api().deleteCue(cueId);
+    },
+    async moveCues(playlistId, cueIds) {
+      if (!api()?.moveCues) throw new Error("Project storage is only available in the desktop app.");
+      return api().moveCues(playlistId, cueIds);
+    },
+    async getScene(slideId) {
+      if (!api()?.getScene) throw new Error("Scene storage is only available in the desktop app.");
+      return api().getScene(slideId);
+    },
+    async getSceneForCue(cueId) {
+      if (!api()?.getSceneForCue) throw new Error("Scene storage is only available in the desktop app.");
+      return api().getSceneForCue(cueId);
+    },
+    async listScenes(projectId) {
+      if (!api()?.listScenes) throw new Error("Scene storage is only available in the desktop app.");
+      return api().listScenes(projectId);
+    },
+    async saveScene(scene) {
+      if (!api()?.saveScene) throw new Error("Scene storage is only available in the desktop app.");
+      return api().saveScene(scene);
+    },
+    async saveSceneSet(scenes) {
+      if (!api()?.saveSceneSet) throw new Error("Batch scene storage is only available in the desktop app.");
+      return api().saveSceneSet(scenes);
+    },
+    async listTemplates(projectId) {
+      if (!api()?.listTemplates) throw new Error("Template storage is only available in the desktop app.");
+      return api().listTemplates(projectId);
+    },
+    async saveTemplate(projectId, name, scene) {
+      if (!api()?.saveTemplate) throw new Error("Template storage is only available in the desktop app.");
+      return api().saveTemplate(projectId, name, scene);
+    },
+    async listTemplateDependents(projectId, templateId) {
+      if (!api()?.listTemplateDependents) throw new Error("Template dependency tracking is only available in the desktop app.");
+      return api().listTemplateDependents(projectId, templateId);
+    },
+    async updateTemplate(projectId, templateId, scene, selectedSceneIds) {
+      if (!api()?.updateTemplate) throw new Error("Template updates are only available in the desktop app.");
+      return api().updateTemplate(projectId, templateId, scene, selectedSceneIds);
+    },
+    async listMacros(projectId) {
+      if (!api()?.listMacros) throw new Error("Macro storage is only available in the desktop app.");
+      return api().listMacros(projectId);
+    },
+    async saveMacro(macro) {
+      if (!api()?.saveMacro) throw new Error("Macro storage is only available in the desktop app.");
+      return api().saveMacro(macro);
+    },
+    async deleteMacro(projectId, macroId) {
+      if (!api()?.deleteMacro) throw new Error("Macro storage is only available in the desktop app.");
+      return api().deleteMacro(projectId, macroId);
+    },
+    async listTimers(projectId) {
+      if (typeof window === "undefined" || !window.worship?.timers?.list) throw new Error("Timer storage is only available in the desktop app.");
+      return window.worship.timers.list(projectId);
+    },
+    async saveTimer(args) {
+      if (typeof window === "undefined" || !window.worship?.timers?.save) throw new Error("Timer storage is only available in the desktop app.");
+      return window.worship.timers.save(args);
+    },
+    async deleteTimer(projectId, timerId) {
+      if (typeof window === "undefined" || !window.worship?.timers?.delete) throw new Error("Timer storage is only available in the desktop app.");
+      return window.worship.timers.delete(projectId, timerId);
+    },
+    async startTimer(projectId, timerId) {
+      if (typeof window === "undefined" || !window.worship?.timers?.start) throw new Error("Timer storage is only available in the desktop app.");
+      return window.worship.timers.start(projectId, timerId);
+    },
+    async stopTimers(projectId) {
+      if (typeof window === "undefined" || !window.worship?.timers?.stop) throw new Error("Timer storage is only available in the desktop app.");
+      return window.worship.timers.stop(projectId);
+    }
+  };
+
+  // src/renderer/app/services/videoPreloader.ts
+  var import_react2 = __toESM(require_react());
+  var MAX_UPCOMING_CUES = 4;
+  var MAX_PRELOADED_VIDEOS = 4;
+  var VIDEO_EXTENSION = /\.(mp4|m4v|mov|webm|mkv|avi|mpg|mpeg)(?:$|[?#])/i;
+  var isVideoPath = (value) => VIDEO_EXTENSION.test(value);
+  var releaseVideo = (video) => {
+    video.onloadedmetadata = null;
+    video.onprogress = null;
+    video.oncanplay = null;
+    video.onerror = null;
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    video.remove();
+  };
+  var toMediaUrl = (value) => {
+    if (/^(https?:|file:)/i.test(value)) return value;
+    const normalized = value.replace(/\\/g, "/");
+    return encodeURI(normalized.startsWith("/") ? `file://${normalized}` : `file:///${normalized}`);
+  };
+  var getSceneVideoPaths = (scene) => {
+    if (!scene) return [];
+    const paths = [];
+    const background = typeof scene.theme?.backgroundImage === "string" ? scene.theme.backgroundImage : "";
+    if (background && isVideoPath(background)) paths.push(background);
+    for (const layer of scene.layers) {
+      if (!layer.visible) continue;
+      for (const element of layer.elements) {
+        if (element.type !== "video" || !element.visible) continue;
+        const source = typeof element.content.src === "string" ? element.content.src.trim() : "";
+        if (source) paths.push(source);
+      }
+    }
+    return Array.from(new Set(paths));
+  };
+  var getCueVideoPaths = async (cue) => {
+    const mediaPath = typeof cue.content.mediaPath === "string" ? cue.content.mediaPath.trim() : "";
+    const mediaType = String(cue.content.mediaType || cue.type || "").toLowerCase();
+    if (mediaPath && (mediaType === "video" || isVideoPath(mediaPath))) return [mediaPath];
+    try {
+      return getSceneVideoPaths(await presentationService.getSceneForCue(cue.id));
+    } catch {
+      return [];
+    }
+  };
+  var getBufferedPercent = (video) => {
+    if (video.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) return 100;
+    if (!Number.isFinite(video.duration) || video.duration <= 0 || video.buffered.length === 0) return 0;
+    try {
+      const bufferedEnd = video.buffered.end(video.buffered.length - 1);
+      return Math.max(0, Math.min(100, Math.round(bufferedEnd / video.duration * 100)));
+    } catch {
+      return 0;
+    }
+  };
+  function useUpcomingVideoPreloads(args) {
+    const [cuePaths, setCuePaths] = import_react2.default.useState({});
+    const [resourceStatus, setResourceStatus] = import_react2.default.useState({});
+    const videosRef = import_react2.default.useRef(/* @__PURE__ */ new Map());
+    import_react2.default.useEffect(() => {
+      let active = true;
+      if (!args.enabled) {
+        for (const video of videosRef.current.values()) releaseVideo(video);
+        videosRef.current.clear();
+        setCuePaths({});
+        setResourceStatus({});
+        return () => {
+          active = false;
+        };
+      }
+      const anchorIndex = args.anchorCueId == null ? -1 : args.cues.findIndex((cue) => cue.id === args.anchorCueId);
+      const startIndex = anchorIndex >= 0 ? anchorIndex + 1 : 0;
+      const upcoming = args.cues.slice(startIndex, startIndex + MAX_UPCOMING_CUES);
+      const inspectUpcoming = async () => {
+        const targets = [];
+        const pathsByCue = {};
+        const discovered = await Promise.all(upcoming.map(async (cue) => ({ cue, paths: await getCueVideoPaths(cue) })));
+        for (const { cue, paths } of discovered) {
+          const acceptedPaths = [];
+          for (const path of paths) {
+            const url = toMediaUrl(path);
+            if (!url) continue;
+            acceptedPaths.push(url);
+            if (targets.some((target) => target.path === url)) continue;
+            if (targets.length >= MAX_PRELOADED_VIDEOS) {
+              acceptedPaths.pop();
+              break;
+            }
+            targets.push({ cueId: cue.id, path: url });
+          }
+          if (acceptedPaths.length) pathsByCue[cue.id] = acceptedPaths;
+        }
+        if (!active) return;
+        const requestedPaths = new Set(targets.map((target) => target.path));
+        for (const [path, video] of videosRef.current) {
+          if (requestedPaths.has(path)) continue;
+          releaseVideo(video);
+          videosRef.current.delete(path);
+        }
+        setCuePaths(pathsByCue);
+        setResourceStatus((current) => Object.fromEntries(Object.entries(current).filter(([path]) => requestedPaths.has(path))));
+        for (const path of requestedPaths) {
+          let video = videosRef.current.get(path);
+          if (!video) {
+            video = document.createElement("video");
+            video.preload = "auto";
+            video.muted = true;
+            video.playsInline = true;
+            video.tabIndex = -1;
+            video.setAttribute("aria-hidden", "true");
+            video.style.position = "fixed";
+            video.style.left = "-2px";
+            video.style.top = "-2px";
+            video.style.width = "1px";
+            video.style.height = "1px";
+            video.style.opacity = "0";
+            video.style.pointerEvents = "none";
+            const update = (state) => {
+              setResourceStatus((current) => ({ ...current, [path]: { state, progress: getBufferedPercent(video) } }));
+            };
+            video.onloadedmetadata = () => update("loading");
+            video.onprogress = () => setResourceStatus((current) => ({
+              ...current,
+              [path]: { state: current[path]?.state === "error" ? "error" : current[path]?.state === "ready" ? "ready" : "loading", progress: getBufferedPercent(video) }
+            }));
+            video.oncanplay = () => update("ready");
+            video.onerror = () => update("error");
+            videosRef.current.set(path, video);
+            document.body.appendChild(video);
+            video.src = path;
+            video.load();
+          } else if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+            setResourceStatus((current) => ({ ...current, [path]: { state: "ready", progress: getBufferedPercent(video) } }));
+          } else if (video.error) {
+            setResourceStatus((current) => ({ ...current, [path]: { state: "error", progress: getBufferedPercent(video) } }));
+          } else {
+            setResourceStatus((current) => ({ ...current, [path]: { state: "loading", progress: getBufferedPercent(video) } }));
+          }
+        }
+      };
+      void inspectUpcoming();
+      return () => {
+        active = false;
+      };
+    }, [args.enabled, args.cues, args.anchorCueId]);
+    import_react2.default.useEffect(() => () => {
+      for (const video of videosRef.current.values()) releaseVideo(video);
+      videosRef.current.clear();
+    }, []);
+    return import_react2.default.useMemo(() => {
+      const statuses = {};
+      for (const [cueIdText, paths] of Object.entries(cuePaths)) {
+        const states = paths.map((path) => resourceStatus[path] || { state: "loading", progress: 0 });
+        statuses[Number(cueIdText)] = {
+          state: states.some((item) => item.state === "error") ? "error" : states.every((item) => item.state === "ready") ? "ready" : "loading",
+          progress: Math.round(states.reduce((total, item) => total + item.progress, 0) / Math.max(1, states.length))
+        };
+      }
+      return statuses;
+    }, [cuePaths, resourceStatus]);
+  }
+
+  // src/shared/presentation.ts
+  var PRESENTATION_MASKS = {
+    none: void 0,
+    circle: "circle(50% at 50% 50%)",
+    ellipse: "ellipse(50% 42% at 50% 50%)",
+    diamond: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)",
+    hexagon: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)",
+    rounded: "inset(0 round 12%)"
+  };
+  var boundedEffect = (value, minimum, maximum, fallback) => {
+    if (value === void 0 || value === null || value === "") return fallback;
+    const numericValue = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(numericValue) ? Math.max(minimum, Math.min(maximum, numericValue)) : fallback;
+  };
+  function presentationMaskClipPath(value, settings = {}) {
+    if (value === "custom-polygon") {
+      const sides = Math.round(boundedEffect(settings.maskSides, 3, 12, 6));
+      const rotation = boundedEffect(settings.maskRotation, -180, 180, 0) * Math.PI / 180 - Math.PI / 2;
+      const radius = 50 - boundedEffect(settings.maskInset, 0, 45, 0);
+      const points = Array.from({ length: sides }, (_, index) => {
+        const angle = rotation + index * Math.PI * 2 / sides;
+        const x = (50 + Math.cos(angle) * radius).toFixed(2);
+        const y = (50 + Math.sin(angle) * radius).toFixed(2);
+        return `${x}% ${y}%`;
+      });
+      return `polygon(${points.join(", ")})`;
+    }
+    if (typeof value !== "string" || !Object.prototype.hasOwnProperty.call(PRESENTATION_MASKS, value)) return void 0;
+    return PRESENTATION_MASKS[value];
+  }
+  function presentationElementFilter(content) {
+    const brightness = boundedEffect(content.brightness, 0, 200, 100);
+    const contrast = boundedEffect(content.contrast, 0, 200, 100);
+    const saturation = boundedEffect(content.saturation, 0, 200, 100);
+    const hue = boundedEffect(content.hue, 0, 360, 0);
+    const blur = boundedEffect(content.blur, 0, 20, 0);
+    const filters = [
+      brightness !== 100 ? `brightness(${brightness}%)` : "",
+      contrast !== 100 ? `contrast(${contrast}%)` : "",
+      saturation !== 100 ? `saturate(${saturation}%)` : "",
+      hue !== 0 ? `hue-rotate(${hue}deg)` : "",
+      blur !== 0 ? `blur(${blur}px)` : ""
+    ].filter(Boolean);
+    return filters.length ? filters.join(" ") : void 0;
+  }
+  var fillHex = (value, fallback) => typeof value === "string" && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value) ? value : fallback;
+  function presentationGradientStops(content) {
+    const rawStops = Array.isArray(content.fillStops) ? content.fillStops : [];
+    const stops = rawStops.slice(0, 8).flatMap((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+      const stop = entry;
+      if (typeof stop.color !== "string" || !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(stop.color)) return [];
+      return [{ color: stop.color, position: boundedEffect(stop.position, 0, 100, 0) }];
+    }).sort((left, right) => left.position - right.position);
+    if (stops.length >= 2) return stops;
+    return [
+      { color: fillHex(content.fillColor, fillHex(content.fill, "#536dfe")), position: 0 },
+      { color: fillHex(content.fillEndColor, "#101a2b"), position: 100 }
+    ];
+  }
+  function presentationAssetUrl(input) {
+    if (typeof input !== "string" || !input.trim()) return void 0;
+    if (/^(https?:|file:)/i.test(input)) return input;
+    const normalized = input.replace(/\\/g, "/");
+    const absolutePath = normalized.startsWith("/") ? normalized : `/${normalized}`;
+    return encodeURI(`file://${absolutePath}`);
+  }
+  function presentationElementFill(content) {
+    const mode = content.fillType;
+    const first = fillHex(content.fillColor, fillHex(content.fill, "#536dfe"));
+    if (mode === "solid") return first;
+    if (mode === "linear") {
+      const angle = boundedEffect(content.fillAngle, 0, 360, 135);
+      return `linear-gradient(${angle}deg, ${presentationGradientStops(content).map((stop) => `${stop.color} ${stop.position}%`).join(", ")})`;
+    }
+    if (mode === "radial") return `radial-gradient(circle, ${presentationGradientStops(content).map((stop) => `${stop.color} ${stop.position}%`).join(", ")})`;
+    return typeof content.fill === "string" && content.fill ? content.fill : "#536dfe";
+  }
+  function presentationFillAnimation(content) {
+    return content.fillAnimation === "drift" || content.fillAnimation === "pulse" || content.fillAnimation === "hue" ? content.fillAnimation : "none";
+  }
+  function presentationFillAnimationDuration(content) {
+    return boundedEffect(content.fillAnimationDuration, 2, 60, 12);
+  }
+  var FILL_BLEND_MODES = ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light"];
+  function presentationFillLayers(content) {
+    if (!Array.isArray(content.fillLayers)) return [];
+    return content.fillLayers.slice(0, 4).flatMap((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+      const layer = entry;
+      const kind = layer.kind === "linear" || layer.kind === "radial" ? layer.kind : "solid";
+      const blendMode = typeof layer.blendMode === "string" && FILL_BLEND_MODES.includes(layer.blendMode) ? layer.blendMode : "normal";
+      return [{
+        kind,
+        color: fillHex(layer.color, "#ffffff"),
+        secondColor: fillHex(layer.secondColor, "#536dfe"),
+        angle: boundedEffect(layer.angle, 0, 360, 135),
+        opacity: boundedEffect(layer.opacity, 0, 1, 0.35),
+        blendMode
+      }];
+    });
+  }
+  function presentationFillLayerBackground(layer) {
+    if (layer.kind === "linear") return `linear-gradient(${layer.angle}deg, ${layer.color}, ${layer.secondColor})`;
+    if (layer.kind === "radial") return `radial-gradient(circle, ${layer.color}, ${layer.secondColor})`;
+    return layer.color;
+  }
+  function presentationElementFillStyle(content) {
+    if (content.fillType !== "image") return { background: presentationElementFill(content) };
+    const imageUrl = presentationAssetUrl(content.fillImagePath);
+    if (!imageUrl) return { background: fillHex(content.fillColor, "#536dfe") };
+    const fit = content.fillImageFit === "contain" || content.fillImageFit === "tile" ? content.fillImageFit : "cover";
+    return {
+      backgroundColor: fillHex(content.fillColor, "#101a2b"),
+      backgroundImage: `url(${JSON.stringify(imageUrl)})`,
+      backgroundPosition: "center",
+      backgroundSize: fit === "tile" ? "auto" : fit,
+      backgroundRepeat: fit === "tile" ? "repeat" : "no-repeat"
+    };
+  }
+  var AUDIO_BUSES = ["program", "music", "voice", "effects"];
+  function formatPlaybackTime(totalSeconds) {
+    const seconds = Number.isFinite(totalSeconds) ? Math.max(0, Math.ceil(totalSeconds)) : 0;
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor(seconds % 3600 / 60);
+    const remainder = seconds % 60;
+    return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}` : `${minutes}:${String(remainder).padStart(2, "0")}`;
+  }
+  function withTemplateElementKeys(scene) {
+    const usedKeys = /* @__PURE__ */ new Set();
+    return {
+      ...scene,
+      layers: scene.layers.map((layer, layerIndex) => ({
+        ...layer,
+        elements: layer.elements.map((element, elementIndex) => {
+          const currentKey = element.content?.templateKey;
+          const baseKey = typeof currentKey === "string" && currentKey.trim() ? currentKey : `template-element-${layerIndex + 1}-${elementIndex + 1}`;
+          let templateKey = baseKey;
+          let suffix = 2;
+          while (usedKeys.has(templateKey)) templateKey = `${baseKey}-${suffix++}`;
+          usedKeys.add(templateKey);
+          return { ...element, content: { ...element.content, templateKey } };
+        })
+      }))
+    };
+  }
+  var DEFAULT_PRODUCTION_OVERLAYS = {
+    announcementText: "",
+    announcementImagePath: "",
+    propsText: "",
+    propsImagePath: "",
+    lowerThirdText: "",
+    lowerThirdImagePath: "",
+    alertText: "",
+    alertImagePath: ""
+  };
+  var DEFAULT_STAGE_LAYOUT = {
+    showCurrent: true,
+    showChords: false,
+    showNext: true,
+    showNotes: true,
+    showMessage: true,
+    showClock: true,
+    showTimer: true,
+    fontScale: 1
+  };
+
+  // src/shared/shortcuts.ts
+  var SHORTCUT_ACTIONS = [
+    "livePreview",
+    "previousCue",
+    "nextCue",
+    "commandPalette",
+    "liveSongSlide"
+  ];
+  var DEFAULT_SHORTCUT_BINDINGS = {
+    livePreview: "F5",
+    previousCue: "ArrowLeft",
+    nextCue: "ArrowRight",
+    commandPalette: "Mod+K",
+    liveSongSlide: "Enter"
+  };
+  var DEFAULT_SHORTCUT_PROFILE = {
+    activeProfileId: "default",
+    profiles: [{ id: "default", name: "Default", bindings: DEFAULT_SHORTCUT_BINDINGS }]
+  };
+  var normalizeBinding = (value, fallback) => {
+    if (typeof value !== "string" || !value.trim()) return fallback;
+    const parts = value.split("+").map((part) => part.trim()).filter(Boolean);
+    if (!parts.length) return fallback;
+    const key = parts[parts.length - 1];
+    const modifiers = new Set(parts.slice(0, -1).map((part) => part.toLowerCase()));
+    const normalizedModifiers = [
+      modifiers.has("mod") ? "Mod" : "",
+      modifiers.has("ctrl") ? "Ctrl" : "",
+      modifiers.has("alt") ? "Alt" : "",
+      modifiers.has("shift") ? "Shift" : ""
+    ].filter(Boolean);
+    return [...normalizedModifiers, key === " " ? "Space" : key].join("+");
+  };
+  var normalizeShortcutProfileState = (input) => {
+    if (!input || typeof input !== "object") return DEFAULT_SHORTCUT_PROFILE;
+    const value = input;
+    const rawProfiles = Array.isArray(value.profiles) ? value.profiles : [];
+    const profiles = rawProfiles.flatMap((raw, index) => {
+      if (!raw || typeof raw !== "object") return [];
+      const profile = raw;
+      const id = typeof profile.id === "string" && profile.id.trim() ? profile.id : `profile-${index + 1}`;
+      const rawBindings = profile.bindings && typeof profile.bindings === "object" ? profile.bindings : {};
+      const bindings = { ...DEFAULT_SHORTCUT_BINDINGS };
+      for (const action of SHORTCUT_ACTIONS) bindings[action] = normalizeBinding(rawBindings[action], DEFAULT_SHORTCUT_BINDINGS[action]);
+      return [{ id, name: typeof profile.name === "string" && profile.name.trim() ? profile.name.trim() : `Profile ${index + 1}`, bindings }];
+    });
+    const uniqueProfiles = profiles.length ? profiles : DEFAULT_SHORTCUT_PROFILE.profiles;
+    const activeProfileId = uniqueProfiles.some((profile) => profile.id === value.activeProfileId) ? value.activeProfileId : uniqueProfiles[0].id;
+    return { activeProfileId, profiles: uniqueProfiles };
+  };
+  var shortcutFromKeyboardEvent = (event) => {
+    const key = event.key;
+    if (!key || ["Control", "Shift", "Alt", "Meta"].includes(key)) return null;
+    const modifiers = [
+      event.ctrlKey || event.metaKey ? "Mod" : "",
+      event.ctrlKey && event.metaKey ? "Ctrl" : "",
+      event.altKey ? "Alt" : "",
+      event.shiftKey ? "Shift" : ""
+    ].filter(Boolean);
+    const normalizedKey = key === " " ? "Space" : key.length === 1 ? key.toUpperCase() : key;
+    return [...modifiers, normalizedKey].join("+");
+  };
+  var shortcutMatches = (event, binding) => shortcutFromKeyboardEvent(event) === normalizeBinding(binding, "");
+  var shortcutDisplayName = (binding) => binding.split("+").map((part) => part === "Mod" ? "Ctrl / \u2318" : part).join(" + ");
+
   // src/renderer/app/components/OutputView.tsx
-  var import_react3 = __toESM(require_react());
+  var import_react4 = __toESM(require_react());
 
   // src/renderer/app/components/RichText.tsx
-  var import_react2 = __toESM(require_react());
+  var import_react3 = __toESM(require_react());
   var import_jsx_runtime = __toESM(require_jsx_runtime());
   var ALLOWED_TAGS = /* @__PURE__ */ new Set([
     "B",
@@ -13244,10 +13843,10 @@
     style,
     "aria-label": ariaLabel
   }) => {
-    const viewportRef = import_react2.default.useRef(null);
-    const contentRef = import_react2.default.useRef(null);
-    const [fit, setFit] = import_react2.default.useState({ fontSize: baseFontSize, scale: 1 });
-    const measure = import_react2.default.useCallback(() => {
+    const viewportRef = import_react3.default.useRef(null);
+    const contentRef = import_react3.default.useRef(null);
+    const [fit, setFit] = import_react3.default.useState({ fontSize: baseFontSize, scale: 1 });
+    const measure = import_react3.default.useCallback(() => {
       const viewport = viewportRef.current;
       const content = contentRef.current;
       if (!viewport || !content || viewport.clientWidth <= 0 || viewport.clientHeight <= 0) return;
@@ -13281,7 +13880,7 @@
       const nextScale = Number.isFinite(overflowScale) ? Math.max(0.12, overflowScale) : 1;
       setFit((previous) => Math.abs(previous.fontSize - best) < 0.1 && Math.abs(previous.scale - nextScale) < 0.01 ? previous : { fontSize: best, scale: nextScale });
     }, [baseFontSize, minFontSize, value, textBoxHeight, textBoxWidth]);
-    import_react2.default.useLayoutEffect(() => {
+    import_react3.default.useLayoutEffect(() => {
       let frame = 0;
       const requestFrame = (callback) => typeof window.requestAnimationFrame === "function" ? window.requestAnimationFrame(callback) : window.setTimeout(() => callback(Date.now()), 0);
       const cancelFrame = (handle) => {
@@ -13345,17 +13944,17 @@
     huge: "7"
   };
   var RichTextEditor = ({ value, onChange, placeholder, "aria-label": ariaLabel }) => {
-    const editorRef = import_react2.default.useRef(null);
-    const focusedRef = import_react2.default.useRef(false);
-    const lastValueRef = import_react2.default.useRef("");
-    const syncEditor = import_react2.default.useCallback(() => {
+    const editorRef = import_react3.default.useRef(null);
+    const focusedRef = import_react3.default.useRef(false);
+    const lastValueRef = import_react3.default.useRef("");
+    const syncEditor = import_react3.default.useCallback(() => {
       const editor = editorRef.current;
       if (!editor) return;
       const html = sanitizeRichText(editor.innerHTML);
       lastValueRef.current = html;
       onChange(html);
     }, [onChange]);
-    import_react2.default.useEffect(() => {
+    import_react3.default.useEffect(() => {
       const editor = editorRef.current;
       if (!editor || focusedRef.current || lastValueRef.current === value) return;
       editor.innerHTML = getRichTextHtml(value);
@@ -13453,14 +14052,565 @@
     const absolutePath = normalized.startsWith("/") ? normalized : `/${normalized}`;
     return encodeURI(`file://${absolutePath}`);
   };
+  var elementText = (element) => String(element.content.text ?? "");
+  var elementString = (element, name, fallback = "") => String(element.content[name] ?? fallback);
+  var elementNumber = (element, name, fallback) => Number(element.content[name] ?? fallback);
+  var normalizeAudioGain = (value, fallback = 1) => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback;
+  var outputAudioGain = (mix, bus) => {
+    const busName = typeof bus === "string" && AUDIO_BUSES.includes(bus) ? bus : "program";
+    return (mix?.enabled === false ? 0 : normalizeAudioGain(mix?.masterVolume)) * normalizeAudioGain(mix?.buses?.[busName]);
+  };
+  var DynamicText = ({ value }) => {
+    const needsRefresh = /\{\{\s*(clock|date|datetime)\s*\}\}/i.test(value);
+    const [now, setNow] = import_react4.default.useState(() => Date.now());
+    import_react4.default.useEffect(() => {
+      if (!needsRefresh) return;
+      const interval = window.setInterval(() => setNow(Date.now()), 1e3);
+      return () => window.clearInterval(interval);
+    }, [needsRefresh]);
+    const date = new Date(now);
+    const rendered = value.replace(/\{\{\s*(clock|date|datetime)\s*\}\}/gi, (_match, token) => {
+      if (token.toLowerCase() === "clock") return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      if (token.toLowerCase() === "date") return date.toLocaleDateString();
+      return date.toLocaleString();
+    });
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_jsx_runtime2.Fragment, { children: rendered });
+  };
+  var SceneVideoElement = ({ element, style, audioGain = 1 }) => {
+    const videoRef = import_react4.default.useRef(null);
+    const source = elementString(element, "src");
+    const configuredStart = elementNumber(element, "startAtSeconds", 0);
+    const configuredEnd = elementNumber(element, "endAtSeconds", 0);
+    const configuredRate = elementNumber(element, "playbackRate", 1);
+    const configuredVolume = elementNumber(element, "volume", 1);
+    const configuredFadeIn = elementNumber(element, "fadeInMs", 0);
+    const configuredFadeOut = elementNumber(element, "fadeOutMs", 0);
+    const countdownMode = elementString(element, "countdownMode", "off");
+    const countdownPosition = elementString(element, "countdownPosition", "bottom-right");
+    const startAt = Number.isFinite(configuredStart) ? Math.max(0, configuredStart) : 0;
+    const endAt = Number.isFinite(configuredEnd) ? Math.max(0, configuredEnd) : 0;
+    const playbackRate = Number.isFinite(configuredRate) ? Math.max(0.25, Math.min(4, configuredRate)) : 1;
+    const volume = Number.isFinite(configuredVolume) ? Math.max(0, Math.min(1, configuredVolume)) : 1;
+    const mixedVolume = volume * normalizeAudioGain(audioGain);
+    const fadeInMs = Number.isFinite(configuredFadeIn) ? Math.max(0, Math.min(3e4, configuredFadeIn)) : 0;
+    const fadeOutMs = Number.isFinite(configuredFadeOut) ? Math.max(0, Math.min(3e4, configuredFadeOut)) : 0;
+    const loop = element.content.loop !== false;
+    const muted = element.content.muted !== false;
+    const hasMarkers = startAt > 0 || endAt > 0;
+    const fadeFrameRef = import_react4.default.useRef(null);
+    const fadeTargetRef = import_react4.default.useRef(null);
+    const fadeOutTriggeredRef = import_react4.default.useRef(false);
+    const fadeStartedRef = import_react4.default.useRef(false);
+    const [remainingSeconds, setRemainingSeconds] = import_react4.default.useState(null);
+    const updateRemainingTime = (video) => {
+      if (countdownMode !== "remaining" || !Number.isFinite(video.duration)) {
+        setRemainingSeconds(null);
+        return;
+      }
+      const markedEnd = endAt > startAt ? Math.min(endAt, video.duration) : video.duration;
+      if (markedEnd <= startAt) {
+        setRemainingSeconds(0);
+        return;
+      }
+      const mediaSeconds = Math.max(0, markedEnd - Math.max(startAt, video.currentTime));
+      setRemainingSeconds(Math.ceil(mediaSeconds / playbackRate));
+    };
+    const fadeVolumeTo = (video, target, durationMs) => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+      if (durationMs <= 0) {
+        video.volume = target;
+        fadeFrameRef.current = null;
+        fadeTargetRef.current = null;
+        return;
+      }
+      fadeTargetRef.current = target;
+      const startVolume = video.volume;
+      const startedAt = performance.now();
+      const animate = (now) => {
+        const progress = Math.min(1, Math.max(0, (now - startedAt) / durationMs));
+        video.volume = startVolume + (target - startVolume) * progress;
+        if (progress < 1) fadeFrameRef.current = window.requestAnimationFrame(animate);
+        else {
+          fadeFrameRef.current = null;
+          fadeTargetRef.current = null;
+        }
+      };
+      fadeFrameRef.current = window.requestAnimationFrame(animate);
+    };
+    const seekToStart = (video, fade = false) => {
+      const duration = Number.isFinite(video.duration) ? video.duration : startAt;
+      video.currentTime = Math.min(startAt, Math.max(0, duration - 0.05));
+      video.playbackRate = playbackRate;
+      fadeStartedRef.current = true;
+      fadeOutTriggeredRef.current = false;
+      video.volume = fadeInMs > 0 && fade ? 0 : mixedVolume;
+      if (fadeInMs > 0 && fade) fadeVolumeTo(video, mixedVolume, fadeInMs);
+    };
+    import_react4.default.useEffect(() => {
+      const video = videoRef.current;
+      if (!video) return;
+      video.playbackRate = playbackRate;
+    }, [playbackRate]);
+    import_react4.default.useLayoutEffect(() => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+      fadeFrameRef.current = null;
+      fadeTargetRef.current = null;
+      fadeStartedRef.current = false;
+      if (videoRef.current) videoRef.current.volume = fadeInMs > 0 ? 0 : mixedVolume;
+    }, [source]);
+    import_react4.default.useLayoutEffect(() => {
+      const video = videoRef.current;
+      if (!video) return;
+      if (fadeFrameRef.current !== null && fadeTargetRef.current !== null) {
+        fadeVolumeTo(video, fadeTargetRef.current === 0 ? 0 : mixedVolume, 180);
+        return;
+      }
+      video.volume = fadeInMs > 0 && !fadeStartedRef.current ? 0 : mixedVolume;
+    }, [mixedVolume, fadeInMs]);
+    import_react4.default.useEffect(() => {
+      const video = videoRef.current;
+      if (video && video.readyState >= 1) {
+        seekToStart(video, true);
+        updateRemainingTime(video);
+      }
+    }, [source, startAt]);
+    import_react4.default.useEffect(() => {
+      if (videoRef.current) updateRemainingTime(videoRef.current);
+    }, [countdownMode, startAt, endAt, playbackRate]);
+    import_react4.default.useEffect(() => () => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+    }, []);
+    const handleTimeUpdate = () => {
+      const video = videoRef.current;
+      if (!video) return;
+      updateRemainingTime(video);
+      if (!Number.isFinite(video.duration)) return;
+      const markedEnd = endAt > startAt ? Math.min(endAt, video.duration) : video.duration;
+      const fadeOutEligible = fadeOutMs > 0 && (!loop || hasMarkers);
+      if (fadeOutEligible && !fadeOutTriggeredRef.current && video.currentTime >= markedEnd - fadeOutMs / 1e3) {
+        fadeOutTriggeredRef.current = true;
+        fadeVolumeTo(video, 0, fadeOutMs);
+      }
+      if (!hasMarkers || markedEnd <= startAt || video.currentTime + 0.05 < markedEnd) return;
+      if (!loop) {
+        video.pause();
+        return;
+      }
+      seekToStart(video, true);
+      void video.play().catch(() => void 0);
+    };
+    const countdownAnchor = {
+      ...countdownPosition.startsWith("top") ? { top: "4%" } : { bottom: "4%" },
+      ...countdownPosition.endsWith("left") ? { left: "4%" } : { right: "4%" }
+    };
+    const { filter: mediaFilter, ...wrapperStyle } = style;
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { ...wrapperStyle, position: style.position === "absolute" ? "absolute" : "relative" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+        "video",
+        {
+          ref: videoRef,
+          src: toFileUrl(source) || source,
+          autoPlay: true,
+          loop: loop && !hasMarkers && fadeOutMs === 0,
+          muted,
+          playsInline: true,
+          onLoadedMetadata: (event) => {
+            seekToStart(event.currentTarget, true);
+            updateRemainingTime(event.currentTarget);
+          },
+          onTimeUpdate: handleTimeUpdate,
+          onSeeked: (event) => updateRemainingTime(event.currentTarget),
+          onEnded: (event) => {
+            updateRemainingTime(event.currentTarget);
+            if (loop && !hasMarkers && fadeOutMs > 0) {
+              seekToStart(event.currentTarget, true);
+              void event.currentTarget.play().catch(() => void 0);
+            }
+          },
+          style: { position: "absolute", inset: 0, width: "100%", height: "100%", filter: mediaFilter, objectFit: elementString(element, "fit", "cover") }
+        },
+        source
+      ),
+      countdownMode === "remaining" && remainingSeconds !== null && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+        "div",
+        {
+          "aria-label": `Video time remaining ${formatPlaybackTime(remainingSeconds)}`,
+          style: { position: "absolute", zIndex: 2, ...countdownAnchor, padding: "0.3em 0.55em", borderRadius: "0.25em", color: "#fff", background: "rgba(0,0,0,0.72)", fontFamily: "Manrope, sans-serif", fontSize: "clamp(12px, 3vmin, 36px)", lineHeight: 1.15, fontWeight: 700, fontVariantNumeric: "tabular-nums", textShadow: "0 1px 3px rgba(0,0,0,.8)", pointerEvents: "none" },
+          children: formatPlaybackTime(remainingSeconds)
+        }
+      )
+    ] });
+  };
+  var SceneFillLayerOverlays = ({ content }) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_jsx_runtime2.Fragment, { children: presentationFillLayers(content).map((layer, index) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+    "div",
+    {
+      "aria-hidden": "true",
+      style: { position: "absolute", inset: 0, background: presentationFillLayerBackground(layer), opacity: layer.opacity, mixBlendMode: layer.blendMode, pointerEvents: "none" }
+    },
+    `fill-layer-${index}`
+  )) });
+  var SceneShapeFill = ({ content }) => {
+    const animation = presentationFillAnimation(content);
+    const duration = presentationFillAnimationDuration(content);
+    const animationName = animation === "pulse" ? "presentationFillPulse" : animation === "hue" ? "presentationFillHue" : void 0;
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+      "div",
+      {
+        className: `scene-fill-stack scene-fill-stack-${animation}`,
+        "aria-hidden": "true",
+        style: { position: "absolute", inset: 0, isolation: "isolate", pointerEvents: "none", ...presentationElementFillStyle(content), animation: animationName ? `${animationName} ${duration}s ease-in-out infinite` : void 0 },
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneFillLayerOverlays, { content }),
+          animation === "drift" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "scene-fill-drift", style: { animationDuration: `${duration}s` } })
+        ]
+      }
+    );
+  };
+  var ProductionOverlayLayers = ({ state, look }) => {
+    const visibleLayers = new Set(look?.layers || ["background", "media", "slide_content"]);
+    const announcement = visibleLayers.has("announcements") ? state.announcementText?.trim() : "";
+    const announcementImage = visibleLayers.has("announcements") ? state.announcementImagePath?.trim() : "";
+    const props = visibleLayers.has("props_overlays") ? state.propsText?.trim() : "";
+    const propsImage = visibleLayers.has("props_overlays") ? state.propsImagePath?.trim() : "";
+    const lowerThird = visibleLayers.has("lower_thirds") ? state.lowerThirdText?.trim() : "";
+    const lowerThirdImage = visibleLayers.has("lower_thirds") ? state.lowerThirdImagePath?.trim() : "";
+    const alert = visibleLayers.has("alerts") ? state.alertText?.trim() : "";
+    const alertImage = visibleLayers.has("alerts") ? state.alertImagePath?.trim() : "";
+    if (state.mode === "black" || state.mode === "logo" || !(announcement || announcementImage || props || propsImage || lowerThird || lowerThirdImage || alert || alertImage)) return null;
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { "aria-label": "Production overlays", style: { position: "absolute", inset: 0, zIndex: 12, pointerEvents: "none", fontFamily: "Manrope, sans-serif", color: "#fff" }, children: [
+      (announcement || announcementImage) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { role: "status", style: { position: "absolute", top: "3%", left: "50%", transform: "translateX(-50%)", maxWidth: "88%", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.65em", padding: "0.55em 1.2em", borderRadius: 999, background: "rgba(12,18,32,.9)", border: "1px solid rgba(187,195,255,.34)", boxShadow: "0 6px 24px rgba(0,0,0,.3)", textAlign: "center", fontSize: "clamp(14px, 2.5vw, 34px)", fontWeight: 700, lineHeight: 1.25, whiteSpace: "pre-wrap" }, children: [
+        announcementImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(announcementImage) || announcementImage, alt: "", style: { width: "clamp(24px, 4vw, 58px)", height: "clamp(24px, 4vw, 58px)", flexShrink: 0, objectFit: "contain" } }),
+        announcement && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: announcement })
+      ] }),
+      props && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { role: "note", style: { position: "absolute", top: announcement ? "12%" : "4%", left: "2%", maxWidth: "38%", padding: "0.65em 0.9em", borderRadius: 9, background: "rgba(19,27,46,.9)", border: "1px solid rgba(187,195,255,.24)", boxShadow: "0 8px 24px rgba(0,0,0,.3)", fontSize: "clamp(13px, 1.8vw, 25px)", lineHeight: 1.35, whiteSpace: "pre-wrap" }, children: props }),
+      propsImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "aria-label": "Props image", style: { position: "absolute", right: "4%", bottom: lowerThird ? "22%" : "5%", width: "min(30vw, 520px)", height: "min(28vh, 300px)", padding: 8, borderRadius: 10, background: "rgba(8,14,24,.82)", border: "1px solid rgba(255,255,255,.18)", boxShadow: "0 10px 30px rgba(0,0,0,.38)" }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(propsImage) || propsImage, alt: "", style: { width: "100%", height: "100%", objectFit: "contain" } }) }),
+      (lowerThird || lowerThirdImage) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", left: "4%", right: "4%", bottom: "5%", display: "flex", alignItems: "center", gap: "clamp(10px, 1.5vw, 24px)", padding: "0.6em 1em", borderRadius: 8, background: "linear-gradient(90deg, rgba(7,12,22,.94), rgba(7,12,22,.68))", borderLeft: "5px solid #9aaaff", boxShadow: "0 8px 24px rgba(0,0,0,.34)", fontSize: "clamp(17px, 3vw, 42px)", fontWeight: 700, lineHeight: 1.25, whiteSpace: "pre-wrap" }, children: [
+        lowerThirdImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(lowerThirdImage) || lowerThirdImage, alt: "", style: { width: "clamp(42px, 6vw, 96px)", aspectRatio: "1", flexShrink: 0, borderRadius: 8, objectFit: "cover", background: "rgba(255,255,255,.08)" } }),
+        lowerThird && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: lowerThird })
+      ] }),
+      (alert || alertImage) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { role: "alert", style: { position: "absolute", top: "3%", right: "3%", maxWidth: "38%", display: "flex", alignItems: "center", gap: "0.65em", padding: "0.75em 1em", borderRadius: 9, background: "linear-gradient(180deg, rgba(229,72,77,.97), rgba(170,26,32,.97))", boxShadow: "0 10px 28px rgba(0,0,0,.38)", border: "1px solid rgba(255,255,255,.2)", fontSize: "clamp(15px, 2.4vw, 34px)", fontWeight: 800, lineHeight: 1.3, whiteSpace: "pre-wrap" }, children: [
+        alertImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(alertImage) || alertImage, alt: "", style: { width: "clamp(30px, 4.5vw, 64px)", height: "clamp(30px, 4.5vw, 64px)", flexShrink: 0, objectFit: "contain" } }),
+        alert && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: alert })
+      ] })
+    ] });
+  };
+  var SceneAudioElement = ({ element, style, audioGain = 1 }) => {
+    const audioRef = import_react4.default.useRef(null);
+    const fadeFrameRef = import_react4.default.useRef(null);
+    const fadeTargetRef = import_react4.default.useRef(null);
+    const fadeOutTriggeredRef = import_react4.default.useRef(false);
+    const fadeStartedRef = import_react4.default.useRef(false);
+    const source = elementString(element, "src");
+    const configuredVolume = elementNumber(element, "volume", 1);
+    const configuredFadeIn = elementNumber(element, "fadeInMs", 0);
+    const configuredFadeOut = elementNumber(element, "fadeOutMs", 0);
+    const volume = Number.isFinite(configuredVolume) ? Math.max(0, Math.min(1, configuredVolume)) : 1;
+    const mixedVolume = volume * normalizeAudioGain(audioGain);
+    const fadeInMs = Number.isFinite(configuredFadeIn) ? Math.max(0, Math.min(3e4, configuredFadeIn)) : 0;
+    const fadeOutMs = Number.isFinite(configuredFadeOut) ? Math.max(0, Math.min(3e4, configuredFadeOut)) : 0;
+    const loop = element.content.loop === true;
+    const muted = element.content.muted === true;
+    const fadeVolumeTo = (audio, target, durationMs) => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+      if (durationMs <= 0) {
+        audio.volume = target;
+        fadeFrameRef.current = null;
+        fadeTargetRef.current = null;
+        return;
+      }
+      fadeTargetRef.current = target;
+      const startVolume = audio.volume;
+      const startedAt = performance.now();
+      const animate = (now) => {
+        const progress = Math.min(1, Math.max(0, (now - startedAt) / durationMs));
+        audio.volume = startVolume + (target - startVolume) * progress;
+        if (progress < 1) fadeFrameRef.current = window.requestAnimationFrame(animate);
+        else {
+          fadeFrameRef.current = null;
+          fadeTargetRef.current = null;
+        }
+      };
+      fadeFrameRef.current = window.requestAnimationFrame(animate);
+    };
+    const startTrack = (audio) => {
+      fadeStartedRef.current = true;
+      fadeOutTriggeredRef.current = false;
+      audio.currentTime = 0;
+      audio.volume = fadeInMs > 0 ? 0 : mixedVolume;
+      if (fadeInMs > 0) fadeVolumeTo(audio, mixedVolume, fadeInMs);
+    };
+    import_react4.default.useLayoutEffect(() => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+      fadeFrameRef.current = null;
+      fadeTargetRef.current = null;
+      fadeStartedRef.current = false;
+      if (audioRef.current) audioRef.current.volume = fadeInMs > 0 ? 0 : mixedVolume;
+    }, [source]);
+    import_react4.default.useLayoutEffect(() => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      if (fadeFrameRef.current !== null && fadeTargetRef.current !== null) {
+        fadeVolumeTo(audio, fadeTargetRef.current === 0 ? 0 : mixedVolume, 180);
+        return;
+      }
+      audio.volume = fadeInMs > 0 && !fadeStartedRef.current ? 0 : mixedVolume;
+    }, [mixedVolume, fadeInMs]);
+    import_react4.default.useEffect(() => () => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+    }, []);
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+      "audio",
+      {
+        ref: audioRef,
+        src: toFileUrl(source) || source,
+        autoPlay: true,
+        loop: loop && fadeOutMs === 0,
+        muted,
+        controls: element.content.controls === true,
+        onLoadedMetadata: (event) => startTrack(event.currentTarget),
+        onTimeUpdate: (event) => {
+          const audio = event.currentTarget;
+          if (loop || fadeOutMs <= 0 || !Number.isFinite(audio.duration) || fadeOutTriggeredRef.current) return;
+          if (audio.currentTime >= audio.duration - fadeOutMs / 1e3) {
+            fadeOutTriggeredRef.current = true;
+            fadeVolumeTo(audio, 0, fadeOutMs);
+          }
+        },
+        onEnded: (event) => {
+          if (loop && fadeOutMs > 0) {
+            startTrack(event.currentTarget);
+            void event.currentTarget.play().catch(() => void 0);
+          }
+        },
+        style
+      },
+      source
+    );
+  };
+  var LiveTimerElement = ({ element }) => {
+    const startedAt = import_react4.default.useRef(Date.now());
+    const [now, setNow] = import_react4.default.useState(Date.now());
+    import_react4.default.useEffect(() => {
+      const timer = window.setInterval(() => setNow(Date.now()), 500);
+      return () => window.clearInterval(timer);
+    }, []);
+    const mode = elementString(element, "mode", "countdown");
+    const seconds = mode === "clock" ? null : mode === "elapsed" ? Math.max(0, Math.floor((now - startedAt.current) / 1e3)) : Math.max(0, Math.ceil(elementNumber(element, "durationSeconds", 300) - (now - startedAt.current) / 1e3));
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_jsx_runtime2.Fragment, { children: seconds == null ? new Date(now).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` });
+  };
+  var SceneCanvas = ({ scene, look, background, backgroundImage, style, scaleX = 1, scaleY = 1, playAudio = false, audioMix }) => {
+    const canvas = scene.canvas || { width: 1920, height: 1080 };
+    const layerNames = /* @__PURE__ */ new Set(["background", "media", "slide_content", "props_overlays", "announcements", "lower_thirds", "live_video", "alerts"]);
+    const elementCategory = (layerName, type) => {
+      const normalizedName = layerName.trim().toLowerCase().replace(/[\s-]+/g, "_");
+      if (layerNames.has(normalizedName)) return normalizedName;
+      if (type === "image" || type === "video" || type === "audio") return "media";
+      if (type === "overlay") return "props_overlays";
+      return "slide_content";
+    };
+    const showBackgroundImage = !look?.layers || look.layers.includes("background");
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { ...style, background }, children: [
+      showBackgroundImage && backgroundImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: backgroundImage, alt: "", style: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" } }),
+      scene.layers.map((layer, layerIndex) => layer.visible && (!look?.sceneLayers || look.sceneLayers.includes(layer.name)) ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", inset: 0, opacity: layer.opacity, mixBlendMode: layer.blendMode }, children: layer.elements.map((element, elementIndex) => {
+        if (!element.visible || element.type === "audio" && !playAudio || look?.layers && !look.layers.includes(elementCategory(layer.name, element.type))) return null;
+        const elementAudioGain = playAudio ? outputAudioGain(audioMix, element.content.audioBus) : 0;
+        const base = {
+          position: "absolute",
+          left: `${element.x / canvas.width * 100}%`,
+          top: `${element.y / canvas.height * 100}%`,
+          width: `${element.width / canvas.width * 100}%`,
+          height: `${element.height / canvas.height * 100}%`,
+          transform: `rotate(${element.rotation}deg)`,
+          opacity: element.opacity,
+          overflow: "hidden",
+          clipPath: presentationMaskClipPath(element.content.mask, element.content),
+          filter: presentationElementFilter(element.content),
+          boxSizing: "border-box"
+        };
+        const source = toFileUrl(elementString(element, "src"));
+        const fit = elementString(element, "fit", "cover");
+        const fontSize = elementNumber(element, "fontSize", element.type === "timer" ? 112 : 64);
+        const mappedFontSize = `min(${fontSize / canvas.height * 100 * scaleY}vh, ${fontSize / canvas.width * 100 * scaleX}vw)`;
+        if (element.type === "timer") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { ...base, display: "grid", placeItems: "center", color: elementString(element, "color", "#fff"), fontFamily: elementString(element, "fontFamily", "Manrope"), fontSize: mappedFontSize, fontWeight: elementNumber(element, "fontWeight", 700), fontVariantNumeric: "tabular-nums", textShadow: "0 2px 8px rgba(0,0,0,.55)" }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(LiveTimerElement, { element }) }, element.id ?? elementIndex);
+        if (element.type === "image" && source) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: source, alt: elementString(element, "alt"), style: { ...base, objectFit: fit } }, element.id ?? elementIndex);
+        if (element.type === "video" && source) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneVideoElement, { element, style: base, audioGain: elementAudioGain }, element.id ?? elementIndex);
+        if (element.type === "audio" && source) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneAudioElement, { element, style: base, audioGain: elementAudioGain }, element.id ?? elementIndex);
+        if (element.type === "shape") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { ...base, borderRadius: elementNumber(element, "borderRadius", 0) }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneShapeFill, { content: element.content }) }, element.id ?? elementIndex);
+        return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { ...base, display: "flex", alignItems: "center", justifyContent: elementString(element, "align", "center") === "left" ? "flex-start" : elementString(element, "align", "center") === "right" ? "flex-end" : "center", color: elementString(element, "color", "#fff"), fontFamily: elementString(element, "fontFamily", "Manrope"), fontSize: mappedFontSize, fontWeight: elementNumber(element, "fontWeight", 700), textAlign: elementString(element, "align", "center"), lineHeight: 1.18, textShadow: "0 2px 8px rgba(0,0,0,.55)", whiteSpace: "pre-wrap" }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(DynamicText, { value: elementText(element) }) }, element.id ?? elementIndex);
+      }) }, layer.id ?? layerIndex) : null)
+    ] });
+  };
+  var normalizeSliceRect = (rect) => {
+    const x = Number.isFinite(rect?.x) ? Math.max(0, Math.min(99, rect.x)) : 0;
+    const y = Number.isFinite(rect?.y) ? Math.max(0, Math.min(99, rect.y)) : 0;
+    const maxWidth = 100 - x;
+    const maxHeight = 100 - y;
+    const width = Number.isFinite(rect?.width) ? Math.max(1, Math.min(maxWidth, rect.width)) : maxWidth;
+    const height = Number.isFinite(rect?.height) ? Math.max(1, Math.min(maxHeight, rect.height)) : maxHeight;
+    return { x, y, width, height };
+  };
+  var normalizeOutputSlice = (slice, index) => ({
+    id: slice && typeof slice.id === "string" && slice.id ? slice.id : `slice-${index + 1}`,
+    sourceRect: normalizeSliceRect(slice.sourceRect),
+    targetRect: normalizeSliceRect(slice.targetRect)
+  });
+  var SceneRenderer = ({ scene, mode, logoImage, look, showSafeAreaGuide = false, playAudio = false, keyFill = false }) => {
+    if (mode === "black") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "data-testid": "black-mode", style: { position: "absolute", inset: 0, zIndex: 20, background: "#000", color: "#fff", display: "grid", placeItems: "center", fontSize: 72, fontWeight: 700 }, children: "BLACK" });
+    if (mode === "logo") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", inset: 0, zIndex: 20, background: "#000", display: "grid", placeItems: "center" }, children: logoImage ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: "60%", maxHeight: "60%", objectFit: "contain" } }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { color: "#fff", fontSize: 72, fontWeight: 700 }, children: "Church Logo" }) });
+    const bg = keyFill ? "transparent" : look?.background || (typeof scene.theme?.bg === "string" ? scene.theme.bg : "#000");
+    const backgroundImage = !keyFill && typeof scene.theme?.backgroundImage === "string" ? toFileUrl(scene.theme.backgroundImage) : null;
+    const sceneLook = keyFill && look?.layers ? { ...look, layers: look.layers.filter((layer) => layer !== "background") } : look;
+    const transition = scene.transition?.type;
+    const transitionMs = Math.max(50, Math.min(5e3, scene.transition?.durationMs || 350));
+    const entranceAnimation = transition === "cut" || !transition ? void 0 : transition === "slide" ? `sceneSlideIn ${transitionMs}ms ease-out both` : `sceneFadeIn ${transitionMs}ms ease-out both`;
+    const clamp = (value, min, max, fallback) => Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+    const crop = look?.crop || {};
+    const safeArea = look?.safeArea || {};
+    const edgeBlend = look?.edgeBlend || {};
+    const transform = look?.transform || {};
+    const cropTop = clamp(crop.top, 0, 40, 0);
+    const cropRight = clamp(crop.right, 0, 40, 0);
+    const cropBottom = clamp(crop.bottom, 0, 40, 0);
+    const cropLeft = clamp(crop.left, 0, 40, 0);
+    const safeTop = clamp(safeArea.top, 0, 20, 5);
+    const safeRight = clamp(safeArea.right, 0, 20, 5);
+    const safeBottom = clamp(safeArea.bottom, 0, 20, 5);
+    const safeLeft = clamp(safeArea.left, 0, 20, 5);
+    const blendTop = clamp(edgeBlend.top, 0, 30, 0);
+    const blendRight = clamp(edgeBlend.right, 0, 30, 0);
+    const blendBottom = clamp(edgeBlend.bottom, 0, 30, 0);
+    const blendLeft = clamp(edgeBlend.left, 0, 30, 0);
+    const scale = clamp(transform.scale, 50, 200, 100) / 100;
+    const offsetX = clamp(transform.offsetX, -50, 50, 0);
+    const offsetY = clamp(transform.offsetY, -50, 50, 0);
+    const rotation = [0, 90, 180, 270].includes(transform.rotation ?? 0) ? transform.rotation ?? 0 : 0;
+    const mappedViewport = {
+      position: "absolute",
+      left: `${-cropLeft}%`,
+      top: `${-cropTop}%`,
+      width: `${100 + cropLeft + cropRight}%`,
+      height: `${100 + cropTop + cropBottom}%`,
+      transform: `translate(${offsetX}%, ${offsetY}%) scale(${scale}) rotate(${rotation}deg)`,
+      transformOrigin: "center center"
+    };
+    const blendGradients = [
+      blendLeft > 0 ? `linear-gradient(to right, #000 0%, transparent ${blendLeft}%)` : "",
+      blendRight > 0 ? `linear-gradient(to left, #000 0%, transparent ${blendRight}%)` : "",
+      blendTop > 0 ? `linear-gradient(to bottom, #000 0%, transparent ${blendTop}%)` : "",
+      blendBottom > 0 ? `linear-gradient(to top, #000 0%, transparent ${blendBottom}%)` : ""
+    ].filter(Boolean).join(", ");
+    const slices = Array.isArray(look?.slices) ? look.slices.filter((slice) => Boolean(slice && typeof slice === "object")).slice(0, 16).map(normalizeOutputSlice) : [];
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { "data-testid": "scene-output", style: { position: "absolute", inset: 0, overflow: "hidden", background: bg, animation: entranceAnimation }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: mappedViewport, children: slices.length ? slices.map((slice, index) => {
+        const source = slice.sourceRect;
+        const target = slice.targetRect;
+        return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", left: `${target.x}%`, top: `${target.y}%`, width: `${target.width}%`, height: `${target.height}%`, overflow: "hidden" }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+          SceneCanvas,
+          {
+            scene,
+            look: sceneLook,
+            background: bg,
+            backgroundImage,
+            scaleX: 100 / source.width,
+            scaleY: 100 / source.height,
+            playAudio: playAudio && index === 0,
+            audioMix: look?.audio,
+            style: { position: "absolute", left: `${-source.x / source.width * 100}%`, top: `${-source.y / source.height * 100}%`, width: `${100 / source.width * 100}%`, height: `${100 / source.height * 100}%` }
+          }
+        ) }, `${slice.id}-${index}`);
+      }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneCanvas, { scene, look: sceneLook, background: bg, backgroundImage, playAudio, audioMix: look?.audio, style: { position: "absolute", inset: 0 } }) }),
+      blendGradients && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "aria-hidden": "true", style: { position: "absolute", zIndex: 5, inset: 0, backgroundImage: blendGradients, pointerEvents: "none" } }),
+      showSafeAreaGuide && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "aria-hidden": "true", style: { position: "absolute", zIndex: 10, left: `${safeLeft}%`, right: `${safeRight}%`, top: `${safeTop}%`, bottom: `${safeBottom}%`, border: "1px dashed rgba(255, 224, 130, 0.88)", boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.3) inset", pointerEvents: "none" } })
+    ] });
+  };
+  var StageOutput = ({ state, outId, logoImage }) => {
+    const [now, setNow] = import_react4.default.useState(Date.now());
+    import_react4.default.useEffect(() => {
+      const timer = window.setInterval(() => setNow(Date.now()), 1e3);
+      return () => window.clearInterval(timer);
+    }, []);
+    if (state.mode === "black") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "fixed", inset: 0, background: "#000" } });
+    if (state.mode === "logo") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "fixed", inset: 0, background: "#05080e", display: "grid", placeItems: "center" }, children: logoImage ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: "45%", maxHeight: "45%", objectFit: "contain" } }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { style: { color: "#fff", fontSize: "6vh" }, children: "Church Logo" }) });
+    const layout = state.stageLayout || DEFAULT_STAGE_LAYOUT;
+    const scale = layout.fontScale || 1;
+    const currentText = state.stage?.currentText || state.slideTitle || "Waiting for current cue";
+    const stageChords = layout.showChords ? state.stage?.chords : void 0;
+    const showCurrentPanel = layout.showCurrent || Boolean(stageChords);
+    const stageTimer = state.stage?.timer;
+    const timerSeconds = stageTimer?.mode === "elapsed" && stageTimer.startedAt ? Math.max(0, Math.floor((now - stageTimer.startedAt) / 1e3)) : stageTimer?.expiresAt ? Math.max(0, Math.ceil((stageTimer.expiresAt - now) / 1e3)) : null;
+    const timerPrefix = stageTimer?.mode === "elapsed" ? "ELAPSED" : stageTimer?.label || "TIMER";
+    const clock = new Date(now).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { "data-testid": "stage-output", style: { position: "fixed", inset: 0, display: "grid", gridTemplateRows: "auto minmax(0,1fr) auto", gap: "1.5vh", padding: "2vh 2vw", background: "#101827", color: "#f1f5fb", fontFamily: "Manrope, sans-serif", overflow: "hidden" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("header", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid rgba(255,255,255,.16)", paddingBottom: "1vh" }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { style: { fontSize: `${2.2 * scale}vh`, letterSpacing: ".12em" }, children: "STAGE DISPLAY" }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { style: { marginLeft: 18, color: "#aebbd0", fontSize: `${1.7 * scale}vh` }, children: [
+            "Output ",
+            outId,
+            " ",
+            state.stage?.progress ? `\xB7 Cue ${state.stage.progress.current} of ${state.stage.progress.total}` : ""
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { display: "flex", gap: "2vw", alignItems: "center", color: "#b9c7da", fontSize: `${2 * scale}vh` }, children: [
+          layout.showClock && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: clock }),
+          layout.showTimer && timerSeconds !== null && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("strong", { style: { color: timerPrefix === "ELAPSED" ? "#9aaaff" : timerSeconds <= 60 ? "#ffcf70" : "#9aaaff", fontVariantNumeric: "tabular-nums" }, children: [
+            timerPrefix,
+            " \xB7 ",
+            Math.floor(timerSeconds / 60),
+            ":",
+            String(timerSeconds % 60).padStart(2, "0")
+          ] })
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("main", { style: { display: "grid", minHeight: 0, gridTemplateColumns: showCurrentPanel && (layout.showNext || layout.showNotes) ? "minmax(0, 2fr) minmax(280px, 1fr)" : "minmax(0, 1fr)", gap: "1.5vw" }, children: [
+        showCurrentPanel && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { style: { display: "grid", gridTemplateRows: stageChords ? layout.showCurrent ? "auto auto minmax(0,1fr)" : "auto" : "auto minmax(0,1fr)", minHeight: 0, padding: "2vh 2vw", borderRadius: 12, background: "#172338", overflow: "hidden" }, children: [
+          layout.showCurrent && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { style: { color: "#91a9ce", fontSize: `${1.5 * scale}vh`, letterSpacing: ".14em" }, children: [
+            "CURRENT \xB7 ",
+            state.slideTitle || "LIVE"
+          ] }),
+          stageChords && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { "aria-label": "Song chords", style: { display: "flex", alignItems: "baseline", gap: "1vw", padding: "1vh 0", color: "#c9d3ff", fontSize: `${2.6 * scale}vh`, fontWeight: 700, letterSpacing: ".035em", whiteSpace: "pre-wrap" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { color: "#879ad1", fontSize: `${1.3 * scale}vh`, letterSpacing: ".12em" }, children: "CHORDS" }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { children: stageChords })
+          ] }),
+          layout.showCurrent && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "relative", minHeight: 0, display: "grid", placeItems: "center", overflow: "hidden", fontSize: `${5 * scale}vh`, fontWeight: 700, lineHeight: 1.28, textAlign: "center", whiteSpace: "pre-wrap" }, children: state.scene ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneRenderer, { scene: state.scene }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: currentText }) })
+        ] }),
+        (layout.showNext || layout.showNotes) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { style: { display: "grid", gridTemplateRows: `${layout.showNext && layout.showNotes ? "1fr 1fr" : "1fr"}`, gap: "1.5vh", minHeight: 0 }, children: [
+          layout.showNext && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { padding: "2vh 1.5vw", borderRadius: 12, background: "#1d2b41", overflow: "hidden" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { color: "#91a9ce", fontSize: `${1.5 * scale}vh`, letterSpacing: ".14em" }, children: "NEXT" }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { marginTop: "2vh", fontSize: `${3.2 * scale}vh`, fontWeight: 650, lineHeight: 1.25 }, children: state.stage?.nextText || "No next cue" })
+          ] }),
+          layout.showNotes && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { padding: "2vh 1.5vw", borderRadius: 12, background: "#1d2b41", overflow: "hidden" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { color: "#91a9ce", fontSize: `${1.5 * scale}vh`, letterSpacing: ".14em" }, children: "NOTES" }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { marginTop: "1.4vh", fontSize: `${2.4 * scale}vh`, lineHeight: 1.3, whiteSpace: "pre-wrap" }, children: state.stage?.notes || "No stage notes" }),
+            layout.showMessage && state.stage?.message && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { marginTop: "1.5vh", padding: "1vh 1vw", borderRadius: 8, background: "rgba(255,190,65,.18)", color: "#ffcf70", fontSize: `${2.2 * scale}vh`, fontWeight: 700 }, children: [
+              "STAGE MESSAGE \xB7 ",
+              state.stage.message
+            ] })
+          ] })
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("footer", { style: { display: "flex", justifyContent: "space-between", color: "#91a9ce", fontSize: "1.6vh" }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: state.stage?.progress ? `${Math.round(state.stage.progress.current / Math.max(1, state.stage.progress.total) * 100)}% through service` : "Service progress" }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: "Stage only \xB7 Not sent to audience" })
+      ] }),
+      state.mode === "fade-to-black" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "aria-hidden": "true", className: "output-fade-to-black" })
+    ] });
+  };
   var OutputView = ({ outId, logoImage }) => {
-    const perOutLook = useStore2((state2) => state2.looks?.[outId]) || {};
-    const [state, setState] = import_react3.default.useState({ slideTitle: "Idle" });
-    const videoRef = import_react3.default.useRef(null);
-    import_react3.default.useEffect(() => {
+    const storedLook = useStore2((state2) => state2.looks?.[outId]) || {};
+    const [state, setState] = import_react4.default.useState({ slideTitle: "Idle" });
+    const [mediaActionVersion, setMediaActionVersion] = import_react4.default.useState(0);
+    const pendingMediaActions = import_react4.default.useRef([]);
+    const videoRef = import_react4.default.useRef(null);
+    const stateSentAtRef = import_react4.default.useRef(null);
+    const stateReceivedAtRef = import_react4.default.useRef(null);
+    const renderedLatencyRef = import_react4.default.useRef(null);
+    import_react4.default.useEffect(() => {
       if (window.worship?.outputs?.onOutputState) {
         window.worship.outputs.onOutputState((payload) => {
           if (payload?.outputId === outId && payload?.state) {
+            stateSentAtRef.current = Number.isFinite(Number(payload.sentAt)) ? Number(payload.sentAt) : Date.now();
+            stateReceivedAtRef.current = performance.now();
             setState(payload.state);
           }
         });
@@ -13471,6 +14621,8 @@
           if (!action) return;
           if (action === "BLACK") {
             setState((prev) => ({ ...prev, mode: "black" }));
+          } else if (action === "FADE_TO_BLACK") {
+            setState((prev) => ({ ...prev, mode: "fade-to-black" }));
           } else if (action === "LOGO") {
             setState((prev) => ({ ...prev, mode: "logo" }));
           } else if (action === "CLEAR") {
@@ -13478,17 +14630,93 @@
           }
         });
       }
+      if (window.worship?.outputs?.onOutputMediaAction) {
+        window.worship.outputs.onOutputMediaAction((payload) => {
+          pendingMediaActions.current.push(payload);
+          setMediaActionVersion((version) => version + 1);
+        });
+      }
       if (window.worship?.outputs?.setState) {
         window.worship.outputs.setState(outId, { slideTitle: "Idle" });
       }
     }, [outId]);
+    import_react4.default.useLayoutEffect(() => {
+      const sentAt = stateSentAtRef.current;
+      const receivedAt = stateReceivedAtRef.current;
+      if (sentAt === null || receivedAt === null) return;
+      renderedLatencyRef.current = Math.max(0, Date.now() - sentAt + performance.now() - receivedAt);
+      stateSentAtRef.current = null;
+      stateReceivedAtRef.current = null;
+    }, [state]);
+    import_react4.default.useEffect(() => {
+      const reportPerformance = window.worship?.outputs?.reportPerformance;
+      if (typeof reportPerformance !== "function") return;
+      let frameCount = 0;
+      let sampleStartedAt = performance.now();
+      let animationFrameId = 0;
+      const sampleFrame = (now) => {
+        frameCount += 1;
+        const elapsed = now - sampleStartedAt;
+        if (elapsed >= 1e3) {
+          reportPerformance({
+            framesPerSecond: frameCount * 1e3 / elapsed,
+            renderLatencyMs: renderedLatencyRef.current,
+            measuredAt: Date.now()
+          });
+          frameCount = 0;
+          sampleStartedAt = now;
+        }
+        animationFrameId = window.requestAnimationFrame(sampleFrame);
+      };
+      animationFrameId = window.requestAnimationFrame(sampleFrame);
+      return () => window.cancelAnimationFrame(animationFrameId);
+    }, [outId]);
+    import_react4.default.useEffect(() => {
+      if (!mediaActionVersion) return;
+      const actions = pendingMediaActions.current.splice(0);
+      if (!actions.length) return;
+      window.requestAnimationFrame(() => {
+        const mediaElements = Array.from(document.querySelectorAll("video, audio"));
+        const seekWhenReady = (media, seconds) => {
+          const seek = () => {
+            try {
+              media.currentTime = Number.isFinite(media.duration) ? Math.min(seconds, media.duration) : seconds;
+            } catch {
+            }
+          };
+          if (media.readyState === 0) media.addEventListener("loadedmetadata", seek, { once: true });
+          else seek();
+        };
+        for (const { action, seconds } of actions) {
+          for (const media of mediaElements) {
+            if (action === "play") void media.play().catch(() => void 0);
+            else if (action === "pause") media.pause();
+            else if (action === "stop") {
+              if (media.readyState === 0) media.addEventListener("loadedmetadata", () => {
+                media.pause();
+                seekWhenReady(media, 0);
+              }, { once: true });
+              else {
+                media.pause();
+                seekWhenReady(media, 0);
+              }
+            } else if (action === "seek" && Number.isFinite(seconds) && Number(seconds) >= 0) seekWhenReady(media, Number(seconds));
+            else if (action === "mute") media.muted = true;
+            else if (action === "unmute") media.muted = false;
+          }
+        }
+      });
+    }, [mediaActionVersion, state.scene, state.mediaPath, state.mode]);
     const mode = state?.mode;
+    if (state.role === "stage") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(StageOutput, { state, outId, logoImage });
+    const keyFill = state.role === "key-fill";
+    const perOutLook = state.look || storedLook;
     const slide = state?.slideTitle ?? "Idle";
     const slideContent = state?.slideHtml ?? slide;
     const theme = state?.theme;
     const lookBg = perOutLook.background;
-    const bgImage = state?.mediaPath || theme?.backgroundImage;
-    const bgColor = lookBg ?? theme?.bg ?? (mode === "black" ? "#000" : "#111");
+    const bgImage = state?.mediaPath || (!keyFill ? theme?.backgroundImage : void 0);
+    const bgColor = keyFill ? "transparent" : lookBg ?? theme?.bg ?? (mode === "black" ? "#000" : "#111");
     const textColor = theme?.color ?? "#fff";
     const fontSize = theme?.fontSize ?? 48;
     const fontFamily = theme?.fontFamily ?? "Manrope";
@@ -13498,20 +14726,20 @@
     const textBoxWidth = theme?.textBoxWidth ?? 90;
     const textBoxHeight = theme?.textBoxHeight ?? 70;
     const mediaPlayback = state?.mediaPlayback || {};
-    const propsText = state?.propsText || slide;
-    const announcementText = state?.announcementText || slide;
-    const alertText = state?.alertText || slide;
+    const fallbackAudioGain = outputAudioGain(perOutLook.audio, mediaPlayback.audioBus) * normalizeAudioGain(mediaPlayback.volume);
     const liveVideoLabel = state?.liveVideoLabel || "Live Camera";
-    import_react3.default.useEffect(() => {
+    import_react4.default.useEffect(() => {
       if (videoRef.current) {
         videoRef.current.playbackRate = mediaPlayback.playbackRate || 1;
+        videoRef.current.volume = fallbackAudioGain;
       }
-    }, [mediaPlayback.playbackRate, state?.mediaPath]);
+    }, [mediaPlayback.playbackRate, state?.mediaPath, fallbackAudioGain]);
     const inferredType = state?.mediaType || bgImage && (bgImage.endsWith(".mp4") || bgImage.endsWith(".mov") || bgImage.endsWith(".webm") || bgImage.endsWith(".mkv") || bgImage.endsWith(".avi") ? "video" : "image");
     const isVideo = inferredType === "video";
     const bgImageUrl = toFileUrl(bgImage);
     const layers = perOutLook.layers || ["background", "media", "slide_content"];
     const has = (layer) => layers.includes(layer);
+    const hasVisibleProductionOverlay = has("announcements") && Boolean(state.announcementText?.trim()) || has("announcements") && Boolean(state.announcementImagePath?.trim()) || has("props_overlays") && Boolean(state.propsText?.trim()) || has("props_overlays") && Boolean(state.propsImagePath?.trim()) || has("lower_thirds") && Boolean(state.lowerThirdText?.trim()) || has("lower_thirds") && Boolean(state.lowerThirdImagePath?.trim()) || has("alerts") && Boolean(state.alertText?.trim()) || has("alerts") && Boolean(state.alertImagePath?.trim());
     return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
       "div",
       {
@@ -13528,180 +14756,129 @@
           overflow: "hidden"
         },
         children: [
-          has("background") && bgImageUrl && !isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-            "img",
-            {
-              src: bgImageUrl,
-              alt: "",
-              style: {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                zIndex: 0
-              },
-              onError: (e) => {
-                e.currentTarget.style.display = "none";
-              }
-            }
-          ),
-          has("media") && bgImageUrl && isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-            "video",
-            {
-              ref: videoRef,
-              src: bgImageUrl,
-              autoPlay: true,
-              loop: mediaPlayback.loop !== false,
-              muted: mediaPlayback.muted !== false,
-              playsInline: true,
-              style: {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                zIndex: 0
-              },
-              onError: (e) => {
-                e.currentTarget.style.display = "none";
-              }
-            }
-          ),
-          (has("announcements") || has("props_overlays") || has("slide_content")) && (bgImageUrl || mode === "black") && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-            "div",
-            {
-              style: {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: "100%",
-                background: mode === "black" ? "linear-gradient(180deg, rgba(0,0,0,0.92), rgba(0,0,0,0.7))" : "linear-gradient(180deg, rgba(12,18,32,0.35), rgba(0,0,0,0.55))",
-                zIndex: 1
-              }
-            }
-          ),
-          has("announcements") && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-            "div",
-            {
-              style: {
-                position: "absolute",
-                top: 18,
-                left: "50%",
-                transform: "translateX(-50%)",
-                zIndex: 5,
-                padding: "8px 16px",
-                borderRadius: 999,
-                background: "rgba(12, 18, 32, 0.82)",
-                border: "1px solid rgba(187, 195, 255, 0.25)",
-                color: "#fff",
-                fontSize: 13,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase"
-              },
-              children: [
-                "Announcements: ",
-                announcementText
-              ]
-            }
-          ),
-          has("slide_content") && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-            "div",
-            {
-              style: {
-                position: "absolute",
-                inset: 0,
-                zIndex: 2,
-                textAlign: "center",
-                display: "flex",
-                alignItems: verticalAlign === "top" ? "flex-start" : verticalAlign === "bottom" ? "flex-end" : "center",
-                justifyContent: "center",
-                padding: "40px 60px",
-                maxWidth: "100%",
-                textShadow: "2px 2px 8px rgba(0,0,0,0.8)"
-              },
-              children: mode === "black" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "data-testid": "black-mode", style: { fontSize: 72, fontWeight: 700 }, children: "BLACK" }) : mode === "logo" ? logoImage ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-                "img",
-                {
-                  src: toFileUrl(logoImage) || logoImage,
-                  alt: "Church logo",
-                  style: { maxWidth: "60%", maxHeight: "60%", objectFit: "contain", filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.35))" }
+          state.scene ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneRenderer, { scene: state.scene, mode, logoImage, look: perOutLook, playAudio: true, keyFill }, `${state.scene.id ?? "scene"}-${state.scene.cueId ?? state.scene.title}`) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+            has("background") && bgImageUrl && !isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "img",
+              {
+                src: bgImageUrl,
+                alt: "",
+                style: {
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  zIndex: 0
+                },
+                onError: (e) => {
+                  e.currentTarget.style.display = "none";
                 }
-              ) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 72, fontWeight: 700 }, children: "Church Logo" }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-                FitText,
-                {
-                  value: slideContent,
-                  className: "output-fit",
-                  baseFontSize: fontSize,
-                  minFontSize: 12,
-                  lineHeight: 1.22,
-                  fontFamily,
-                  fontWeight,
-                  textAlign,
-                  verticalAlign,
-                  textBoxWidth,
-                  textBoxHeight,
-                  style: { color: textColor },
-                  "aria-label": `Output ${outId} slide content`
-                }
-              )
-            }
-          ),
-          has("lower_thirds") && mode !== "black" && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-            "div",
-            {
-              style: {
-                position: "absolute",
-                left: 32,
-                right: 32,
-                bottom: 24,
-                zIndex: 4,
-                background: "rgba(0,0,0,0.55)",
-                border: "1px solid rgba(255,255,255,0.15)",
-                borderRadius: 8,
-                padding: "8px 12px",
-                fontSize: 18,
-                color: "#fff"
-              },
-              children: [
-                "Lower Third: ",
-                propsText
-              ]
-            }
-          ),
-          has("props_overlays") && mode !== "black" && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", left: 18, top: 58, zIndex: 5, minWidth: 160, maxWidth: "42%", padding: "8px 12px", borderRadius: 8, background: "rgba(19, 27, 46, 0.85)", border: "1px solid rgba(187, 195, 255, 0.18)", color: "#fff", fontSize: 12, lineHeight: 1.35, boxShadow: "0 8px 18px rgba(0,0,0,0.22)" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: "#aeb8df", marginBottom: 4 }, children: "Props" }),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { children: propsText })
-          ] }),
-          has("live_video") && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", right: 18, bottom: 18, zIndex: 5, width: 250, height: 140, borderRadius: 12, border: "1px solid rgba(255,255,255,0.18)", background: "rgba(5,8,15,0.72)", overflow: "hidden", boxShadow: "0 10px 24px rgba(0,0,0,0.28)" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", inset: 0, background: bgImageUrl && isVideo ? "rgba(0,0,0,0.18)" : "linear-gradient(135deg, rgba(63,81,181,0.22), rgba(0,0,0,0.45))" } }),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: 12, color: "#fff" }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: "#c8d0f0" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: "Live Feed" }),
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { padding: "3px 7px", borderRadius: 999, background: "rgba(255,255,255,0.12)" }, children: "On Air" })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 18, fontWeight: 800, lineHeight: 1.1 }, children: liveVideoLabel }),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 11, color: "#c6cde8" }, children: bgImageUrl ? "Media feed ready" : "Camera input placeholder" })
-            ] }),
-            bgImageUrl && isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              }
+            ),
+            has("media") && bgImageUrl && isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
               "video",
               {
+                ref: videoRef,
                 src: bgImageUrl,
                 autoPlay: true,
                 loop: mediaPlayback.loop !== false,
                 muted: mediaPlayback.muted !== false,
                 playsInline: true,
-                style: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.35 }
+                style: {
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  zIndex: 0
+                },
+                onError: (e) => {
+                  e.currentTarget.style.display = "none";
+                }
               }
-            )
+            ),
+            (has("slide_content") || hasVisibleProductionOverlay) && (bgImageUrl || mode === "black") && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "div",
+              {
+                style: {
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  height: "100%",
+                  background: mode === "black" ? "linear-gradient(180deg, rgba(0,0,0,0.92), rgba(0,0,0,0.7))" : "linear-gradient(180deg, rgba(12,18,32,0.35), rgba(0,0,0,0.55))",
+                  zIndex: 1
+                }
+              }
+            ),
+            has("slide_content") && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "div",
+              {
+                style: {
+                  position: "absolute",
+                  inset: 0,
+                  zIndex: 2,
+                  textAlign: "center",
+                  display: "flex",
+                  alignItems: verticalAlign === "top" ? "flex-start" : verticalAlign === "bottom" ? "flex-end" : "center",
+                  justifyContent: "center",
+                  padding: "40px 60px",
+                  maxWidth: "100%",
+                  textShadow: "2px 2px 8px rgba(0,0,0,0.8)"
+                },
+                children: mode === "black" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "data-testid": "black-mode", style: { fontSize: 72, fontWeight: 700 }, children: "BLACK" }) : mode === "logo" ? logoImage ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "img",
+                  {
+                    src: toFileUrl(logoImage) || logoImage,
+                    alt: "Church logo",
+                    style: { maxWidth: "60%", maxHeight: "60%", objectFit: "contain", filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.35))" }
+                  }
+                ) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 72, fontWeight: 700 }, children: "Church Logo" }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  FitText,
+                  {
+                    value: slideContent,
+                    className: "output-fit",
+                    baseFontSize: fontSize,
+                    minFontSize: 12,
+                    lineHeight: 1.22,
+                    fontFamily,
+                    fontWeight,
+                    textAlign,
+                    verticalAlign,
+                    textBoxWidth,
+                    textBoxHeight,
+                    style: { color: textColor },
+                    "aria-label": `Output ${outId} slide content`
+                  }
+                )
+              }
+            ),
+            has("live_video") && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", right: 18, bottom: 18, zIndex: 5, width: 250, height: 140, borderRadius: 12, border: "1px solid rgba(255,255,255,0.18)", background: "rgba(5,8,15,0.72)", overflow: "hidden", boxShadow: "0 10px 24px rgba(0,0,0,0.28)" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", inset: 0, background: bgImageUrl && isVideo ? "rgba(0,0,0,0.18)" : "linear-gradient(135deg, rgba(63,81,181,0.22), rgba(0,0,0,0.45))" } }),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: 12, color: "#fff" }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: "#c8d0f0" }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: "Live Feed" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { padding: "3px 7px", borderRadius: 999, background: "rgba(255,255,255,0.12)" }, children: "On Air" })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 18, fontWeight: 800, lineHeight: 1.1 }, children: liveVideoLabel }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 11, color: "#c6cde8" }, children: bgImageUrl ? "Media feed ready" : "Camera input placeholder" })
+              ] }),
+              bgImageUrl && isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                "video",
+                {
+                  src: bgImageUrl,
+                  autoPlay: true,
+                  loop: mediaPlayback.loop !== false,
+                  muted: mediaPlayback.muted !== false,
+                  playsInline: true,
+                  style: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.35 }
+                }
+              )
+            ] })
           ] }),
-          has("alerts") && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", top: 16, right: 16, zIndex: 6, minWidth: 180, maxWidth: "42%", background: "linear-gradient(180deg, rgba(229,72,77,0.96), rgba(170,26,32,0.96))", color: "#fff", padding: "8px 10px", borderRadius: 8, fontSize: 12, boxShadow: "0 10px 20px rgba(0,0,0,0.22)", border: "1px solid rgba(255,255,255,0.12)" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", opacity: 0.9, marginBottom: 4 }, children: "Alert" }),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 13, fontWeight: 700, lineHeight: 1.35 }, children: alertText })
-          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(ProductionOverlayLayers, { state, look: perOutLook }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
             "div",
             {
@@ -13721,14 +14898,15 @@
                 mode ? `| ${mode.toUpperCase()}` : ""
               ]
             }
-          )
+          ),
+          mode === "fade-to-black" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "aria-hidden": "true", className: "output-fade-to-black" })
         ]
       }
     );
   };
 
   // src/renderer/app/components/BiblePicker.tsx
-  var import_react4 = __toESM(require_react());
+  var import_react5 = __toESM(require_react());
 
   // src/renderer/app/components/ui.tsx
   var import_jsx_runtime3 = __toESM(require_jsx_runtime());
@@ -13987,35 +15165,56 @@
       return true;
     }).map((item) => ({ ...item, code: String(item.code).trim().toUpperCase() }));
   };
-  var BiblePicker = () => {
+  var BiblePicker = ({ onQueueScripture }) => {
     const setCurrentSlide = useStore2((state) => state.setCurrentSlide);
     const setLiveSlide = useStore2((state) => state.setLiveSlide);
     const liveSlide = useStore2((state) => state.liveSlide);
-    const [translations, setTranslations] = (0, import_react4.useState)([]);
-    const [selectedTranslation, setSelectedTranslation] = (0, import_react4.useState)("");
-    const [secondTranslation, setSecondTranslation] = (0, import_react4.useState)("");
-    const [selectedBook, setSelectedBook] = (0, import_react4.useState)("Genesis");
-    const [selectedChapter, setSelectedChapter] = (0, import_react4.useState)(1);
-    const [chapters, setChapters] = (0, import_react4.useState)([]);
-    const [verses, setVerses] = (0, import_react4.useState)([]);
-    const [secondVerses, setSecondVerses] = (0, import_react4.useState)([]);
-    const [searchQuery, setSearchQuery] = (0, import_react4.useState)("");
-    const [searchResults, setSearchResults] = (0, import_react4.useState)([]);
-    const [importProgress, setImportProgress] = (0, import_react4.useState)(null);
-    const [onlineSources, setOnlineSources] = (0, import_react4.useState)([]);
-    const [downloadProgress, setDownloadProgress] = (0, import_react4.useState)(null);
-    const [downloadingCode, setDownloadingCode] = (0, import_react4.useState)(null);
-    const [showOnlinePanel, setShowOnlinePanel] = (0, import_react4.useState)(false);
-    const [isSearching, setIsSearching] = (0, import_react4.useState)(false);
-    const [dualMode, setDualMode] = (0, import_react4.useState)(false);
-    const [selectedVerse, setSelectedVerse] = (0, import_react4.useState)(null);
-    const [otExpanded, setOtExpanded] = (0, import_react4.useState)(true);
-    const [ntExpanded, setNtExpanded] = (0, import_react4.useState)(false);
-    const [toast, setToast] = (0, import_react4.useState)(null);
-    const [pendingVerseNumber, setPendingVerseNumber] = (0, import_react4.useState)(null);
-    const chapterRequestRef = import_react4.default.useRef(0);
-    const verseRequestRef = import_react4.default.useRef(0);
-    const secondVerseRequestRef = import_react4.default.useRef(0);
+    const [translations, setTranslations] = (0, import_react5.useState)([]);
+    const [selectedTranslation, setSelectedTranslation] = (0, import_react5.useState)("");
+    const [secondTranslation, setSecondTranslation] = (0, import_react5.useState)("");
+    const [selectedBook, setSelectedBook] = (0, import_react5.useState)("Genesis");
+    const [selectedChapter, setSelectedChapter] = (0, import_react5.useState)(1);
+    const [chapters, setChapters] = (0, import_react5.useState)([]);
+    const [verses, setVerses] = (0, import_react5.useState)([]);
+    const [secondVerses, setSecondVerses] = (0, import_react5.useState)([]);
+    const [scriptureCollections, setScriptureCollections] = (0, import_react5.useState)([]);
+    const [selectedCollectionId, setSelectedCollectionId] = (0, import_react5.useState)(null);
+    const [scriptureView, setScriptureView] = (0, import_react5.useState)("reader");
+    const [collectionDraft, setCollectionDraft] = (0, import_react5.useState)(null);
+    const [savingCollection, setSavingCollection] = (0, import_react5.useState)(false);
+    const [searchQuery, setSearchQuery] = (0, import_react5.useState)("");
+    const [searchResults, setSearchResults] = (0, import_react5.useState)([]);
+    const [importProgress, setImportProgress] = (0, import_react5.useState)(null);
+    const [onlineSources, setOnlineSources] = (0, import_react5.useState)([]);
+    const [downloadProgress, setDownloadProgress] = (0, import_react5.useState)(null);
+    const [downloadingCode, setDownloadingCode] = (0, import_react5.useState)(null);
+    const [showOnlinePanel, setShowOnlinePanel] = (0, import_react5.useState)(false);
+    const [isSearching, setIsSearching] = (0, import_react5.useState)(false);
+    const [dualMode, setDualMode] = (0, import_react5.useState)(false);
+    const [selectedVerse, setSelectedVerse] = (0, import_react5.useState)(null);
+    const [otExpanded, setOtExpanded] = (0, import_react5.useState)(true);
+    const [ntExpanded, setNtExpanded] = (0, import_react5.useState)(false);
+    const [toast, setToast] = (0, import_react5.useState)(null);
+    const [pendingVerseNumber, setPendingVerseNumber] = (0, import_react5.useState)(null);
+    const chapterRequestRef = import_react5.default.useRef(0);
+    const verseRequestRef = import_react5.default.useRef(0);
+    const secondVerseRequestRef = import_react5.default.useRef(0);
+    const refreshCollections = async (preferredId) => {
+      try {
+        const result = await window.worship?.bibles?.collections?.list?.();
+        const nextCollections = Array.isArray(result) ? result : [];
+        setScriptureCollections(nextCollections);
+        setSelectedCollectionId((current) => preferredId && nextCollections.some((item) => item.id === preferredId) ? preferredId : nextCollections.some((item) => item.id === current) ? current : nextCollections[0]?.id ?? null);
+        return nextCollections;
+      } catch (error) {
+        console.error("Failed to load scripture collections:", error);
+        setToast({ title: "Could not load collections", detail: error.message });
+        return [];
+      }
+    };
+    (0, import_react5.useEffect)(() => {
+      void refreshCollections();
+    }, []);
     const refreshTranslations = async () => {
       const translationsList = await window.worship.bibles.listTranslations();
       const nextTranslations = uniqueTranslations(translationsList || []);
@@ -14032,7 +15231,7 @@
       });
       return nextTranslations;
     };
-    (0, import_react4.useEffect)(() => {
+    (0, import_react5.useEffect)(() => {
       const loadBibleData = async () => {
         try {
           await refreshTranslations();
@@ -14046,37 +15245,37 @@
       };
       loadBibleData();
     }, []);
-    (0, import_react4.useEffect)(() => {
+    (0, import_react5.useEffect)(() => {
       if (selectedBook) {
         const translation = translations.find((item) => item.code === selectedTranslation);
         loadChapters(selectedBook, translation?.id);
       }
     }, [selectedBook, selectedTranslation, translations]);
-    (0, import_react4.useEffect)(() => {
+    (0, import_react5.useEffect)(() => {
       if (selectedBook && selectedChapter) {
         loadVerses(selectedBook, selectedChapter, selectedTranslation);
       }
     }, [selectedBook, selectedChapter, selectedTranslation, translations]);
-    (0, import_react4.useEffect)(() => {
+    (0, import_react5.useEffect)(() => {
       if (dualMode && secondTranslation && selectedBook && selectedChapter) {
         loadSecondVerses(selectedBook, selectedChapter, secondTranslation);
       } else {
         setSecondVerses([]);
       }
     }, [selectedBook, selectedChapter, secondTranslation, dualMode, translations]);
-    (0, import_react4.useEffect)(() => {
+    (0, import_react5.useEffect)(() => {
       if (!translations.length || secondTranslation !== selectedTranslation) return;
       const alternate = translations.find((item) => item.code !== selectedTranslation);
       setSecondTranslation(alternate?.code || "");
       setSecondVerses([]);
     }, [selectedTranslation, secondTranslation, translations]);
-    (0, import_react4.useEffect)(() => {
+    (0, import_react5.useEffect)(() => {
       setSelectedVerse(null);
       setVerses([]);
       setSecondVerses([]);
       setSearchResults([]);
     }, [selectedTranslation]);
-    (0, import_react4.useEffect)(() => {
+    (0, import_react5.useEffect)(() => {
       if (!window.worship?.bibles?.onDownloadProgress) return;
       const cleanup = window.worship.bibles.onDownloadProgress((payload) => {
         if (payload.translationCode === downloadingCode) {
@@ -14085,7 +15284,7 @@
       });
       return cleanup;
     }, [downloadingCode]);
-    (0, import_react4.useEffect)(() => {
+    (0, import_react5.useEffect)(() => {
       if (pendingVerseNumber == null || !verses.length) return;
       const verse = verses.find((item) => item.verse === pendingVerseNumber);
       if (verse) {
@@ -14093,7 +15292,7 @@
         setPendingVerseNumber(null);
       }
     }, [pendingVerseNumber, verses]);
-    (0, import_react4.useEffect)(() => {
+    (0, import_react5.useEffect)(() => {
       const onKeyDown = (event) => {
         if (!verses.length) return;
         if (event.key === "ArrowDown") {
@@ -14355,13 +15554,131 @@
       if (!selectedVerse) return;
       try {
         const context = getVerseContext(selectedVerse);
-        const content = `${context.book} ${context.chapter}:${selectedVerse.verse} - ${selectedVerse.text}`;
-        await dbService.schedule.addItem("scripture", content);
-        const nextItems = await dbService.schedule.getItems();
-        useStore2.setState({ schedule: nextItems });
+        const content = buildVerseSlide(selectedVerse);
+        if (onQueueScripture) await onQueueScripture({ title: `${context.book} ${context.chapter}:${selectedVerse.verse}`, text: content, reference: `${context.book} ${context.chapter}:${selectedVerse.verse}` });
+        else {
+          await dbService.schedule.addItem("scripture", content);
+          const nextItems = await dbService.schedule.getItems();
+          useStore2.setState({ schedule: nextItems });
+        }
         setToast({ title: "Added to schedule", detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` });
       } catch (error) {
         console.error("Failed to add to schedule:", error);
+      }
+    };
+    const collectionItemFromVerse = (verse, context = getVerseContext(verse)) => {
+      const sameLoadedChapter = context.book === selectedBook && context.chapter === selectedChapter;
+      const secondary = dualMode && sameLoadedChapter ? secondVerses.find((item) => item.verse === verse.verse) : void 0;
+      const secondaryTranslation = String(verse.secondaryTranslation || (secondary ? secondTranslation : "")).toUpperCase();
+      return {
+        book: context.book,
+        chapter: context.chapter,
+        verse: Number(verse.verse),
+        translation: String(verse.translation || selectedTranslation).toUpperCase(),
+        text: String(verse.text || ""),
+        secondaryTranslation,
+        secondaryText: String(verse.secondaryText || secondary?.text || "")
+      };
+    };
+    const formatCollectionItem = (item) => {
+      const lines = [`${item.book} ${item.chapter}:${item.verse}`, `${item.translation}: ${item.text}`];
+      if (item.secondaryTranslation && item.secondaryText) lines.push(`${item.secondaryTranslation}: ${item.secondaryText}`);
+      return lines.join("\n\n");
+    };
+    const saveVersesToCollection = async (items) => {
+      if (!selectedCollectionId) {
+        setScriptureView("collections");
+        setToast({ title: "Choose a collection", detail: "Create or select a collection, then save passages from the Reader." });
+        return;
+      }
+      try {
+        const result = await window.worship.bibles.collections.addItems(selectedCollectionId, items);
+        await refreshCollections(selectedCollectionId);
+        setToast({ title: "Passages saved", detail: `${result?.added ?? items.length} verse${items.length === 1 ? "" : "s"} added to ${scriptureCollections.find((item) => item.id === selectedCollectionId)?.name || "the collection"}.` });
+      } catch (error) {
+        setToast({ title: "Could not save passages", detail: error.message });
+      }
+    };
+    const saveSelectedVerseToCollection = async () => {
+      if (!selectedVerse) return;
+      await saveVersesToCollection([collectionItemFromVerse(selectedVerse)]);
+    };
+    const saveChapterToCollection = async () => {
+      if (!verses.length) {
+        setToast({ title: "No chapter loaded", detail: "Select a book and chapter before saving it to a collection." });
+        return;
+      }
+      await saveVersesToCollection(verses.map((verse) => collectionItemFromVerse(verse, { book: selectedBook, chapter: selectedChapter })));
+    };
+    const saveCollectionDraft = async (event) => {
+      event.preventDefault();
+      if (!collectionDraft?.name.trim()) return;
+      setSavingCollection(true);
+      try {
+        const saved = collectionDraft.id ? await window.worship.bibles.collections.rename(collectionDraft.id, collectionDraft.name.trim()) : await window.worship.bibles.collections.create(collectionDraft.name.trim());
+        setCollectionDraft(null);
+        setScriptureView("collections");
+        await refreshCollections(saved.id);
+        setToast({ title: collectionDraft.id ? "Collection renamed" : "Collection created", detail: saved.name });
+      } catch (error) {
+        setToast({ title: "Could not save collection", detail: error.message });
+      } finally {
+        setSavingCollection(false);
+      }
+    };
+    const deleteCollection = async (collection) => {
+      if (!window.confirm(`Delete \u201C${collection.name}\u201D and its saved passages?`)) return;
+      try {
+        await window.worship.bibles.collections.delete(collection.id);
+        await refreshCollections();
+        setToast({ title: "Collection deleted", detail: collection.name });
+      } catch (error) {
+        setToast({ title: "Could not delete collection", detail: error.message });
+      }
+    };
+    const removeCollectionItem = async (item) => {
+      try {
+        await window.worship.bibles.collections.removeItem(item.id);
+        await refreshCollections(item.collectionId);
+      } catch (error) {
+        setToast({ title: "Could not remove passage", detail: error.message });
+      }
+    };
+    const openCollectionItem = (item) => {
+      setScriptureView("reader");
+      setSearchResults([]);
+      setSelectedBook(item.book);
+      setSelectedChapter(item.chapter);
+      if (translations.some((translation) => translation.code === item.translation)) {
+        setSelectedVerse(null);
+        setSelectedTranslation(item.translation);
+        setPendingVerseNumber(item.verse);
+      } else {
+        setPendingVerseNumber(null);
+        setSelectedVerse({ book: item.book, chapter: item.chapter, verse: item.verse, translation: item.translation, text: item.text, secondaryTranslation: item.secondaryTranslation, secondaryText: item.secondaryText });
+        setToast({ title: "Saved passage opened from snapshot", detail: `${item.translation} is not installed; the collection\u2019s saved text is still available.` });
+      }
+    };
+    const queueCollectionItem = async (item, refreshLegacySchedule = true) => {
+      const reference = `${item.book} ${item.chapter}:${item.verse}`;
+      const text = formatCollectionItem(item);
+      if (onQueueScripture) await onQueueScripture({ title: reference, text, reference });
+      else {
+        await dbService.schedule.addItem("scripture", text);
+        if (refreshLegacySchedule) useStore2.setState({ schedule: await dbService.schedule.getItems() });
+      }
+    };
+    const queueCollection = async (collection) => {
+      if (!collection.items.length) {
+        setToast({ title: "Collection is empty", detail: "Save one or more verses before queueing this collection." });
+        return;
+      }
+      try {
+        for (const item of collection.items) await queueCollectionItem(item, false);
+        if (!onQueueScripture) useStore2.setState({ schedule: await dbService.schedule.getItems() });
+        setToast({ title: "Collection queued", detail: `${collection.items.length} verse${collection.items.length === 1 ? "" : "s"} \xB7 ${collection.name}` });
+      } catch (error) {
+        setToast({ title: "Could not queue collection", detail: error.message });
       }
     };
     const wordCount = selectedVerse ? selectedVerse.text.split(/\s+/).filter(Boolean).length : 0;
@@ -14472,124 +15789,228 @@
         }, children: book }, book)) })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { className: "panel scripture-content-panel", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-search-bar", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "search-icon", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "search", size: 16 }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-            "input",
-            {
-              className: "scripture-search-input",
-              value: searchQuery,
-              onChange: (e) => setSearchQuery(e.target.value),
-              onKeyDown: (e) => e.key === "Enter" && handleSearch(),
-              placeholder: `${selectedBook} 1:1`
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
-            "select",
-            {
-              className: "translation-selector",
-              value: selectedTranslation,
-              onChange: (e) => {
-                setSelectedTranslation(e.target.value);
-                setSelectedVerse(null);
-                setVerses([]);
-                setSecondVerses([]);
-                setSearchResults([]);
-              },
-              "aria-label": "Bible translation",
-              children: [
-                !translations.length && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "", children: "No versions loaded" }),
-                translations.map((t) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("option", { value: t.code, children: [
-                  t.code.toUpperCase(),
-                  " \xB7 ",
-                  t.name
-                ] }, t.code))
-              ]
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { style: { display: "flex", alignItems: "center", gap: 4, fontSize: "0.72rem", color: "var(--text-muted)", cursor: "pointer" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "checkbox", checked: dualMode, onChange: (e) => setDualMode(e.target.checked), style: { borderRadius: 4 } }),
-            "Dual"
-          ] }),
-          dualMode && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("select", { className: "translation-selector", value: secondTranslation, onChange: (e) => {
-            setSecondTranslation(e.target.value);
-            setSecondVerses([]);
-          }, "aria-label": "Second Bible translation", children: translations.filter((item) => item.code !== selectedTranslation).map((t) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("option", { value: t.code, children: [
-            t.code.toUpperCase(),
-            " \xB7 ",
-            t.name
-          ] }, t.code)) })
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-view-tabs", role: "tablist", "aria-label": "Scripture workspace", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: scriptureView === "reader" ? "active" : "", role: "tab", "aria-selected": scriptureView === "reader", onClick: () => setScriptureView("reader"), children: "Reader" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: scriptureView === "collections" ? "active" : "", role: "tab", "aria-selected": scriptureView === "collections", onClick: () => setScriptureView("collections"), children: [
+            "Collections ",
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: scriptureCollections.length })
+          ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { className: "scripture-book-title", children: selectedBook }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "scripture-book-subtitle", children: "Select a chapter to begin" }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "chapter-chip-grid", children: chapters.map((ch) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: `chapter-chip ${selectedChapter === ch ? "active" : ""}`, onClick: () => {
-          setSelectedChapter(ch);
-          setSelectedVerse(null);
-          setSearchResults([]);
-        }, children: ch }, ch)) }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "verse-reader", children: [
-          verses.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "verse-chapter-label", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { className: "verse-chapter-pill", children: [
-              "Chapter ",
-              selectedChapter
+        scriptureView === "collections" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-collections-pane", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-collections-heading", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "panel-eyebrow", children: "SAVED PASSAGES" }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { children: "Scripture Collections" }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: "Keep verse snapshots together and queue them as a set." })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "verse-chapter-pill", children: selectedTranslation.toUpperCase() })
+            !collectionDraft && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "live-button", onClick: () => setCollectionDraft({ name: "" }), children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "plus", size: 14 }),
+              " New collection"
+            ] })
           ] }),
-          searchResults.length > 0 ? searchResults.map((result, idx) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
-            "div",
-            {
-              className: `verse-row ${selectedVerse === result ? "selected" : ""}`,
-              onClick: () => handleVerseSelect(result),
-              onDoubleClick: () => handleVerseDoubleClick(result),
-              title: "Click to preview \xB7 double-click to send live",
-              children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "verse-number", children: result.verse }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: "0.72rem", color: "var(--primary)", marginBottom: 4 }, children: [
-                    result.book,
-                    " ",
-                    result.chapter,
-                    ":",
-                    result.verse
-                  ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-text", children: result.text })
+          collectionDraft && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("form", { className: "scripture-collection-form", onSubmit: (event) => {
+            void saveCollectionDraft(event);
+          }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: collectionDraft.id ? "Rename collection" : "Collection name" }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { autoFocus: true, maxLength: 120, value: collectionDraft.name, onChange: (event) => setCollectionDraft({ ...collectionDraft, name: event.target.value }), placeholder: "e.g. Easter readings" })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "live-button", type: "submit", disabled: savingCollection || !collectionDraft.name.trim(), children: savingCollection ? "Saving\u2026" : collectionDraft.id ? "Save name" : "Create collection" }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "soft-button", type: "button", disabled: savingCollection, onClick: () => setCollectionDraft(null), children: "Cancel" })
+          ] }),
+          !scriptureCollections.length ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-collections-empty", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: "No collections yet" }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: "Create a collection, then save a verse or an entire chapter from Reader." })
+          ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "scripture-collection-list", children: scriptureCollections.map((collection) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("article", { className: `scripture-collection-card ${selectedCollectionId === collection.id ? "active" : ""}`, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-collection-card-heading", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "scripture-collection-select", onClick: () => setSelectedCollectionId(collection.id), children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: collection.name }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { children: [
+                  collection.items.length,
+                  " saved verse",
+                  collection.items.length === 1 ? "" : "s"
                 ] })
-              ]
-            },
-            idx
-          )) : verses.length > 0 ? verses.map((verse, index) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
-            "div",
-            {
-              className: `verse-row ${selectedVerse?.verse === verse.verse ? "selected" : ""}`,
-              onClick: () => handleVerseSelect(verse),
-              onDoubleClick: () => handleVerseDoubleClick(verse),
-              title: "Click to preview \xB7 double-click to send live",
-              children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "verse-number", children: verse.verse }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { flex: 1 }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-text", children: verse.text }),
-                  dualMode && secondVerses.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-text-secondary", children: secondVerses.find((v) => v.verse === verse.verse)?.text })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-collection-actions", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "text-button", title: "Rename collection", onClick: () => setCollectionDraft({ id: collection.id, name: collection.name }), children: "Rename" }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "text-button danger", title: "Delete collection", onClick: () => {
+                  void deleteCollection(collection);
+                }, children: "Delete" })
+              ] })
+            ] }),
+            selectedCollectionId === collection.id && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "scripture-collection-toolbar", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "soft-button", disabled: !collection.items.length, onClick: () => {
+                void queueCollection(collection);
+              }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "queue", size: 13 }),
+                " Queue collection"
+              ] }) }),
+              !collection.items.length ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "scripture-collection-empty-items", children: "This collection is empty. Use Reader to save a verse or a chapter." }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "scripture-collection-items", children: collection.items.map((item) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-collection-verse", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "scripture-collection-verse-content", onClick: () => openCollectionItem(item), title: "Open this verse in Reader", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("strong", { children: [
+                    item.book,
+                    " ",
+                    item.chapter,
+                    ":",
+                    item.verse
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { children: [
+                    item.translation,
+                    item.secondaryTranslation ? ` + ${item.secondaryTranslation}` : ""
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: item.text }),
+                  item.secondaryText && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "scripture-collection-secondary", children: item.secondaryText })
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-row-hotkeys", children: selectedVerse?.verse === verse.verse ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "soft-button", onClick: (event) => {
-                  event.stopPropagation();
-                  sendToProjector();
-                }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "send", size: 13 }),
-                  " Live"
-                ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "soft-button", onClick: (event) => {
-                  event.stopPropagation();
-                  if (index + 1 < verses.length) handleVerseSelect(verses[index + 1]);
-                }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "chevron", size: 13 }),
-                  " Next"
-                ] }) })
-              ]
-            },
-            verse.verse
-          )) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { textAlign: "center", padding: 40, color: "var(--text-muted)" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: "2rem", marginBottom: 8 }, children: "\u{1F4D6}" }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: "0.85rem" }, children: "Select a book and chapter to view verses" }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: "0.72rem", marginTop: 4 }, children: "Or search for specific text" })
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-collection-verse-actions", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "text-button", onClick: () => {
+                    void queueCollectionItem(item).catch((error) => setToast({ title: "Could not queue passage", detail: error.message }));
+                  }, children: "Queue" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "text-button danger", onClick: () => {
+                    void removeCollectionItem(item);
+                  }, children: "Remove" })
+                ] })
+              ] }, item.id)) })
+            ] })
+          ] }, collection.id)) })
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-search-bar", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "search-icon", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "search", size: 16 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              "input",
+              {
+                className: "scripture-search-input",
+                value: searchQuery,
+                onChange: (e) => setSearchQuery(e.target.value),
+                onKeyDown: (e) => e.key === "Enter" && handleSearch(),
+                placeholder: `${selectedBook} 1:1`
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              "select",
+              {
+                className: "translation-selector",
+                value: selectedTranslation,
+                onChange: (e) => {
+                  setSelectedTranslation(e.target.value);
+                  setSelectedVerse(null);
+                  setVerses([]);
+                  setSecondVerses([]);
+                  setSearchResults([]);
+                },
+                "aria-label": "Bible translation",
+                children: [
+                  !translations.length && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "", children: "No versions loaded" }),
+                  translations.map((t) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("option", { value: t.code, children: [
+                    t.code.toUpperCase(),
+                    " \xB7 ",
+                    t.name
+                  ] }, t.code))
+                ]
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { style: { display: "flex", alignItems: "center", gap: 4, fontSize: "0.72rem", color: "var(--text-muted)", cursor: "pointer" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "checkbox", checked: dualMode, onChange: (e) => setDualMode(e.target.checked), style: { borderRadius: 4 } }),
+              "Dual"
+            ] }),
+            dualMode && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("select", { className: "translation-selector", value: secondTranslation, onChange: (e) => {
+              setSecondTranslation(e.target.value);
+              setSecondVerses([]);
+            }, "aria-label": "Second Bible translation", children: translations.filter((item) => item.code !== selectedTranslation).map((t) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("option", { value: t.code, children: [
+              t.code.toUpperCase(),
+              " \xB7 ",
+              t.name
+            ] }, t.code)) })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-reader-actions", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+              "Save to",
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("select", { className: "translation-selector", value: selectedCollectionId ?? "", onChange: (event) => setSelectedCollectionId(event.target.value ? Number(event.target.value) : null), "aria-label": "Save passages to collection", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "", children: "Choose a collection" }),
+                scriptureCollections.map((collection) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: collection.id, children: collection.name }, collection.id))
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "soft-button", disabled: !selectedVerse || !selectedCollectionId, onClick: () => {
+              void saveSelectedVerseToCollection();
+            }, children: "Save verse" }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "soft-button", disabled: !verses.length || !selectedCollectionId, onClick: () => {
+              void saveChapterToCollection();
+            }, children: "Save chapter" }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "text-button", onClick: () => {
+              setCollectionDraft({ name: "" });
+              setScriptureView("collections");
+            }, children: "New collection" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { className: "scripture-book-title", children: selectedBook }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "scripture-book-subtitle", children: "Select a chapter to begin" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "chapter-chip-grid", children: chapters.map((ch) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: `chapter-chip ${selectedChapter === ch ? "active" : ""}`, onClick: () => {
+            setSelectedChapter(ch);
+            setSelectedVerse(null);
+            setSearchResults([]);
+          }, children: ch }, ch)) }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "verse-reader", children: [
+            verses.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "verse-chapter-label", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { className: "verse-chapter-pill", children: [
+                "Chapter ",
+                selectedChapter
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "verse-chapter-pill", children: selectedTranslation.toUpperCase() })
+            ] }),
+            searchResults.length > 0 ? searchResults.map((result, idx) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              "div",
+              {
+                className: `verse-row ${selectedVerse === result ? "selected" : ""}`,
+                onClick: () => handleVerseSelect(result),
+                onDoubleClick: () => handleVerseDoubleClick(result),
+                title: "Click to preview \xB7 double-click to send live",
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "verse-number", children: result.verse }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: "0.72rem", color: "var(--primary)", marginBottom: 4 }, children: [
+                      result.book,
+                      " ",
+                      result.chapter,
+                      ":",
+                      result.verse
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-text", children: result.text })
+                  ] })
+                ]
+              },
+              idx
+            )) : verses.length > 0 ? verses.map((verse, index) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              "div",
+              {
+                className: `verse-row ${selectedVerse?.verse === verse.verse ? "selected" : ""}`,
+                onClick: () => handleVerseSelect(verse),
+                onDoubleClick: () => handleVerseDoubleClick(verse),
+                title: "Click to preview \xB7 double-click to send live",
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "verse-number", children: verse.verse }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { flex: 1 }, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-text", children: verse.text }),
+                    dualMode && secondVerses.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-text-secondary", children: secondVerses.find((v) => v.verse === verse.verse)?.text })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-row-hotkeys", children: selectedVerse?.verse === verse.verse ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "soft-button", onClick: (event) => {
+                    event.stopPropagation();
+                    sendToProjector();
+                  }, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "send", size: 13 }),
+                    " Live"
+                  ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "soft-button", onClick: (event) => {
+                    event.stopPropagation();
+                    if (index + 1 < verses.length) handleVerseSelect(verses[index + 1]);
+                  }, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "chevron", size: 13 }),
+                    " Next"
+                  ] }) })
+                ]
+              },
+              verse.verse
+            )) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { textAlign: "center", padding: 40, color: "var(--text-muted)" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: "2rem", marginBottom: 8 }, children: "\u{1F4D6}" }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: "0.85rem" }, children: "Select a book and chapter to view verses" }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: "0.72rem", marginTop: 4 }, children: "Or search for specific text" })
+            ] })
           ] })
         ] })
       ] }),
@@ -14671,38 +16092,117 @@
   };
 
   // src/renderer/app/components/MediaLibrary.tsx
-  var import_react5 = __toESM(require_react());
+  var import_react6 = __toESM(require_react());
   var import_jsx_runtime5 = __toESM(require_jsx_runtime());
-  var MediaLibrary = ({ mediaType: _initialType, onMediaSelect, onSendToPreview, onSendToLive, onMediaAssetsChanged, onNotify }) => {
+  var mediaFileUrl = (value) => {
+    if (/^(https?:|file:)/i.test(value)) return value;
+    const normalized = value.replace(/\\/g, "/");
+    return encodeURI(normalized.startsWith("/") ? `file://${normalized}` : `file:///${normalized}`);
+  };
+  var getMediaOptimizationProfile = (asset, metadata) => {
+    const flags = [];
+    const tips = [];
+    const extension = asset.path.split(/[\\/]/).pop()?.split(".").pop()?.toLowerCase() || "";
+    const width = metadata?.path === asset.path ? metadata.width : 0;
+    const height = metadata?.path === asset.path ? metadata.height : 0;
+    const fileSize = Number(asset.fileSize || 0);
+    if (asset.missing) return { flags, tips: ["Relink the source file before using it in a show."] };
+    if (asset.type === "image") {
+      if (width > 3840 || height > 2160) flags.push(`Image is ${width.toLocaleString()} \xD7 ${height.toLocaleString()} px, above UHD dimensions.`);
+      if (fileSize > 25 * 1024 * 1024) flags.push(`Image file is ${(fileSize / 1024 / 1024).toFixed(0)} MB.`);
+      tips.push("For HD outputs, use a show copy near the largest output resolution to reduce texture memory and loading time.");
+      tips.push(extension === "png" ? "Keep PNG for transparency; for photographic backgrounds without transparency, a JPEG or WebP copy is usually smaller." : "Keep the original master and use a compressed show copy for large photographic backgrounds.");
+      return { flags, tips };
+    }
+    const duration = metadata?.path === asset.path ? Number(metadata.duration || 0) : Number(asset.duration || 0);
+    const estimatedBitrateMbps = duration > 0 && fileSize > 0 ? fileSize * 8 / duration / 1e6 : void 0;
+    if (width > 3840 || height > 2160) flags.push(`Video is ${width.toLocaleString()} \xD7 ${height.toLocaleString()} px, above UHD dimensions.`);
+    if (fileSize > 1e3 * 1024 * 1024) flags.push(`Video file is ${(fileSize / 1024 / 1024 / 1024).toFixed(1)} GB and may take longer to preload or seek.`);
+    if (estimatedBitrateMbps && estimatedBitrateMbps > 50) flags.push(`Estimated average bitrate is about ${estimatedBitrateMbps.toFixed(0)} Mbps.`);
+    tips.push("For reliable show playback, use a local H.264 MP4 copy at the largest active output resolution and frame rate you need.");
+    tips.push("Keep the source master; switch to an optimized show copy if preload time, seeking, or dropped frames become an issue.");
+    return { flags, tips, estimatedBitrateMbps };
+  };
+  var MediaLibrary = ({ mediaType: _initialType, onMediaSelect, onSendToPreview, onSendToLive, onQueueAsset, onMediaAssetsChanged, onNotify }) => {
     const setCurrentSlide = useStore2((state) => state.setCurrentSlide);
     const setLiveSlide = useStore2((state) => state.setLiveSlide);
     const setTheme = useStore2((state) => state.setTheme);
     const theme = useStore2((state) => state.theme);
-    const [mediaAssets, setMediaAssets] = (0, import_react5.useState)([]);
-    const [folders, setFolders] = (0, import_react5.useState)([]);
-    const [selectedAsset, setSelectedAsset] = (0, import_react5.useState)(null);
-    const [isImporting, setIsImporting] = (0, import_react5.useState)(false);
-    const [activeFilter, setActiveFilter] = (0, import_react5.useState)("all");
-    const [currentFolderId, setCurrentFolderId] = (0, import_react5.useState)(null);
-    const [viewMode, setViewMode] = (0, import_react5.useState)("grid");
-    const [sortMode, setSortMode] = (0, import_react5.useState)("recent");
-    const [searchQuery, setSearchQuery] = (0, import_react5.useState)("");
-    const [videoLoop, setVideoLoop] = (0, import_react5.useState)(true);
-    const [videoMuted, setVideoMuted] = (0, import_react5.useState)(true);
-    const [videoPlaybackRate, setVideoPlaybackRate] = (0, import_react5.useState)(1);
-    (0, import_react5.useEffect)(() => {
+    const [mediaAssets, setMediaAssets] = (0, import_react6.useState)([]);
+    const [folders, setFolders] = (0, import_react6.useState)([]);
+    const [selectedAsset, setSelectedAsset] = (0, import_react6.useState)(null);
+    const [isImporting, setIsImporting] = (0, import_react6.useState)(false);
+    const [activeFilter, setActiveFilter] = (0, import_react6.useState)("all");
+    const [currentFolderId, setCurrentFolderId] = (0, import_react6.useState)(null);
+    const [viewMode, setViewMode] = (0, import_react6.useState)("grid");
+    const [sortMode, setSortMode] = (0, import_react6.useState)("recent");
+    const [searchQuery, setSearchQuery] = (0, import_react6.useState)("");
+    const [videoLoop, setVideoLoop] = (0, import_react6.useState)(true);
+    const [videoMuted, setVideoMuted] = (0, import_react6.useState)(true);
+    const [videoPlaybackRate, setVideoPlaybackRate] = (0, import_react6.useState)(1);
+    const [videoVolume, setVideoVolume] = (0, import_react6.useState)(100);
+    const [videoFadeInMs, setVideoFadeInMs] = (0, import_react6.useState)(0);
+    const [videoFadeOutMs, setVideoFadeOutMs] = (0, import_react6.useState)(0);
+    const [videoAudioBus, setVideoAudioBus] = (0, import_react6.useState)("program");
+    const [videoCountdownMode, setVideoCountdownMode] = (0, import_react6.useState)("off");
+    const [videoCountdownPosition, setVideoCountdownPosition] = (0, import_react6.useState)("bottom-right");
+    const [previewRemainingSeconds, setPreviewRemainingSeconds] = (0, import_react6.useState)(null);
+    const [previewMetadata, setPreviewMetadata] = (0, import_react6.useState)(null);
+    const videoPreviewRef = import_react6.default.useRef(null);
+    const [nameDraft, setNameDraft] = (0, import_react6.useState)("");
+    const [tagDraft, setTagDraft] = (0, import_react6.useState)("");
+    (0, import_react6.useEffect)(() => {
       loadMediaAssets();
       loadFolders();
     }, [activeFilter, currentFolderId]);
+    (0, import_react6.useEffect)(() => {
+      if (videoPreviewRef.current) {
+        videoPreviewRef.current.volume = videoVolume / 100;
+        videoPreviewRef.current.playbackRate = videoPlaybackRate;
+      }
+    }, [videoVolume, videoPlaybackRate, selectedAsset?.path, selectedAsset?.type]);
+    const updatePreviewCountdown = (video) => {
+      if (videoCountdownMode !== "remaining" || !video || !Number.isFinite(video.duration)) {
+        setPreviewRemainingSeconds(null);
+        return;
+      }
+      setPreviewRemainingSeconds(Math.ceil(Math.max(0, video.duration - video.currentTime) / videoPlaybackRate));
+    };
+    (0, import_react6.useEffect)(() => {
+      updatePreviewCountdown(videoPreviewRef.current);
+    }, [videoCountdownMode, videoPlaybackRate, selectedAsset?.path]);
+    const getVideoPlaybackSettings = () => ({
+      loop: videoLoop,
+      muted: videoMuted,
+      playbackRate: videoPlaybackRate,
+      volume: videoVolume / 100,
+      fadeInMs: videoFadeInMs,
+      fadeOutMs: videoFadeOutMs,
+      audioBus: videoAudioBus,
+      countdownMode: videoCountdownMode,
+      countdownPosition: videoCountdownPosition
+    });
+    const countdownPositionStyle = {
+      ...videoCountdownPosition.startsWith("top") ? { top: 10 } : { bottom: 10 },
+      ...videoCountdownPosition.endsWith("left") ? { left: 10 } : { right: 10 }
+    };
     const loadMediaAssets = async () => {
       try {
         const typeFilter = activeFilter === "all" ? void 0 : activeFilter === "image" || activeFilter === "background" ? "image" : "video";
         const results = await dbService.media.getAssets(currentFolderId, typeFilter);
         const normalized = (results || []).map((asset) => ({
           ...asset,
+          tags: Array.isArray(asset.tags) ? asset.tags : (() => {
+            try {
+              return JSON.parse(asset.tags || "[]");
+            } catch {
+              return [];
+            }
+          })(),
           name: asset.name || asset.path?.split("\\").pop() || asset.path?.split("/").pop() || "Untitled"
         }));
         setMediaAssets(normalized);
+        setSelectedAsset((current) => current ? normalized.find((asset) => asset.id === current.id) || current : current);
       } catch (error) {
         console.error("Failed to load media assets:", error);
         setMediaAssets([]);
@@ -14728,16 +16228,14 @@
           multiSelections: true
         });
         if (filePaths.length > 0) {
-          for (const filePath of filePaths) {
-            const fileName = filePath.split("\\").pop() || filePath.split("/").pop() || "";
-            await dbService.media.createAsset(
-              filePath,
-              type,
-              fileName,
-              type === "video" ? 0 : null,
-              currentFolderId
-            );
-          }
+          const assets = filePaths.map((filePath) => ({
+            path: filePath,
+            type,
+            name: filePath.split("\\").pop() || filePath.split("/").pop() || "",
+            duration: type === "video" ? 0 : null,
+            folderId: currentFolderId
+          }));
+          await dbService.media.createAssets(assets);
           await loadMediaAssets();
           await onMediaAssetsChanged?.();
           onNotify?.("Media imported", `${filePaths.length} item(s) added`, "success");
@@ -14775,7 +16273,36 @@
     };
     const handleSelect = (asset) => {
       setSelectedAsset(asset);
+      setNameDraft(asset.name || "");
+      setTagDraft(Array.isArray(asset.tags) ? asset.tags.join(", ") : "");
       onMediaSelect(asset);
+    };
+    const saveMetadata = async () => {
+      if (!selectedAsset) return;
+      const tags = tagDraft.split(",").map((tag) => tag.trim()).filter(Boolean).slice(0, 40);
+      try {
+        await dbService.media.updateAsset({ id: selectedAsset.id, name: nameDraft, tags });
+        const updated = { ...selectedAsset, name: nameDraft.trim() || selectedAsset.name, tags };
+        setSelectedAsset(updated);
+        setMediaAssets((current) => current.map((asset) => asset.id === updated.id ? updated : asset));
+        onNotify?.("Media details saved", updated.name, "success");
+      } catch (error) {
+        onNotify?.("Could not save media details", String(error), "warn");
+      }
+    };
+    const relinkAsset = async () => {
+      if (!selectedAsset) return;
+      const extensions = selectedAsset.type === "image" ? ["png", "jpg", "jpeg", "gif", "webp", "svg"] : ["mp4", "mov", "mkv", "webm", "avi"];
+      const paths = await window.worship.dialog.openFiles({ title: "Locate missing media file", filters: [{ name: "Media files", extensions }], multiSelections: false });
+      if (!paths?.[0]) return;
+      try {
+        await dbService.media.updateAsset({ id: selectedAsset.id, path: paths[0] });
+        setSelectedAsset({ ...selectedAsset, path: paths[0], missing: false });
+        await loadMediaAssets();
+        onNotify?.("Media file relinked", selectedAsset.name || paths[0], "success");
+      } catch (error) {
+        onNotify?.("Could not relink media", String(error), "warn");
+      }
     };
     const handleUseAsBackground = () => {
       if (!selectedAsset) return;
@@ -14784,14 +16311,14 @@
     };
     const handleSendToLive = () => {
       if (!selectedAsset) return;
-      onSendToLive?.(selectedAsset, { loop: videoLoop, muted: videoMuted, playbackRate: videoPlaybackRate });
+      onSendToLive?.(selectedAsset, getVideoPlaybackSettings());
       setTheme({ ...theme, backgroundImage: selectedAsset.path });
       setLiveSlide("");
       onNotify?.("Sent live", selectedAsset.name || "Media pushed to outputs", "success");
     };
     const handleSendToPreview = () => {
       if (!selectedAsset) return;
-      onSendToPreview?.(selectedAsset);
+      onSendToPreview?.(selectedAsset, getVideoPlaybackSettings());
       setTheme({ ...theme, backgroundImage: selectedAsset.path });
       setCurrentSlide("");
       onNotify?.("Sent to preview", selectedAsset.name || "Preview updated", "info");
@@ -14799,6 +16326,11 @@
     const handleAddToSchedule = async () => {
       if (!selectedAsset) return;
       try {
+        if (onQueueAsset) {
+          await onQueueAsset(selectedAsset, getVideoPlaybackSettings());
+          onNotify?.("Added to playlist", selectedAsset.name || "Media queued", "success");
+          return;
+        }
         await dbService.schedule.addItem(
           selectedAsset.type === "image" ? "image" : "video",
           selectedAsset.path
@@ -14810,7 +16342,8 @@
         console.error("Failed to add to schedule:", error);
       }
     };
-    const filteredAssets = mediaAssets.filter((a) => !searchQuery || (a.name || "").toLowerCase().includes(searchQuery.toLowerCase())).sort((a, b) => sortMode === "name" ? (a.name || "").localeCompare(b.name || "") : b.id - a.id);
+    const filteredAssets = mediaAssets.filter((a) => !searchQuery || `${a.name || ""} ${Array.isArray(a.tags) ? a.tags.join(" ") : ""}`.toLowerCase().includes(searchQuery.toLowerCase())).sort((a, b) => sortMode === "name" ? (a.name || "").localeCompare(b.name || "") : b.id - a.id);
+    const selectedOptimization = selectedAsset ? getMediaOptimizationProfile(selectedAsset, previewMetadata) : null;
     const currentFolders = folders.filter((f) => f.parent_id === currentFolderId);
     const FILTER_ITEMS = [
       { key: "all", label: "All Media", icon: "media" },
@@ -14908,8 +16441,12 @@
                 /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "asset-card-thumb", children: asset.type === "image" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                   "img",
                   {
-                    src: `file://${asset.path}`,
+                    src: mediaFileUrl(asset.path),
                     alt: asset.name,
+                    onLoad: (event) => {
+                      const image = event.currentTarget;
+                      if (selectedAsset?.id === asset.id) setPreviewMetadata({ path: asset.path, width: image.naturalWidth, height: image.naturalHeight });
+                    },
                     onError: (e) => {
                       e.currentTarget.style.display = "none";
                     }
@@ -14918,7 +16455,10 @@
                 /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "asset-card-name", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "type-icon", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: asset.type === "image" ? "media" : "play", size: 13 }) }),
                   (asset.name || "").length > 20 ? (asset.name || "").slice(0, 18) + "..." : asset.name
-                ] })
+                ] }),
+                Array.isArray(asset.tags) && asset.tags.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { className: "asset-card-tags", children: asset.tags.slice(0, 2).join(" \xB7 ") }),
+                !asset.missing && getMediaOptimizationProfile(asset).flags.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { className: "asset-card-optimization", children: "Optimization advice" }),
+                asset.missing && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { className: "asset-card-missing", children: "Missing file" })
               ]
             },
             asset.id
@@ -14929,7 +16469,7 @@
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: "0.72rem" }, children: 'Click "Import Media" to add files' })
           ] })
         ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-content-list", children: filteredAssets.map((asset) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: `media-list-item ${selectedAsset?.id === asset.id ? "selected" : ""}`, onClick: () => handleSelect(asset), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-list-thumb", children: asset.type === "image" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("img", { src: `file://${asset.path}`, alt: asset.name, onError: (e) => {
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-list-thumb", children: asset.type === "image" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("img", { src: mediaFileUrl(asset.path), alt: asset.name, onError: (e) => {
             e.currentTarget.style.display = "none";
           } }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { display: "flex", alignItems: "center", justifyContent: "center", height: "100%", fontSize: "1rem" }, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "play", size: 18 }) }) }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-list-info", children: [
@@ -14937,7 +16477,9 @@
             /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-list-meta", children: [
               asset.type,
               " \u2022 ",
-              asset.path.split("\\").pop()?.split(".").pop()?.toUpperCase()
+              asset.path.split("\\").pop()?.split(".").pop()?.toUpperCase(),
+              " ",
+              asset.missing ? "\u2022 Missing file" : getMediaOptimizationProfile(asset).flags.length ? "\u2022 Optimization advice" : ""
             ] })
           ] })
         ] }, asset.id)) }),
@@ -14946,86 +16488,201 @@
           "System Live",
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { opacity: 0.6 }, children: "|" }),
           filteredAssets.length,
-          " assets"
+          " assets \xB7 ",
+          mediaAssets.filter((asset) => asset.missing).length,
+          " missing"
         ] })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("aside", { className: "panel media-inspector", children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "inspector-header", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h3", { className: "inspector-title", children: "Inspector" }) }),
         selectedAsset ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "asset-preview", children: selectedAsset.type === "image" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-            "img",
-            {
-              src: `file://${selectedAsset.path}`,
-              alt: selectedAsset.name,
-              onError: (e) => {
-                e.currentTarget.style.display = "none";
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "asset-preview", children: [
+            selectedAsset.type === "image" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "img",
+              {
+                src: mediaFileUrl(selectedAsset.path),
+                alt: selectedAsset.name,
+                onLoad: (event) => {
+                  const image = event.currentTarget;
+                  setPreviewMetadata({ path: selectedAsset.path, width: image.naturalWidth, height: image.naturalHeight });
+                },
+                onError: (e) => {
+                  e.currentTarget.style.display = "none";
+                }
+              },
+              selectedAsset.path
+            ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "video",
+              {
+                ref: videoPreviewRef,
+                src: mediaFileUrl(selectedAsset.path),
+                autoPlay: true,
+                loop: videoLoop,
+                muted: videoMuted,
+                playsInline: true,
+                style: { width: "100%", height: "100%", objectFit: "cover" },
+                onLoadedMetadata: (event) => {
+                  const video = event.currentTarget;
+                  updatePreviewCountdown(video);
+                  setPreviewMetadata({ path: selectedAsset.path, width: video.videoWidth, height: video.videoHeight, duration: video.duration });
+                },
+                onTimeUpdate: (event) => updatePreviewCountdown(event.currentTarget),
+                onSeeked: (event) => updatePreviewCountdown(event.currentTarget)
+              },
+              selectedAsset.path
+            ),
+            selectedAsset.type === "video" && videoCountdownMode === "remaining" && previewRemainingSeconds !== null && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "span",
+              {
+                "aria-label": `Video time remaining ${formatPlaybackTime(previewRemainingSeconds)}`,
+                style: { position: "absolute", zIndex: 1, ...countdownPositionStyle, padding: "0.3em 0.55em", borderRadius: 5, color: "#fff", background: "rgba(0,0,0,0.76)", fontVariantNumeric: "tabular-nums", fontWeight: 700, pointerEvents: "none" },
+                children: formatPlaybackTime(previewRemainingSeconds)
               }
-            }
-          ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-            "video",
-            {
-              src: `file://${selectedAsset.path}`,
-              autoPlay: true,
-              loop: videoLoop,
-              muted: videoMuted,
-              playsInline: true,
-              style: { width: "100%", height: "100%", objectFit: "cover" }
-            }
-          ) }),
-          selectedAsset.type === "video" && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "asset-meta-grid", style: { marginBottom: 12 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "meta-card", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-label", children: "Loop" }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("input", { type: "checkbox", checked: videoLoop, onChange: (e) => setVideoLoop(e.target.checked) }),
-                " On"
+            )
+          ] }),
+          selectedAsset.type === "video" && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "asset-meta-grid", style: { marginBottom: 12 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "meta-card", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-label", children: "Loop" }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("input", { type: "checkbox", checked: videoLoop, onChange: (e) => setVideoLoop(e.target.checked) }),
+                  " On"
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "meta-card", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-label", children: "Muted" }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("input", { type: "checkbox", checked: videoMuted, onChange: (e) => setVideoMuted(e.target.checked) }),
+                  " On"
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "meta-card", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-label", children: "Speed" }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("select", { value: videoPlaybackRate, onChange: (e) => setVideoPlaybackRate(Number(e.target.value)), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: 0.5, children: "0.5x" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: 0.75, children: "0.75x" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: 1, children: "1.0x" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: 1.25, children: "1.25x" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: 1.5, children: "1.5x" })
+                ] })
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "meta-card", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-label", children: "Muted" }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("input", { type: "checkbox", checked: videoMuted, onChange: (e) => setVideoMuted(e.target.checked) }),
-                " On"
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-playback-fades", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+                  "Volume \xB7 ",
+                  videoVolume,
+                  "%"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("input", { type: "range", min: 0, max: 100, value: videoVolume, onChange: (event) => setVideoVolume(Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+                  "Fade in \xB7 ",
+                  videoFadeInMs,
+                  " ms"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("input", { type: "range", min: 0, max: 1e4, step: 250, value: videoFadeInMs, onChange: (event) => setVideoFadeInMs(Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+                  "Fade out \xB7 ",
+                  videoFadeOutMs,
+                  " ms"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("input", { type: "range", min: 0, max: 1e4, step: 250, value: videoFadeOutMs, onChange: (event) => setVideoFadeOutMs(Number(event.target.value)) })
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "meta-card", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-label", children: "Speed" }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("select", { value: videoPlaybackRate, onChange: (e) => setVideoPlaybackRate(Number(e.target.value)), children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: 0.5, children: "0.5x" }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: 0.75, children: "0.75x" }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: 1, children: "1.0x" }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: 1.25, children: "1.25x" }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: 1.5, children: "1.5x" })
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-playback-fades", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "Embedded audio bus" }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("select", { value: videoAudioBus, onChange: (event) => setVideoAudioBus(event.target.value), children: AUDIO_BUSES.map((bus) => /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: bus, children: bus.charAt(0).toUpperCase() + bus.slice(1) }, bus)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "Countdown overlay" }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("select", { value: videoCountdownMode, onChange: (event) => setVideoCountdownMode(event.target.value), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "off", children: "Hidden" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "remaining", children: "Remaining time" })
+                ] })
+              ] }),
+              videoCountdownMode === "remaining" && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "Countdown position" }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("select", { value: videoCountdownPosition, onChange: (event) => setVideoCountdownPosition(event.target.value), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "top-left", children: "Top left" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "top-right", children: "Top right" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "bottom-left", children: "Bottom left" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "bottom-right", children: "Bottom right" })
+                ] })
               ] })
             ] })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "asset-identity", children: [
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "asset-identity-label", children: "Asset Identity" }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "asset-identity-name", children: selectedAsset.name })
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("input", { className: "input", value: nameDraft, onChange: (event) => setNameDraft(event.target.value), "aria-label": "Asset name" })
+          ] }),
+          selectedAsset.missing && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-missing-warning", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { children: "File missing" }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "Relink this asset to its current location." }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { className: "soft-button", onClick: () => {
+              void relinkAsset();
+            }, children: "Relink File" })
+          ] }),
+          !selectedAsset.missing && selectedOptimization && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: `media-optimization-guidance ${selectedOptimization.flags.length ? "needs-attention" : ""}`, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { children: selectedOptimization.flags.length ? "Playback optimization" : "Playback profile" }),
+            selectedOptimization.flags.map((flag) => /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "media-optimization-flag", children: flag }, flag)),
+            previewMetadata?.path === selectedAsset.path && previewMetadata.width > 0 && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+              "Detected resolution: ",
+              previewMetadata.width.toLocaleString(),
+              " \xD7 ",
+              previewMetadata.height.toLocaleString(),
+              " px",
+              previewMetadata.duration ? ` \xB7 ${formatPlaybackTime(Math.ceil(previewMetadata.duration))}` : ""
+            ] }),
+            selectedOptimization.estimatedBitrateMbps && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+              "Estimated average bitrate: about ",
+              selectedOptimization.estimatedBitrateMbps.toFixed(1),
+              " Mbps, including audio and container overhead."
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-optimization-tips", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "Suggestions" }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("ul", { children: selectedOptimization.tips.map((tip) => /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("li", { children: tip }, tip)) })
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "scene-field media-tags-editor", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "Tags \xB7 comma separated" }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("input", { value: tagDraft, onChange: (event) => setTagDraft(event.target.value), placeholder: "worship, background, announcement" })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "asset-tags", children: [
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "chip", children: selectedAsset.type === "image" ? "Image" : "Video" }),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "chip", children: "Local" }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "chip", children: "+ Tag" })
+            (Array.isArray(selectedAsset.tags) ? selectedAsset.tags : []).map((tag) => /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "chip", children: tag }, tag))
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "asset-meta-grid", children: [
             /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "meta-card", children: [
               /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-label", children: "Type" }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-value", children: selectedAsset.type === "image" ? "JPEG Image" : "Video File" })
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "meta-card-value", children: [
+                selectedAsset.type === "image" ? "Image" : "Video",
+                " \xB7 ",
+                selectedAsset.path.split(/[\\/]/).pop()?.split(".").pop()?.toUpperCase() || "FILE"
+              ] })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "meta-card", children: [
               /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-label", children: "Resolution" }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-value", children: "\u2014" })
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-value", children: previewMetadata?.path === selectedAsset.path && previewMetadata.width > 0 ? `${previewMetadata.width.toLocaleString()} \xD7 ${previewMetadata.height.toLocaleString()}` : selectedAsset.missing ? "\u2014" : "Loading\u2026" })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "meta-card", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-label", children: "Created" }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-value", children: "\u2014" })
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-label", children: "Modified" }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-value", children: selectedAsset.modifiedAt ? new Date(selectedAsset.modifiedAt).toLocaleDateString() : "\u2014" })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "meta-card", children: [
               /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-label", children: "Size" }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-value", children: "\u2014" })
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "meta-card-value", children: selectedAsset.fileSize ? `${(selectedAsset.fileSize / 1024 / 1024).toFixed(1)} MB` : "\u2014" })
             ] })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "inspector-actions", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { className: "soft-button full", onClick: () => {
+              void saveMetadata();
+            }, children: "Save Details" }),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { className: "soft-button full", onClick: handleSendToPreview, children: [
               /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "eye", size: 14 }),
               " Send to Preview"
@@ -15066,22 +16723,214 @@
   ] }, item.id)) });
 
   // src/renderer/app/components/ConsoleWorkspace.tsx
+  var import_react7 = __toESM(require_react());
   var import_jsx_runtime7 = __toESM(require_jsx_runtime());
-  var OUTPUT_IDS = [1, 2];
+  var OUTPUT_IDS = [1, 2, 3];
   var formatType = (type) => type.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  var sceneQuickEditTargets = (scene) => scene ? scene.layers.flatMap((layer, layerIndex) => layer.elements.flatMap((element, elementIndex) => {
+    if (element.type !== "text" && element.type !== "scripture" && element.type !== "overlay") return [];
+    const name = element.name?.trim() || (element.type === "scripture" ? "Scripture" : element.type === "overlay" ? "Overlay" : "Text");
+    return [{
+      key: `${layerIndex}:${elementIndex}`,
+      label: `${name} \xB7 ${layer.name || `Layer ${layerIndex + 1}`}`,
+      name,
+      text: richTextToPlainText(String(element.content.text ?? ""))
+    }];
+  })) : [];
+  var defaultQuickEditTarget = (targets) => targets.find((target) => /lyrics|passage|body|content|text/i.test(target.name) && !/reference/i.test(target.name)) || targets.find((target) => !/reference/i.test(target.name)) || targets[0];
+  var StageOutputTile = ({ state }) => {
+    const [now, setNow] = import_react7.default.useState(Date.now());
+    import_react7.default.useEffect(() => {
+      const timer2 = window.setInterval(() => setNow(Date.now()), 1e3);
+      return () => window.clearInterval(timer2);
+    }, []);
+    const layout = state.stageLayout || DEFAULT_STAGE_LAYOUT;
+    const timer = state.stage?.timer;
+    const timerSeconds = timer?.mode === "elapsed" && timer.startedAt ? Math.max(0, Math.floor((now - timer.startedAt) / 1e3)) : timer?.expiresAt ? Math.max(0, Math.ceil((timer.expiresAt - now) / 1e3)) : null;
+    const clock = new Date(now).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const current = state.stage?.currentText || state.slideTitle || "Waiting for stage data";
+    return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "stage-multiview", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "stage-multiview-header", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("strong", { children: "STAGE DISPLAY" }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
+          layout.showClock ? clock : "",
+          layout.showTimer && timerSeconds !== null ? ` \xB7 ${timer?.label || (timer?.mode === "elapsed" ? "ELAPSED" : "TIMER")} ${Math.floor(timerSeconds / 60)}:${String(timerSeconds % 60).padStart(2, "0")}` : ""
+        ] })
+      ] }),
+      layout.showCurrent && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "stage-multiview-current", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { children: "CURRENT" }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("strong", { children: current })
+      ] }),
+      layout.showChords && state.stage?.chords && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "stage-multiview-chords", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { children: "CHORDS" }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("strong", { children: state.stage.chords })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "stage-multiview-columns", children: [
+        layout.showNext && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { children: "NEXT" }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: state.stage?.nextText || "No next cue" })
+        ] }),
+        layout.showNotes && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { children: "NOTES" }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: state.stage?.notes || "No stage notes" })
+        ] })
+      ] }),
+      layout.showMessage && state.stage?.message && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "stage-multiview-message", children: state.stage.message })
+    ] });
+  };
+  var CameraPreviewFeed = ({ input, onStop }) => {
+    const videoRef = import_react7.default.useRef(null);
+    import_react7.default.useEffect(() => {
+      if (videoRef.current) videoRef.current.srcObject = input.stream;
+      return () => {
+        if (videoRef.current) videoRef.current.srcObject = null;
+      };
+    }, [input.stream]);
+    return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "camera-input-feed", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("video", { ref: videoRef, autoPlay: true, muted: true, playsInline: true, "aria-label": `${input.label} local camera preview` }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "camera-input-feed-label", children: input.label }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "camera-input-feed-stop", onClick: () => onStop(input.id), "aria-label": `Stop ${input.label}`, title: `Stop ${input.label}`, children: "\xD7" })
+    ] });
+  };
+  var CameraInputTile = () => {
+    const streamsRef = import_react7.default.useRef(/* @__PURE__ */ new Map());
+    const [activeInputs, setActiveInputs] = import_react7.default.useState([]);
+    const [devices, setDevices] = import_react7.default.useState([]);
+    const [selectedDeviceId, setSelectedDeviceId] = import_react7.default.useState("");
+    const [defaultDeviceId, setDefaultDeviceId] = import_react7.default.useState("");
+    const [starting, setStarting] = import_react7.default.useState(false);
+    const [error, setError] = import_react7.default.useState("");
+    const refreshDevices = async () => {
+      if (!navigator.mediaDevices?.enumerateDevices) {
+        setError("Camera access is not available in this environment.");
+        return [];
+      }
+      try {
+        const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === "videoinput");
+        const available = cameras.map((device, index) => ({ id: device.deviceId, label: device.label || `Camera ${index + 1}` }));
+        setDevices(available);
+        setError("");
+        return available;
+      } catch {
+        setError("Could not list camera devices.");
+        return [];
+      }
+    };
+    const stopInput = (inputId, disconnected = false) => {
+      const stream = streamsRef.current.get(inputId);
+      if (!stream) return;
+      streamsRef.current.delete(inputId);
+      stream.getTracks().forEach((track) => track.stop());
+      setActiveInputs((current) => current.filter((input) => input.id !== inputId));
+      if (disconnected) setError("A camera input stopped or disconnected.");
+    };
+    const startPreview = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setError("Camera preview is not supported in this environment.");
+        return;
+      }
+      if (activeInputs.length >= 4 || starting) return;
+      const activeDeviceIds2 = new Set(activeInputs.map((input) => input.deviceId));
+      const requestedDeviceId = selectedDeviceId || defaultDeviceId;
+      if (requestedDeviceId && activeDeviceIds2.has(requestedDeviceId)) {
+        setError("That camera is already in the multiview.");
+        return;
+      }
+      setStarting(true);
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: selectedDeviceId ? { deviceId: { exact: selectedDeviceId } } : true
+        });
+        const track = stream.getVideoTracks()[0];
+        const resolvedDeviceId = track?.getSettings().deviceId || selectedDeviceId || "";
+        const inputId = track?.id || stream.id;
+        const cameraName = devices.find((device) => device.id === resolvedDeviceId)?.label || (selectedDeviceId ? "Selected camera" : "Default camera");
+        if (resolvedDeviceId && activeDeviceIds2.has(resolvedDeviceId)) {
+          stream.getTracks().forEach((item) => item.stop());
+          setError("That camera is already in the multiview.");
+          return;
+        }
+        const input = { id: inputId, deviceId: resolvedDeviceId || inputId, label: cameraName, stream };
+        streamsRef.current.set(input.id, stream);
+        setActiveInputs((current) => [...current, input]);
+        track?.addEventListener("ended", () => stopInput(input.id, true), { once: true });
+        setError("");
+        const refreshedDevices = await refreshDevices();
+        const refreshedLabel = refreshedDevices.find((device) => device.id === input.deviceId)?.label;
+        if (refreshedLabel) setActiveInputs((current) => current.map((item) => item.id === input.id ? { ...item, label: refreshedLabel } : item));
+        if (!selectedDeviceId && resolvedDeviceId) setDefaultDeviceId(resolvedDeviceId);
+        const nextDevice = refreshedDevices.find((device) => device.id && device.id !== input.deviceId && !activeDeviceIds2.has(device.id));
+        setSelectedDeviceId(nextDevice?.id || "");
+      } catch (cameraError) {
+        const errorName = cameraError && typeof cameraError === "object" && "name" in cameraError ? String(cameraError.name) : "";
+        setError(errorName === "NotAllowedError" || errorName === "PermissionDeniedError" ? "Camera access was denied. Check system privacy settings and try again." : errorName === "NotFoundError" || errorName === "DevicesNotFoundError" ? "No camera was found." : "Camera preview could not start.");
+      } finally {
+        setStarting(false);
+      }
+    };
+    import_react7.default.useEffect(() => {
+      void refreshDevices();
+      return () => {
+        streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
+        streamsRef.current.clear();
+      };
+    }, []);
+    const activeDeviceIds = new Set(activeInputs.map((input) => input.deviceId));
+    const defaultAlreadyActive = Boolean(defaultDeviceId && activeDeviceIds.has(defaultDeviceId));
+    const selectionAlreadyActive = selectedDeviceId ? activeDeviceIds.has(selectedDeviceId) : defaultAlreadyActive;
+    const activeLabel = activeInputs.length ? `${activeInputs.length} / 4 previewing` : error ? "Unavailable" : "Stopped";
+    return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "output-tile camera-input-tile", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "output-tile-heading", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("strong", { children: "Camera Multiview" }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: `output-tile-status ${activeInputs.length ? "online" : error ? "warning" : "offline"}`, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: `connected-dot ${activeInputs.length ? "online" : error ? "warning" : "offline"}` }),
+          activeLabel
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: `output-tile-scene camera-input-scene ${activeInputs.length > 1 ? "camera-input-multiview" : ""}`, children: [
+        activeInputs.map((input) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(CameraPreviewFeed, { input, onStop: stopInput }, input.id)),
+        !activeInputs.length && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: starting ? "Starting camera\u2026" : "Camera previews are stopped" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { className: "output-tile-meta", children: "Up to four local previews \xB7 feeds are not routed to audience outputs" }),
+      error && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { className: "camera-input-error", role: "status", children: error }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "toolbar-inline output-tile-actions camera-input-actions", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("select", { className: "input camera-input-select", value: selectedDeviceId, disabled: starting || devices.length === 0 || activeInputs.length >= 4, "aria-label": "Camera device to add", onChange: (event) => setSelectedDeviceId(event.target.value), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: "", children: "System default camera" }),
+          devices.filter((device) => !activeDeviceIds.has(device.id)).map((device) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: device.id, children: device.label }, device.id || device.label))
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "soft-button", onClick: () => {
+          void refreshDevices();
+        }, disabled: starting, children: "Refresh" }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "soft-button", onClick: () => {
+          void startPreview();
+        }, disabled: starting || activeInputs.length >= 4 || selectionAlreadyActive, children: starting ? "Starting\u2026" : activeInputs.length ? "Add input" : "Start preview" })
+      ] })
+    ] });
+  };
   var ConsoleWorkspace = ({
     schedule,
     theme,
     currentSlide,
     liveSlide,
+    previewScene,
+    liveScene,
+    arrangement,
     outputConfigs,
     paneSizes,
     outputStates,
+    lockedOutputIds,
+    looks,
+    activeOutputWindows,
+    videoPreloadByCue,
     dragIndex,
     onDragStart,
     onDrop,
     onScheduleItemClick,
+    onSetCueAutoAdvance,
+    onArrangementSectionSelect,
     onAddScheduleItem,
+    onQueueSong,
     onGoToEditor,
     isOnAir,
     presentationPaused,
@@ -15089,9 +16938,68 @@
     onClear,
     onLogo,
     onBlack,
+    onFadeToBlack,
     onTogglePause,
-    onEndLive
+    onEndLive,
+    onStageMessage,
+    onStartStageTimer,
+    onStopStageTimer,
+    onToggleOutputLock,
+    productionOverlays,
+    mediaAssets,
+    onPublishOverlay,
+    onClearProductionOverlays,
+    onQuickEdit
   }) => {
+    const [outputWindowList, setOutputWindowList] = import_react7.default.useState(activeOutputWindows);
+    const [healthNow, setHealthNow] = import_react7.default.useState(Date.now());
+    const [overlayDrafts, setOverlayDrafts] = import_react7.default.useState(productionOverlays);
+    const [propsImageDraft, setPropsImageDraft] = import_react7.default.useState(productionOverlays.propsImagePath);
+    const [lowerThirdImageDraft, setLowerThirdImageDraft] = import_react7.default.useState(productionOverlays.lowerThirdImagePath);
+    const [announcementImageDraft, setAnnouncementImageDraft] = import_react7.default.useState(productionOverlays.announcementImagePath);
+    const [alertImageDraft, setAlertImageDraft] = import_react7.default.useState(productionOverlays.alertImagePath);
+    const activePreviewScene = previewScene?.title === currentSlide ? previewScene : null;
+    const quickEditTargets = sceneQuickEditTargets(activePreviewScene);
+    const defaultTarget = defaultQuickEditTarget(quickEditTargets);
+    const [quickEditTargetKey, setQuickEditTargetKey] = import_react7.default.useState(defaultTarget?.key || "");
+    const selectedQuickEditTarget = quickEditTargets.find((target) => target.key === quickEditTargetKey) || defaultTarget;
+    const quickEditSource = activePreviewScene ? selectedQuickEditTarget?.text || "" : richTextToPlainText(currentSlide);
+    const [quickEditDraft, setQuickEditDraft] = import_react7.default.useState(quickEditSource);
+    import_react7.default.useEffect(() => setQuickEditTargetKey(defaultTarget?.key || ""), [activePreviewScene?.id, currentSlide]);
+    import_react7.default.useEffect(() => setQuickEditDraft(quickEditSource), [quickEditSource, activePreviewScene?.id, currentSlide]);
+    import_react7.default.useEffect(() => setPropsImageDraft(productionOverlays.propsImagePath), [productionOverlays.propsImagePath]);
+    import_react7.default.useEffect(() => setLowerThirdImageDraft(productionOverlays.lowerThirdImagePath), [productionOverlays.lowerThirdImagePath]);
+    import_react7.default.useEffect(() => setAnnouncementImageDraft(productionOverlays.announcementImagePath), [productionOverlays.announcementImagePath]);
+    import_react7.default.useEffect(() => setAlertImageDraft(productionOverlays.alertImagePath), [productionOverlays.alertImagePath]);
+    const quickEditAvailable = !activePreviewScene || quickEditTargets.length > 0;
+    import_react7.default.useEffect(() => setOutputWindowList(activeOutputWindows), [activeOutputWindows]);
+    import_react7.default.useEffect(() => {
+      let mounted = true;
+      const refreshOutputWindows = async () => {
+        try {
+          const list = await window?.worship?.outputs?.list?.();
+          if (mounted && Array.isArray(list)) {
+            setHealthNow(Date.now());
+            setOutputWindowList((current) => {
+              const unchanged = current.length === list.length && current.every((item, index) => {
+                const next = list[index];
+                return item.id === next?.id && item.health?.status === next?.health?.status && item.health?.lastStateUpdateAt === next?.health?.lastStateUpdateAt && item.health?.lastError === next?.health?.lastError && item.health?.performance?.framesPerSecond === next?.health?.performance?.framesPerSecond && item.health?.performance?.renderLatencyMs === next?.health?.performance?.renderLatencyMs;
+              });
+              return unchanged ? current : list;
+            });
+          }
+        } catch {
+        }
+      };
+      void refreshOutputWindows();
+      const refreshTimer = window.setInterval(() => {
+        void refreshOutputWindows();
+      }, 2500);
+      return () => {
+        mounted = false;
+        window.clearInterval(refreshTimer);
+      };
+    }, []);
     const previewStyle = {
       backgroundColor: theme.bg,
       backgroundImage: theme.backgroundImage ? `url(${theme.backgroundImage})` : void 0,
@@ -15128,7 +17036,7 @@
                 onDrop: () => {
                   if (dragIndex != null && dragIndex !== index) onDrop(index);
                 },
-                onClick: () => onScheduleItemClick(item.content),
+                onClick: () => onScheduleItemClick(item.content, item.cueId),
                 className: `schedule-item ${index === 0 ? "active" : ""}`,
                 children: [
                   /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "schedule-drag-handle", "aria-hidden": "true", children: "\u22EE\u22EE" }),
@@ -15141,8 +17049,16 @@
                       /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: "\u2022" }),
                       " ",
                       index === 0 ? "Current" : index === 1 ? "Next" : "Upcoming"
+                    ] }),
+                    item.cueId != null && videoPreloadByCue[item.cueId] && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: `cue-video-preload ${videoPreloadByCue[item.cueId].state}`, title: `Upcoming video: ${videoPreloadByCue[item.cueId].state}${videoPreloadByCue[item.cueId].state === "loading" ? ` \xB7 ${videoPreloadByCue[item.cueId].progress}% buffered` : ""}`, children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "cue-video-preload-dot" }),
+                      videoPreloadByCue[item.cueId].state === "ready" ? "VIDEO READY" : videoPreloadByCue[item.cueId].state === "error" ? "VIDEO ERROR" : `PRELOAD ${videoPreloadByCue[item.cueId].progress}%`
                     ] })
                   ] }),
+                  item.cueId != null && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: `cue-auto-advance ${item.autoAdvanceSeconds ? "enabled" : ""}`, title: item.autoAdvanceSeconds ? `Take the next cue live ${item.autoAdvanceSeconds} seconds after this cue goes live` : "Set a cue-specific autoplay delay", onClick: (event) => {
+                    event.stopPropagation();
+                    onSetCueAutoAdvance(item.cueId, item.autoAdvanceSeconds || 0);
+                  }, children: item.autoAdvanceSeconds ? `AUTO \xB7 ${item.autoAdvanceSeconds}s` : "AUTO \xB7 OFF" }),
                   index === 0 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(StatusBadge, { tone: "success", children: "CURRENT" }) : null
                 ]
               },
@@ -15152,13 +17068,16 @@
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("strong", { children: "No service items yet" }),
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: "Add the first item to build today's running order." })
             ] }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { className: "soft-button full schedule-add-button", onClick: onAddScheduleItem, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "plus", size: 15 }),
-              " Add service item"
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "schedule-add-actions", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "soft-button full schedule-add-button", onClick: onQueueSong, children: "Queue selected song" }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { className: "soft-button full schedule-add-button", onClick: onAddScheduleItem, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "plus", size: 15 }),
+                " Add service item"
+              ] })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "schedule-footer-note", children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "connected-dot" }),
-              " Drag to reorder \xB7 Double-click a slide to send it live"
+              " Drag to reorder \xB7 Double-click a slide to send it live \xB7 Cue autoplay runs only while live and pauses with presentation"
             ] })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("section", { className: "console-stage", children: [
@@ -15220,7 +17139,40 @@
                       style: previewStyle,
                       "aria-label": "Preview slide content"
                     }
-                  )
+                  ),
+                  previewScene && previewScene.title === currentSlide && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(SceneRenderer, { scene: previewScene, look: looks[1], showSafeAreaGuide: true }, `${previewScene.id ?? "draft"}-${previewScene.cueId ?? ""}`)
+                ] }),
+                arrangement.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "arrangement-strip", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: "CUE SLIDES" }),
+                  arrangement.flatMap((section, index) => {
+                    const slides = section.slides?.length ? section.slides : [null];
+                    return slides.map((slide, slideIndex) => {
+                      const isActive = slide ? previewScene?.id === slide.id : currentSlide === section.text;
+                      const label = slides.length > 1 ? `${section.type} \xB7 ${slideIndex + 1}/${slides.length}` : section.type;
+                      return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: `arrangement-chip ${isActive ? "active" : ""}`, onClick: () => onArrangementSectionSelect(section, slide?.id), children: label }, `${section.id ?? index}-${slide?.id ?? "text"}-${slideIndex}`);
+                    });
+                  })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("details", { className: "quick-edit-panel", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("summary", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("strong", { children: "Quick edit preview" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: quickEditAvailable ? "Edit this slide\u2019s text without opening the designer" : "This media slide has no editable text element" })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "quick-edit-content", children: [
+                    activePreviewScene && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "scene-field quick-edit-target", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: "Text element" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("select", { "aria-label": "Quick edit text element", value: selectedQuickEditTarget?.key || "", onChange: (event) => {
+                        const target = quickEditTargets.find((item) => item.key === event.target.value);
+                        setQuickEditTargetKey(event.target.value);
+                        setQuickEditDraft(target?.text || "");
+                      }, children: quickEditTargets.map((target) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: target.key, children: target.label }, target.key)) })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("textarea", { "aria-label": "Quick edit preview text", rows: 3, maxLength: 5e3, value: quickEditDraft, disabled: !quickEditAvailable, onChange: (event) => setQuickEditDraft(event.target.value) }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { children: "Plain text edit \xB7 existing element styling is retained" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "soft-button", disabled: !quickEditAvailable || !activePreviewScene && !quickEditDraft.trim() || quickEditDraft === quickEditSource, onClick: () => onQuickEdit(quickEditDraft, activePreviewScene ? selectedQuickEditTarget?.key : void 0), children: "Apply to Preview" })
+                    ] })
+                  ] })
                 ] })
               ] }),
               /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(Panel, { className: `monitor live ${isOnAir ? "is-on-air" : ""}`, children: [
@@ -15258,7 +17210,8 @@
                       style: previewStyle,
                       "aria-label": "Live slide content"
                     }
-                  )
+                  ),
+                  liveScene && liveScene.title === liveSlide && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(SceneRenderer, { scene: liveScene, look: looks[2] }, `${liveScene.id ?? "draft"}-${liveScene.cueId ?? ""}`)
                 ] })
               ] })
             ] }),
@@ -15275,7 +17228,7 @@
                   "button",
                   {
                     className: `queue-card ${index === 0 ? "active" : ""}`,
-                    onClick: () => onScheduleItemClick(item.content),
+                    onClick: () => onScheduleItemClick(item.content, item.cueId),
                     children: [
                       /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "queue-card-number", children: index + 1 }),
                       /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "queue-card-copy", children: [
@@ -15318,53 +17271,184 @@
                   /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "black", size: 15 }),
                   " Black Screen"
                 ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "control-button", onClick: onFadeToBlack, children: "Fade to Black" }),
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { className: `control-button ${presentationPaused ? "selected" : ""}`, onClick: onTogglePause, children: [
                   /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "pause", size: 15 }),
                   " ",
                   presentationPaused ? "Resume" : "Pause"
                 ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "control-button", onClick: onStageMessage, children: "Stage Message" }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { className: "control-button", onClick: onStartStageTimer, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "clock", size: 15 }),
+                  " Timer"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "control-button", onClick: onStopStageTimer, children: "Stop Timer" }),
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { className: "control-button end-live", onClick: onEndLive, children: [
                   /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "stop", size: 15 }),
                   " End Live"
                 ] })
               ] })
             ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Panel, { className: "production-overlay-panel", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("details", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("summary", { children: [
+                "Announcements & production overlays ",
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: "Text and image overlays \xB7 output Looks control visibility" })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "production-overlay-editor", children: [
+                [
+                  ["announcementText", "Announcement banner", "Short message shown at the top of audience outputs."],
+                  ["propsText", "Props overlay", "Compact operator cue or speaker/segment label."],
+                  ["lowerThirdText", "Lower third", "Name, title, or short identification along the bottom."],
+                  ["alertText", "Alert", "High visibility message for audience outputs."]
+                ].map(([kind, label, hint]) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "production-overlay-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "scene-field", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: label }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("textarea", { rows: 2, maxLength: 500, value: overlayDrafts[kind], onChange: (event) => setOverlayDrafts((current) => ({ ...current, [kind]: event.target.value })), placeholder: hint })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "soft-button", disabled: !overlayDrafts[kind].trim(), onClick: () => {
+                      onPublishOverlay(kind, overlayDrafts[kind]);
+                      setOverlayDrafts((current) => ({ ...current, [kind]: current[kind].trim() }));
+                    }, children: "Publish" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "text-button", disabled: !productionOverlays[kind], onClick: () => {
+                      onPublishOverlay(kind, "");
+                      setOverlayDrafts((current) => ({ ...current, [kind]: "" }));
+                    }, children: "Clear" })
+                  ] })
+                ] }, kind)),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "production-overlay-field production-overlay-media-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "scene-field", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: "Announcement image" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("select", { value: announcementImageDraft, onChange: (event) => setAnnouncementImageDraft(event.target.value), children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: "", children: "No image" }),
+                      announcementImageDraft && !mediaAssets.some((asset) => asset.path === announcementImageDraft) && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: announcementImageDraft, children: "Current image \xB7 not in Media Library" }),
+                      mediaAssets.filter((asset) => asset.type === "image").map((asset) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: asset.path, children: asset.name || asset.path.split("\\").pop()?.split("/").pop() || "Image" }, asset.id))
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "soft-button", disabled: !announcementImageDraft || announcementImageDraft === productionOverlays.announcementImagePath, onClick: () => onPublishOverlay("announcementImagePath", announcementImageDraft), children: "Publish" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "text-button", disabled: !productionOverlays.announcementImagePath, onClick: () => {
+                      setAnnouncementImageDraft("");
+                      onPublishOverlay("announcementImagePath", "");
+                    }, children: "Clear" })
+                  ] })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "production-overlay-field production-overlay-media-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "scene-field", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: "Props image" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("select", { value: propsImageDraft, onChange: (event) => setPropsImageDraft(event.target.value), children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: "", children: "No image" }),
+                      propsImageDraft && !mediaAssets.some((asset) => asset.path === propsImageDraft) && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: propsImageDraft, children: "Current image \xB7 not in Media Library" }),
+                      mediaAssets.filter((asset) => asset.type === "image").map((asset) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: asset.path, children: asset.name || asset.path.split("\\").pop()?.split("/").pop() || "Image" }, asset.id))
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "soft-button", disabled: !propsImageDraft || propsImageDraft === productionOverlays.propsImagePath, onClick: () => onPublishOverlay("propsImagePath", propsImageDraft), children: "Publish" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "text-button", disabled: !productionOverlays.propsImagePath, onClick: () => {
+                      setPropsImageDraft("");
+                      onPublishOverlay("propsImagePath", "");
+                    }, children: "Clear" })
+                  ] })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "production-overlay-field production-overlay-media-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "scene-field", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: "Alert image" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("select", { value: alertImageDraft, onChange: (event) => setAlertImageDraft(event.target.value), children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: "", children: "No image" }),
+                      alertImageDraft && !mediaAssets.some((asset) => asset.path === alertImageDraft) && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: alertImageDraft, children: "Current image \xB7 not in Media Library" }),
+                      mediaAssets.filter((asset) => asset.type === "image").map((asset) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: asset.path, children: asset.name || asset.path.split("\\").pop()?.split("/").pop() || "Image" }, asset.id))
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "soft-button", disabled: !alertImageDraft || alertImageDraft === productionOverlays.alertImagePath, onClick: () => onPublishOverlay("alertImagePath", alertImageDraft), children: "Publish" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "text-button", disabled: !productionOverlays.alertImagePath, onClick: () => {
+                      setAlertImageDraft("");
+                      onPublishOverlay("alertImagePath", "");
+                    }, children: "Clear" })
+                  ] })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "production-overlay-field production-overlay-media-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "scene-field", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: "Lower-third image" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("select", { value: lowerThirdImageDraft, onChange: (event) => setLowerThirdImageDraft(event.target.value), children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: "", children: "No image" }),
+                      lowerThirdImageDraft && !mediaAssets.some((asset) => asset.path === lowerThirdImageDraft) && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: lowerThirdImageDraft, children: "Current image \xB7 not in Media Library" }),
+                      mediaAssets.filter((asset) => asset.type === "image").map((asset) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: asset.path, children: asset.name || asset.path.split("\\").pop()?.split("/").pop() || "Image" }, asset.id))
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "soft-button", disabled: !lowerThirdImageDraft || lowerThirdImageDraft === productionOverlays.lowerThirdImagePath, onClick: () => onPublishOverlay("lowerThirdImagePath", lowerThirdImageDraft), children: "Publish" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "text-button", disabled: !productionOverlays.lowerThirdImagePath, onClick: () => {
+                      setLowerThirdImageDraft("");
+                      onPublishOverlay("lowerThirdImagePath", "");
+                    }, children: "Clear" })
+                  ] })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "production-overlay-footer", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { children: "Enable the matching Announcements, Props, Lower Thirds, or Alerts layer in each audience output Look." }),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "soft-button danger-ghost", disabled: Object.values(productionOverlays).every((value) => !value), onClick: () => {
+                    setOverlayDrafts(DEFAULT_PRODUCTION_OVERLAYS);
+                    onClearProductionOverlays();
+                  }, children: "Clear all overlays" })
+                ] })
+              ] })
+            ] }) }),
             /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(Panel, { className: "output-preview-panel", style: { minHeight: paneSizes.consoleBottom }, children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(SectionHeader, { title: "Output Preview Matrix", meta: "Secondary windows" }),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "output-preview-grid", children: OUTPUT_IDS.map((id) => {
-                const state = outputStates[id] || {};
-                const label = state.mode === "black" ? "BLACK" : state.mode === "logo" ? "Church Logo" : state.slideTitle || "Idle";
-                return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "output-tile", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "output-tile-heading", children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("strong", { children: [
-                      "Output ",
-                      id
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "output-preview-grid", children: [
+                OUTPUT_IDS.map((id) => {
+                  const state = outputStates[id] || {};
+                  const outputConfig = outputConfigs.find((output) => output.id === id);
+                  const outputWindow = outputWindowList.find((output) => output.id === id);
+                  const connected = Boolean(outputWindow);
+                  const healthStatus = outputWindow?.health?.status || (connected ? "ready" : "offline");
+                  const healthLabel = { loading: "Starting", ready: "Ready", unresponsive: "Stalled", crashed: "Crashed", "load-error": "Load error", offline: "Unavailable" }[healthStatus] || healthStatus;
+                  const healthTone = healthStatus === "ready" ? "online" : healthStatus === "loading" ? "starting" : healthStatus === "offline" ? "offline" : "warning";
+                  const lastStateUpdateAt = outputWindow?.health?.lastStateUpdateAt;
+                  const lastStateAge = lastStateUpdateAt ? Math.max(0, Math.floor((healthNow - lastStateUpdateAt) / 1e3)) : null;
+                  const stateSyncLabel = lastStateAge === null ? "No state update yet" : `State sent ${lastStateAge < 2 ? "just now" : `${lastStateAge}s ago`}`;
+                  const performance2 = outputWindow?.health?.performance;
+                  const performanceLabel = performance2 ? `Render ${performance2.framesPerSecond ?? "\u2014"} FPS${performance2.renderLatencyMs == null ? "" : ` \xB7 ${Math.round(performance2.renderLatencyMs)} ms latency`}` : "Measuring output performance\u2026";
+                  const isStageOutput = outputConfig?.role === "stage";
+                  const isLocked = lockedOutputIds.includes(id);
+                  const label = state.mode === "black" ? "BLACK" : state.mode === "logo" ? "Church Logo" : state.slideTitle || "Idle";
+                  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "output-tile", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "output-tile-heading", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("strong", { children: [
+                        "Output ",
+                        id
+                      ] }),
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "output-tile-heading-status", children: [
+                        isLocked && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "output-lock-badge", children: "LOCKED" }),
+                        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: `output-tile-status ${healthTone}`, title: outputWindow?.health?.lastError || void 0, children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: `connected-dot ${healthTone}` }),
+                          " ",
+                          healthLabel
+                        ] })
+                      ] })
                     ] }),
-                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "output-tile-status", children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "connected-dot" }),
-                      " Connected"
-                    ] })
-                  ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "output-box", children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: label }),
-                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
-                      outputConfigs.find((output) => output.id === id)?.resolution || "1920x1080",
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "output-tile-scene", children: isStageOutput ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(StageOutputTile, { state }) : state.scene ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(SceneRenderer, { scene: state.scene, mode: state.mode, look: state.look || looks[id] }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: label }) }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { className: "output-tile-meta", children: [
+                      outputConfig?.resolution || "1920x1080",
                       " \xB7 ",
-                      formatType(outputConfigs.find((output) => output.id === id)?.role || "extended")
-                    ] })
-                  ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "toolbar-inline output-tile-actions", children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { className: "soft-button", onClick: () => window?.worship?.outputs?.windowControl?.(id, "show"), children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "eye", size: 13 }),
-                      " Show"
+                      formatType(outputConfig?.role || "extended")
                     ] }),
-                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { className: "soft-button", onClick: () => window?.worship?.outputs?.windowControl?.(id, "toggle-fullscreen"), children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "external", size: 13 }),
-                      " Full View"
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { className: "output-tile-health-meta", title: outputWindow?.health?.lastError || void 0, children: connected ? `${stateSyncLabel} \xB7 ${performanceLabel}` : "Output window is closed" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "toolbar-inline output-tile-actions", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: `soft-button output-lock-button ${isLocked ? "locked" : ""}`, "aria-pressed": isLocked, onClick: () => onToggleOutputLock(id), children: isLocked ? "Unlock" : "Lock" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { className: "soft-button", onClick: () => window?.worship?.outputs?.windowControl?.(id, "show"), children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "eye", size: 13 }),
+                        " Show"
+                      ] }),
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { className: "soft-button", onClick: () => window?.worship?.outputs?.windowControl?.(id, "toggle-fullscreen"), children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "external", size: 13 }),
+                        " Full View"
+                      ] })
                     ] })
-                  ] })
-                ] }, id);
-              }) })
+                  ] }, id);
+                }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(CameraInputTile, {})
+              ] })
             ] })
           ] })
         ]
@@ -16051,9 +18135,2245 @@
     );
   };
 
-  // src/renderer/app/components/SettingsWorkspace.tsx
-  var import_react6 = __toESM(require_react());
+  // src/renderer/app/components/SceneDesigner.tsx
+  var import_react8 = __toESM(require_react());
   var import_jsx_runtime10 = __toESM(require_jsx_runtime());
+  var DEFAULT_CANVAS = { width: 1920, height: 1080 };
+  var ELEMENT_TYPES = [
+    { type: "text", label: "Text" },
+    { type: "scripture", label: "Scripture" },
+    { type: "image", label: "Image" },
+    { type: "video", label: "Video" },
+    { type: "shape", label: "Shape" },
+    { type: "timer", label: "Timer" },
+    { type: "audio", label: "Audio" },
+    { type: "overlay", label: "Overlay" }
+  ];
+  var blankScene = (projectId, cueId) => ({
+    version: 1,
+    projectId,
+    cueId,
+    title: "New Slide",
+    canvas: { ...DEFAULT_CANVAS },
+    theme: { bg: "#101a2b", color: "#ffffff" },
+    layers: [{ name: "Main", visible: true, locked: false, opacity: 1, blendMode: "normal", elements: [] }]
+  });
+  var readText = (element) => String(element.content.text || "");
+  var readString = (element, key, fallback = "") => String(element.content[key] ?? fallback);
+  var readNumber = (element, key, fallback) => Number(element.content[key] ?? fallback);
+  var isGenericSceneTitle = (title) => !title.trim() || /^(?:untitled|new\s+slide|slide)(?:\s+\d+)?$/i.test(title.trim());
+  var sceneAutoLabel = (scene) => {
+    const visibleElements = scene.layers.flatMap((layer) => layer.visible ? layer.elements.filter((element) => element.visible) : []);
+    const textElement = visibleElements.find((element) => (element.type === "text" || element.type === "scripture") && !/reference/i.test(element.name || "") && readText(element).trim()) || visibleElements.find((element) => (element.type === "text" || element.type === "scripture") && readText(element).trim());
+    let candidate = textElement ? richTextToPlainText(readText(textElement)).split(/\r?\n/).map((line) => line.trim()).find(Boolean) || "" : "";
+    if (!candidate) {
+      const mediaElement = visibleElements.find((element) => element.type === "image" || element.type === "video");
+      if (mediaElement) {
+        const source = readString(mediaElement, "src");
+        const elementName = mediaElement.name?.trim() || "";
+        candidate = source.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || (/^(image|video)$/i.test(elementName) ? "" : elementName);
+      }
+    }
+    const normalized = candidate.replace(/\s+/g, " ").trim();
+    const characters = Array.from(normalized);
+    return characters.length > 56 ? `${characters.slice(0, 55).join("").trimEnd()}\u2026` : normalized;
+  };
+  var readEffectValue = (element, key, fallback, minimum, maximum) => {
+    const value = readNumber(element, key, fallback);
+    return Number.isFinite(value) ? Math.max(minimum, Math.min(maximum, value)) : fallback;
+  };
+  var shapeFillMode = (element) => {
+    const configured = readString(element, "fillType");
+    if (["solid", "linear", "radial", "image", "custom"].includes(configured)) return configured;
+    return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(readString(element, "fill", "#536dfe")) ? "solid" : "custom";
+  };
+  var shapeFillHex = (element, key, fallback) => {
+    const legacyFill = key === "fillColor" ? readString(element, "fill", fallback) : fallback;
+    const value = readString(element, key, legacyFill);
+    return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value) ? value : fallback;
+  };
+  var SceneDesigner = ({ projectId, cues }) => {
+    const [scenes, setScenes] = import_react8.default.useState([]);
+    const [templates, setTemplates] = import_react8.default.useState([]);
+    const [scene, setScene] = import_react8.default.useState(null);
+    const [selectedSceneId, setSelectedSceneId] = import_react8.default.useState(null);
+    const [selectedElementId, setSelectedElementId] = import_react8.default.useState(null);
+    const [selectedElementIds, setSelectedElementIds] = import_react8.default.useState([]);
+    const [selectedLayerIndex, setSelectedLayerIndex] = import_react8.default.useState(0);
+    const [selectedCueId, setSelectedCueId] = import_react8.default.useState(cues[0]?.id ?? null);
+    const [dragSession, setDragSession] = import_react8.default.useState(null);
+    const [undoStack, setUndoStack] = import_react8.default.useState([]);
+    const [redoStack, setRedoStack] = import_react8.default.useState([]);
+    const [projectHistory, setProjectHistory] = import_react8.default.useState({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null });
+    const [busy, setBusy] = import_react8.default.useState(false);
+    const [status2, setStatus] = import_react8.default.useState("");
+    const [templateUpdateReview, setTemplateUpdateReview] = import_react8.default.useState(null);
+    const canvasRef = import_react8.default.useRef(null);
+    const sceneRef = import_react8.default.useRef(null);
+    const persistedSceneJson = import_react8.default.useRef(null);
+    const selectedElement = scene?.layers[selectedLayerIndex]?.elements.find((element) => element.id === selectedElementId) || null;
+    const hasUnsavedSceneChanges = Boolean(scene && selectedSceneId != null && persistedSceneJson.current !== JSON.stringify(scene));
+    const replaceScene = (next) => {
+      sceneRef.current = next;
+      setScene(next);
+    };
+    const refreshScenes = import_react8.default.useCallback(async () => {
+      if (!projectId) {
+        setScenes([]);
+        setProjectHistory({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null });
+        persistedSceneJson.current = null;
+        replaceScene(null);
+        setSelectedSceneId(null);
+        setUndoStack([]);
+        setRedoStack([]);
+        return;
+      }
+      try {
+        const [rows, templateRows, history] = await Promise.all([presentationService.listScenes(projectId), presentationService.listTemplates(projectId), presentationService.getHistoryStatus(projectId)]);
+        setScenes(rows);
+        setTemplates(templateRows);
+        setProjectHistory(history);
+      } catch (error) {
+        setStatus(String(error));
+      }
+    }, [projectId]);
+    import_react8.default.useEffect(() => {
+      replaceScene(null);
+      persistedSceneJson.current = null;
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedSceneId(null);
+      setSelectedElementId(null);
+      setSelectedCueId(cues[0]?.id ?? null);
+      void refreshScenes();
+    }, [projectId, refreshScenes]);
+    import_react8.default.useEffect(() => {
+      if (selectedSceneId == null) return;
+      let cancelled = false;
+      presentationService.getScene(selectedSceneId).then((loaded) => {
+        if (cancelled) return;
+        replaceScene(loaded);
+        persistedSceneJson.current = JSON.stringify(loaded);
+        setUndoStack([]);
+        setRedoStack([]);
+        setSelectedCueId(loaded.cueId ?? null);
+        setSelectedLayerIndex(0);
+        setSelectedElementId(null);
+        setSelectedElementIds([]);
+        setStatus("Scene loaded");
+      }).catch((error) => setStatus(String(error)));
+      return () => {
+        cancelled = true;
+      };
+    }, [selectedSceneId]);
+    const updateScene = (update, recordHistory = true) => {
+      const currentScene = sceneRef.current;
+      if (!currentScene) return;
+      const next = update(currentScene);
+      if (next === currentScene) return;
+      if (recordHistory) {
+        setUndoStack((current) => [...current, currentScene].slice(-50));
+        setRedoStack([]);
+      }
+      replaceScene(next);
+    };
+    const undoScene = () => {
+      const currentScene = sceneRef.current;
+      if (!currentScene || !undoStack.length) return;
+      setRedoStack((current) => [...current, currentScene].slice(-50));
+      replaceScene(undoStack[undoStack.length - 1]);
+      setUndoStack((current) => current.slice(0, -1));
+    };
+    const redoScene = () => {
+      const currentScene = sceneRef.current;
+      if (!currentScene || !redoStack.length) return;
+      setUndoStack((current) => [...current, currentScene].slice(-50));
+      replaceScene(redoStack[redoStack.length - 1]);
+      setRedoStack((current) => current.slice(0, -1));
+    };
+    const applyProjectHistory = async (direction) => {
+      if (!projectId || busy) return;
+      const label = direction === "undo" ? projectHistory.undoLabel : projectHistory.redoLabel;
+      setBusy(true);
+      try {
+        const history = direction === "undo" ? await presentationService.undoProject(projectId) : await presentationService.redoProject(projectId);
+        setProjectHistory(history);
+        await refreshScenes();
+        if (selectedSceneId != null) {
+          try {
+            const restored = await presentationService.getScene(selectedSceneId);
+            replaceScene(restored);
+            persistedSceneJson.current = JSON.stringify(restored);
+            setSelectedCueId(restored.cueId ?? null);
+          } catch {
+            replaceScene(null);
+            persistedSceneJson.current = null;
+          }
+        }
+        setUndoStack([]);
+        setRedoStack([]);
+        setStatus(`${direction === "undo" ? "Undid" : "Redid"} saved change${label ? `: ${label}` : ""}`);
+      } catch (error) {
+        setStatus(`Project ${direction} failed: ${String(error)}`);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const finishElementGesture = () => {
+      const currentScene = sceneRef.current;
+      if (dragSession && currentScene && currentScene !== dragSession.before) {
+        setUndoStack((current) => [...current, dragSession.before].slice(-50));
+        setRedoStack([]);
+      }
+      setDragSession(null);
+    };
+    const cancelElementGesture = () => {
+      if (dragSession && sceneRef.current !== dragSession.before) replaceScene(dragSession.before);
+      setDragSession(null);
+    };
+    import_react8.default.useEffect(() => {
+      const handleUndoKeys = (event) => {
+        const target = event.target;
+        if (target?.matches('input, textarea, select, [contenteditable="true"]')) return;
+        if (!(event.ctrlKey || event.metaKey)) return;
+        if (event.key.toLowerCase() === "z") {
+          event.preventDefault();
+          if (event.shiftKey) redoScene();
+          else undoScene();
+        } else if (event.key.toLowerCase() === "y") {
+          event.preventDefault();
+          redoScene();
+        }
+      };
+      window.addEventListener("keydown", handleUndoKeys);
+      return () => window.removeEventListener("keydown", handleUndoKeys);
+    }, [scene, undoStack, redoStack]);
+    const updateElement = (elementId, patch) => {
+      updateScene((current) => ({
+        ...current,
+        layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : {
+          ...layer,
+          elements: layer.elements.map((element) => element.id === elementId ? { ...element, ...patch } : element)
+        })
+      }));
+    };
+    const updateElementContent = (elementId, key, value) => {
+      updateScene((current) => ({
+        ...current,
+        layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : {
+          ...layer,
+          elements: layer.elements.map((element) => element.id === elementId ? { ...element, content: { ...element.content, [key]: value } } : element)
+        })
+      }));
+    };
+    const updateElementContents = (elementId, patch) => {
+      updateScene((current) => ({
+        ...current,
+        layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : {
+          ...layer,
+          elements: layer.elements.map((element) => element.id === elementId ? { ...element, content: { ...element.content, ...patch } } : element)
+        })
+      }));
+    };
+    const updateLayer = (index, patch) => {
+      updateScene((current) => ({ ...current, layers: current.layers.map((layer, i) => i === index ? { ...layer, ...patch } : layer) }));
+    };
+    const moveLayer = (from, to) => {
+      if (!scene || to < 0 || to >= scene.layers.length) return;
+      updateScene((current) => {
+        const layers = current.layers.slice();
+        const [moved] = layers.splice(from, 1);
+        layers.splice(to, 0, moved);
+        return { ...current, layers };
+      });
+      setSelectedLayerIndex(to);
+    };
+    const selectElement = (element, multi) => {
+      if (element.id == null) return;
+      if (!multi) {
+        setSelectedElementIds([element.id]);
+        setSelectedElementId(element.id);
+        return;
+      }
+      setSelectedElementIds((current) => {
+        const next = current.includes(element.id) ? current.filter((id) => id !== element.id) : [...current, element.id];
+        setSelectedElementId(next[next.length - 1] ?? null);
+        return next;
+      });
+    };
+    const autoLabelSlide = () => {
+      if (!scene) return;
+      const label = sceneAutoLabel(scene);
+      if (!label) {
+        setStatus("Add visible text or media before auto-labeling this slide");
+        return;
+      }
+      updateScene((current) => ({ ...current, title: label }));
+      setStatus("Slide label generated from its visible content");
+    };
+    const autoLabelCueSlides = async () => {
+      if (!projectId || selectedCueId == null) {
+        setStatus("Choose a playlist cue before labeling its slides");
+        return;
+      }
+      const cueId = selectedCueId;
+      const activeScene = sceneRef.current;
+      const cueScenes = scenes.filter((item) => item.cueId === cueId);
+      if (!cueScenes.length && !(activeScene && activeScene.id == null && activeScene.cueId === cueId)) {
+        setStatus("No saved slides are linked to this cue");
+        return;
+      }
+      setBusy(true);
+      setStatus("Finding untitled slides\u2026");
+      try {
+        const loadedScenes = await Promise.all(cueScenes.map(
+          (item) => activeScene && item.id === activeScene.id ? Promise.resolve(activeScene) : presentationService.getScene(item.id)
+        ));
+        if (activeScene && activeScene.id == null && activeScene.cueId === cueId) loadedScenes.push(activeScene);
+        const updates = loadedScenes.flatMap((candidate) => {
+          if (!isGenericSceneTitle(candidate.title)) return [];
+          const title = sceneAutoLabel(candidate);
+          return title ? [{ ...candidate, projectId, cueId, title }] : [];
+        });
+        if (!updates.length) {
+          setStatus("No untitled slides with visible text or media found for this cue");
+          return;
+        }
+        if (updates.length > 500) {
+          setStatus("This cue has more than 500 untitled slides; narrow the selection before labeling");
+          return;
+        }
+        const savedScenes = await presentationService.saveSceneSet(updates);
+        const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        setScenes((current) => {
+          const byId = new Map(current.map((item) => [item.id, item]));
+          savedScenes.forEach((saved) => {
+            if (saved.id == null) return;
+            byId.set(saved.id, { id: saved.id, projectId, cueId: saved.cueId ?? null, title: saved.title, updatedAt });
+          });
+          return [...byId.values()].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+        });
+        const activeIndex = activeScene?.id == null && activeScene ? updates.findIndex((item) => item.id == null && item.cueId === cueId && item.title === sceneAutoLabel(activeScene)) : -1;
+        const savedActive = activeScene?.id != null ? savedScenes.find((item) => item.id === activeScene.id) : activeIndex >= 0 ? savedScenes[activeIndex] : void 0;
+        if (savedActive) {
+          replaceScene(savedActive);
+          persistedSceneJson.current = JSON.stringify(savedActive);
+          setSelectedSceneId(savedActive.id ?? null);
+          setUndoStack([]);
+          setRedoStack([]);
+        }
+        setStatus(`Auto-labeled and saved ${savedScenes.length} slide${savedScenes.length === 1 ? "" : "s"} for this cue`);
+      } catch (error) {
+        setStatus(`Could not auto-label cue slides: ${String(error)}`);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const addElement = (type) => {
+      if (!scene) return;
+      const id = Date.now() + Math.floor(Math.random() * 1e3);
+      const content = type === "shape" ? { text: "", fill: "#536dfe", borderRadius: 24 } : type === "image" || type === "video" ? { src: "", fit: "cover" } : type === "audio" ? { src: "", controls: true, loop: false } : type === "timer" ? { text: "05:00", fontSize: 112 } : { text: type === "scripture" ? "Add scripture passage" : type === "overlay" ? "Overlay text" : "Edit text", fontSize: 72, color: "#ffffff", fontFamily: "Manrope", fontWeight: 700, align: "center" };
+      const element = {
+        id,
+        type,
+        name: `${type[0].toUpperCase()}${type.slice(1)}`,
+        x: 260 + (scene.layers[selectedLayerIndex]?.elements.length || 0) * 28,
+        y: 210 + (scene.layers[selectedLayerIndex]?.elements.length || 0) * 26,
+        width: type === "shape" ? 580 : type === "audio" ? 180 : type === "image" || type === "video" ? 720 : 1280,
+        height: type === "shape" ? 300 : type === "audio" ? 100 : type === "image" || type === "video" ? 405 : 250,
+        rotation: 0,
+        visible: true,
+        locked: false,
+        opacity: 1,
+        content
+      };
+      updateScene((current) => ({
+        ...current,
+        layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : { ...layer, elements: [...layer.elements, element] })
+      }));
+      setSelectedElementId(id);
+      setSelectedElementIds([id]);
+    };
+    const addLayer = () => {
+      if (!scene) return;
+      updateScene((current) => ({ ...current, layers: [...current.layers, { name: `Layer ${current.layers.length + 1}`, visible: true, locked: false, opacity: 1, blendMode: "normal", elements: [] }] }));
+      setSelectedLayerIndex(scene.layers.length);
+      setSelectedElementId(null);
+    };
+    const startNewScene = () => {
+      if (!projectId) return;
+      replaceScene(blankScene(projectId, selectedCueId));
+      persistedSceneJson.current = null;
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedSceneId(null);
+      setSelectedElementId(null);
+      setSelectedElementIds([]);
+      setSelectedLayerIndex(0);
+      setStatus("Unsaved slide");
+    };
+    const save = async () => {
+      if (!scene || !projectId) return;
+      setBusy(true);
+      try {
+        const saved = await presentationService.saveScene({ ...scene, projectId, cueId: selectedCueId });
+        replaceScene(saved);
+        persistedSceneJson.current = JSON.stringify(saved);
+        setSelectedSceneId(saved.id ?? null);
+        await refreshScenes();
+        setStatus("Saved");
+      } catch (error) {
+        setStatus(`Save failed: ${String(error)}`);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const sendLive = async () => {
+      if (!scene || !projectId) return;
+      setBusy(true);
+      try {
+        const [windows, outputLooks, outputConfigs, stageLayouts] = await Promise.all([
+          window.worship.outputs.list(),
+          window.worship.looks?.getAll?.(projectId) || Promise.resolve({}),
+          window.worship.outputs.getConfigs?.() || Promise.resolve([]),
+          window.worship.stageLayouts?.getAll?.(projectId) || Promise.resolve({})
+        ]);
+        const outputIds = (windows || []).map((item) => Number(item.id)).filter(Boolean);
+        for (const id of outputIds.length ? outputIds : [1, 2]) {
+          const config = outputConfigs.find((item) => item.id === id);
+          window.worship.outputs.setState(id, { scene: { ...scene, projectId, cueId: selectedCueId }, slideTitle: scene.title, theme: scene.theme, role: config?.role || "audience", look: outputLooks[id], stageLayout: stageLayouts[id] });
+        }
+        setStatus("Sent live to outputs");
+      } catch (error) {
+        setStatus(`Could not send live: ${String(error)}`);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const moveElement = (event) => {
+      if (!scene || !dragSession || !canvasRef.current) return;
+      const bounds = canvasRef.current.getBoundingClientRect();
+      const x = (event.clientX - bounds.left) / bounds.width * scene.canvas.width;
+      const y = (event.clientY - bounds.top) / bounds.height * scene.canvas.height;
+      const dx = x - dragSession.startX;
+      const dy = y - dragSession.startY;
+      if (dx === 0 && dy === 0) return;
+      const origins = new Map(dragSession.initial.map((element) => [element.id, element]));
+      updateScene((current) => ({
+        ...current,
+        layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : {
+          ...layer,
+          elements: layer.elements.map((element) => {
+            const origin = origins.get(element.id);
+            if (!origin) return element;
+            if (dragSession.mode === "resize" && element.id === selectedElementId) {
+              return { ...element, width: Math.max(20, Math.round(origin.width + dx)), height: Math.max(20, Math.round(origin.height + dy)) };
+            }
+            return dragSession.mode === "move" ? { ...element, x: Math.max(0, Math.round(origin.x + dx)), y: Math.max(0, Math.round(origin.y + dy)) } : element;
+          })
+        })
+      }), false);
+    };
+    const beginElementGesture = (event, element, mode) => {
+      event.stopPropagation();
+      if (!scene || element.id == null) return;
+      if (selectedElementId !== element.id) {
+        setSelectedElementId(element.id);
+        setSelectedElementIds([element.id]);
+      }
+      const layer = scene?.layers[selectedLayerIndex];
+      if (element.locked || layer?.locked) return;
+      const targets = mode === "move" && element.groupId ? (layer?.elements || []).filter((item) => item.groupId === element.groupId && !item.locked) : [element];
+      if (!canvasRef.current) return;
+      const bounds = canvasRef.current.getBoundingClientRect();
+      const startX = (event.clientX - bounds.left) / bounds.width * (scene?.canvas.width || DEFAULT_CANVAS.width);
+      const startY = (event.clientY - bounds.top) / bounds.height * (scene?.canvas.height || DEFAULT_CANVAS.height);
+      setDragSession({ mode, startX, startY, initial: targets, before: scene });
+      event.currentTarget.setPointerCapture(event.pointerId);
+    };
+    const deleteSelectedElement = () => {
+      if (!scene || selectedElementId == null) return;
+      updateScene((current) => ({
+        ...current,
+        layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : {
+          ...layer,
+          elements: layer.elements.filter((element) => !selectedElementIds.includes(element.id ?? -1))
+        })
+      }));
+      setSelectedElementId(null);
+      setSelectedElementIds([]);
+    };
+    const duplicateSelected = () => {
+      if (!scene || !selectedElementIds.length) return;
+      const copies = scene.layers[selectedLayerIndex].elements.filter((element) => selectedElementIds.includes(element.id ?? -1)).map((element, index) => {
+        const content = { ...element.content };
+        delete content.templateKey;
+        return {
+          ...element,
+          id: Date.now() + index + Math.floor(Math.random() * 1e3),
+          groupId: null,
+          x: element.x + 32,
+          y: element.y + 32,
+          name: `${element.name || element.type} copy`,
+          content
+        };
+      });
+      updateScene((current) => ({ ...current, layers: current.layers.map((layer, index) => index === selectedLayerIndex ? { ...layer, elements: [...layer.elements, ...copies] } : layer) }));
+      setSelectedElementIds(copies.map((element) => element.id));
+      setSelectedElementId(copies[copies.length - 1]?.id ?? null);
+    };
+    const groupSelected = () => {
+      if (!scene || selectedElementIds.length < 2) return;
+      const groupId = `group-${Date.now()}`;
+      updateScene((current) => ({ ...current, layers: current.layers.map((layer, index) => index === selectedLayerIndex ? { ...layer, elements: layer.elements.map((element) => selectedElementIds.includes(element.id ?? -1) ? { ...element, groupId } : element) } : layer) }));
+    };
+    const ungroupSelected = () => {
+      if (!scene || !selectedElementIds.length) return;
+      const groupIds = new Set(scene.layers[selectedLayerIndex].elements.filter((element) => selectedElementIds.includes(element.id ?? -1)).map((element) => element.groupId).filter((id) => Boolean(id)));
+      updateScene((current) => ({ ...current, layers: current.layers.map((layer, index) => index === selectedLayerIndex ? { ...layer, elements: layer.elements.map((element) => element.groupId && groupIds.has(element.groupId) ? { ...element, groupId: null } : element) } : layer) }));
+    };
+    const alignSelected = (alignment) => {
+      if (!scene || selectedElementIds.length < 2) return;
+      const selected = scene.layers[selectedLayerIndex].elements.filter((element) => selectedElementIds.includes(element.id ?? -1));
+      const minX = Math.min(...selected.map((element) => element.x));
+      const maxX = Math.max(...selected.map((element) => element.x + element.width));
+      const minY = Math.min(...selected.map((element) => element.y));
+      const maxY = Math.max(...selected.map((element) => element.y + element.height));
+      updateScene((current) => ({ ...current, layers: current.layers.map((layer, index) => index === selectedLayerIndex ? { ...layer, elements: layer.elements.map((element) => {
+        if (!selectedElementIds.includes(element.id ?? -1)) return element;
+        const x = alignment === "left" ? minX : alignment === "center" ? (minX + maxX - element.width) / 2 : alignment === "right" ? maxX - element.width : element.x;
+        const y = alignment === "top" ? minY : alignment === "middle" ? (minY + maxY - element.height) / 2 : alignment === "bottom" ? maxY - element.height : element.y;
+        return { ...element, x: Math.round(x), y: Math.round(y) };
+      }) } : layer) }));
+    };
+    const alignToCanvas = (alignment) => {
+      if (!scene || selectedElementId == null) return;
+      const element = scene.layers[selectedLayerIndex]?.elements.find((item) => item.id === selectedElementId);
+      if (!element) return;
+      const x = alignment === "left" ? 0 : alignment === "center" ? (scene.canvas.width - element.width) / 2 : alignment === "right" ? scene.canvas.width - element.width : element.x;
+      const y = alignment === "top" ? 0 : alignment === "middle" ? (scene.canvas.height - element.height) / 2 : alignment === "bottom" ? scene.canvas.height - element.height : element.y;
+      updateElement(selectedElementId, { x: Math.round(x), y: Math.round(y) });
+    };
+    const reorderSelected = (direction) => {
+      if (!scene || selectedElementId == null) return;
+      updateScene((current) => ({ ...current, layers: current.layers.map((layer, index) => {
+        if (index !== selectedLayerIndex) return layer;
+        const elements = layer.elements.slice();
+        const from = elements.findIndex((element2) => element2.id === selectedElementId);
+        const to = Math.max(0, Math.min(elements.length - 1, from + direction));
+        if (from < 0 || from === to) return layer;
+        const [element] = elements.splice(from, 1);
+        elements.splice(to, 0, element);
+        return { ...layer, elements };
+      }) }));
+    };
+    const saveAsTemplate = async () => {
+      if (!scene || !projectId) return;
+      const name = window.prompt("Template name", scene.title || "New Template");
+      if (!name?.trim()) return;
+      setBusy(true);
+      try {
+        const template = await presentationService.saveTemplate(projectId, name.trim(), scene);
+        const keyedTemplate = withTemplateElementKeys(template.scene);
+        const linkedScene = {
+          ...scene,
+          projectId,
+          cueId: selectedCueId,
+          metadata: { ...scene.metadata, templateId: template.id },
+          layers: scene.layers.map((layer, layerIndex) => ({
+            ...layer,
+            elements: layer.elements.map((element, elementIndex) => {
+              const templateKey = keyedTemplate.layers[layerIndex]?.elements[elementIndex]?.content.templateKey;
+              return typeof templateKey === "string" ? { ...element, content: { ...element.content, templateKey } } : element;
+            })
+          }))
+        };
+        const saved = await presentationService.saveScene(linkedScene);
+        replaceScene(saved);
+        setSelectedSceneId(saved.id ?? null);
+        setSelectedElementId(null);
+        setSelectedElementIds([]);
+        await refreshScenes();
+        setStatus(`Template \u201C${name.trim()}\u201D saved and linked to this slide`);
+      } catch (error) {
+        setStatus(`Template save failed: ${String(error)}`);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const beginTemplateUpdate = async () => {
+      if (!scene || !projectId) return;
+      const templateId = Number(scene.metadata?.templateId);
+      const template = templates.find((item) => item.id === templateId);
+      if (!Number.isSafeInteger(templateId) || templateId < 1 || !template) return;
+      setBusy(true);
+      try {
+        const savedSource = await presentationService.saveScene({ ...scene, projectId, cueId: selectedCueId });
+        replaceScene(savedSource);
+        setSelectedSceneId(savedSource.id ?? null);
+        setSelectedElementId(null);
+        setSelectedElementIds([]);
+        setSelectedLayerIndex(0);
+        const dependents = await presentationService.listTemplateDependents(projectId, templateId);
+        setTemplateUpdateReview({
+          templateId,
+          templateName: template.name,
+          scene: savedSource,
+          dependents,
+          selectedIds: dependents.map((item) => item.id)
+        });
+        setStatus(`Choose which ${dependents.length} linked slide(s) receive the template update`);
+      } catch (error) {
+        setStatus(`Could not load template dependents: ${String(error)}`);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const confirmTemplateUpdate = async (selectedIds) => {
+      if (!templateUpdateReview || !projectId) return;
+      const review = templateUpdateReview;
+      setBusy(true);
+      try {
+        const result = await presentationService.updateTemplate(projectId, review.templateId, review.scene, selectedIds);
+        setTemplates((current) => current.map((item) => item.id === result.template.id ? result.template : item));
+        await refreshScenes();
+        if (selectedSceneId != null && selectedIds.includes(selectedSceneId)) {
+          const refreshedScene = await presentationService.getScene(selectedSceneId);
+          replaceScene(refreshedScene);
+          setSelectedElementId(null);
+          setSelectedElementIds([]);
+          setSelectedLayerIndex(0);
+        }
+        setTemplateUpdateReview(null);
+        setStatus(`Updated \u201C${result.template.name}\u201D and applied its design to ${result.updatedScenes.length} selected slide(s)`);
+      } catch (error) {
+        setStatus(`Template update failed: ${String(error)}`);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const applyTemplate = (templateId) => {
+      const template = templates.find((item) => item.id === templateId);
+      if (!template || !scene) return;
+      const keyedTemplate = withTemplateElementKeys(template.scene);
+      updateScene((current) => ({
+        ...keyedTemplate,
+        id: current.id,
+        projectId: current.projectId,
+        cueId: selectedCueId,
+        title: current.title,
+        metadata: { ...current.metadata, templateId },
+        layers: keyedTemplate.layers.map((layer) => ({ ...layer, id: void 0, elements: layer.elements.map((element) => ({ ...element, id: void 0 })) }))
+      }));
+      setSelectedElementId(null);
+      setSelectedElementIds([]);
+      setStatus(`Applied template: ${template.name}`);
+    };
+    const chooseMedia = async () => {
+      if (!selectedElement || !window?.worship?.dialog?.openFiles) return;
+      const ext = selectedElement.type === "image" ? ["png", "jpg", "jpeg", "webp", "gif"] : selectedElement.type === "audio" ? ["mp3", "wav", "ogg", "m4a"] : ["mp4", "mov", "webm", "mkv", "avi"];
+      const paths = await window.worship.dialog.openFiles({ title: `Choose ${selectedElement.type}`, filters: [{ name: `${selectedElement.type} files`, extensions: ext }], multiSelections: false });
+      if (paths?.[0]) updateElementContent(selectedElement.id, "src", paths[0]);
+    };
+    const chooseFillImage = async () => {
+      if (!selectedElement || selectedElement.type !== "shape" || !window?.worship?.dialog?.openFiles) return;
+      const paths = await window.worship.dialog.openFiles({ title: "Choose shape fill image", filters: [{ name: "Image files", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"] }], multiSelections: false });
+      if (paths?.[0]) updateElementContents(selectedElement.id, { fillType: "image", fillImagePath: paths[0] });
+    };
+    const changeShapeFillMode = (fillType) => {
+      if (!selectedElement || selectedElement.type !== "shape") return;
+      const patch = { fillType };
+      if (fillType === "linear" || fillType === "radial") patch.fillStops = presentationGradientStops(selectedElement.content);
+      updateElementContents(selectedElement.id, patch);
+    };
+    const updateGradientStop = (index, patch) => {
+      if (!selectedElement || selectedElement.type !== "shape") return;
+      const stops = presentationGradientStops(selectedElement.content).map((stop, stopIndex) => stopIndex === index ? { ...stop, ...patch } : stop);
+      updateElementContents(selectedElement.id, { fillType: shapeFillMode(selectedElement), fillStops: stops });
+    };
+    const addGradientStop = () => {
+      if (!selectedElement || selectedElement.type !== "shape") return;
+      const stops = presentationGradientStops(selectedElement.content);
+      if (stops.length >= 8) return;
+      let leftIndex = 0;
+      let largestGap = -1;
+      for (let index = 0; index < stops.length - 1; index += 1) {
+        const gap = stops[index + 1].position - stops[index].position;
+        if (gap > largestGap) {
+          largestGap = gap;
+          leftIndex = index;
+        }
+      }
+      const left = stops[leftIndex];
+      const right = stops[leftIndex + 1];
+      const nextStop = { color: left.color, position: Math.round((left.position + right.position) / 2) };
+      const nextStops = [...stops, nextStop].sort((first, second) => first.position - second.position);
+      updateElementContents(selectedElement.id, { fillType: shapeFillMode(selectedElement), fillStops: nextStops });
+    };
+    const removeGradientStop = (index) => {
+      if (!selectedElement || selectedElement.type !== "shape") return;
+      const stops = presentationGradientStops(selectedElement.content);
+      if (stops.length <= 2) return;
+      updateElementContents(selectedElement.id, { fillType: shapeFillMode(selectedElement), fillStops: stops.filter((_stop, stopIndex) => stopIndex !== index) });
+    };
+    const updateFillLayer = (index, patch) => {
+      if (!selectedElement || selectedElement.type !== "shape") return;
+      const layers = presentationFillLayers(selectedElement.content).map((layer, layerIndex) => layerIndex === index ? { ...layer, ...patch } : layer);
+      updateElementContents(selectedElement.id, { fillLayers: layers });
+    };
+    const addFillLayer = () => {
+      if (!selectedElement || selectedElement.type !== "shape") return;
+      const layers = presentationFillLayers(selectedElement.content);
+      if (layers.length >= 4) return;
+      const nextLayer = { kind: "linear", color: "#ffffff", secondColor: "#536dfe", angle: 135, opacity: 0.25, blendMode: "screen" };
+      updateElementContents(selectedElement.id, { fillLayers: [...layers, nextLayer] });
+    };
+    const removeFillLayer = (index) => {
+      if (!selectedElement || selectedElement.type !== "shape") return;
+      const layers = presentationFillLayers(selectedElement.content);
+      updateElementContents(selectedElement.id, { fillLayers: layers.filter((_layer, layerIndex) => layerIndex !== index) });
+    };
+    const getElementStyle = (element) => {
+      const style = {
+        position: "absolute",
+        left: `${element.x / (scene?.canvas.width || DEFAULT_CANVAS.width) * 100}%`,
+        top: `${element.y / (scene?.canvas.height || DEFAULT_CANVAS.height) * 100}%`,
+        width: `${element.width / (scene?.canvas.width || DEFAULT_CANVAS.width) * 100}%`,
+        height: `${element.height / (scene?.canvas.height || DEFAULT_CANVAS.height) * 100}%`,
+        transform: `rotate(${element.rotation}deg)`,
+        opacity: element.opacity,
+        overflow: "hidden",
+        clipPath: presentationMaskClipPath(element.content.mask, element.content),
+        filter: presentationElementFilter(element.content),
+        cursor: element.locked ? "default" : "move",
+        border: element.id === selectedElementId ? "2px solid #9aaaff" : "1px solid transparent",
+        boxSizing: "border-box",
+        touchAction: "none"
+      };
+      if (["text", "scripture", "timer", "overlay"].includes(element.type)) {
+        style.color = readString(element, "color", "#ffffff");
+        style.fontFamily = readString(element, "fontFamily", "Manrope");
+        style.fontSize = `${readNumber(element, "fontSize", element.type === "timer" ? 112 : 72) / (scene?.canvas.height || DEFAULT_CANVAS.height) * 100}cqh`;
+        style.fontWeight = readNumber(element, "fontWeight", 700);
+        style.textAlign = readString(element, "align", "center");
+        style.display = "flex";
+        style.alignItems = "center";
+        style.justifyContent = style.textAlign === "left" ? "flex-start" : style.textAlign === "right" ? "flex-end" : "center";
+        style.textShadow = "0 2px 8px rgba(0,0,0,.55)";
+      }
+      if (element.type === "shape") style.borderRadius = `${readNumber(element, "borderRadius", 16) / (scene?.canvas.width || DEFAULT_CANVAS.width) * 100}cqw`;
+      return style;
+    };
+    return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-designer", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-designer-toolbar", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-designer-heading", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "panel-eyebrow", children: "SLIDE DESIGNER" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h2", { children: "Canvas & layers" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-designer-controls", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { "aria-label": "Saved slides", value: selectedSceneId ?? "", onChange: (event) => setSelectedSceneId(event.target.value ? Number(event.target.value) : null), disabled: !projectId, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "", children: "Choose a saved slide" }),
+            scenes.map((item) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: item.id, children: item.title || `Slide ${item.id}` }, item.id))
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => {
+            void autoLabelCueSlides();
+          }, disabled: selectedCueId == null || busy, title: "Generate titles from visible text or media for untitled slides linked to the selected cue", children: "Auto-label cue slides" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "soft-button", onClick: startNewScene, disabled: !projectId, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "plus", size: 14 }),
+            " New Slide"
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: undoScene, disabled: !scene || !undoStack.length || busy, title: "Undo unsaved slide edit \xB7 Ctrl+Z", children: "Undo scene" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: redoScene, disabled: !scene || !redoStack.length || busy, title: "Redo unsaved slide edit \xB7 Ctrl+Y", children: "Redo scene" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => void applyProjectHistory("undo"), disabled: !projectHistory.canUndo || busy || hasUnsavedSceneChanges, title: hasUnsavedSceneChanges ? "Save or discard the current slide edit first" : projectHistory.undoLabel ? `Undo saved project change: ${projectHistory.undoLabel}` : "Undo last saved project change", children: "Undo saved" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => void applyProjectHistory("redo"), disabled: !projectHistory.canRedo || busy || hasUnsavedSceneChanges, title: hasUnsavedSceneChanges ? "Save or discard the current slide edit first" : projectHistory.redoLabel ? `Redo saved project change: ${projectHistory.redoLabel}` : "Redo last saved project change", children: "Redo saved" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "soft-button", onClick: () => {
+            void save();
+          }, disabled: !scene || busy, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "check", size: 14 }),
+            " ",
+            busy ? "Working\u2026" : "Save"
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => {
+            void saveAsTemplate();
+          }, disabled: !scene || busy, children: "Save Template" }),
+          scene && templates.some((item) => item.id === Number(scene.metadata?.templateId)) && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => {
+            void beginTemplateUpdate();
+          }, disabled: busy, children: "Update linked template" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "action-button live", onClick: () => {
+            void sendLive();
+          }, disabled: !scene || busy, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "send", size: 14 }),
+            " Send Live"
+          ] })
+        ] })
+      ] }),
+      !projectId ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-empty", children: "Create or select a project before designing slides." }) : !scene ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-empty", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: "Select a saved slide or create a new one." }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Slides are stored with the active project and can be linked to a playlist cue." })
+      ] }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-designer-grid", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("aside", { className: "scene-tool-panel", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-panel-label", children: "SLIDE" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-title-controls", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Title" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { value: scene.title, onChange: (event) => updateScene((current) => ({ ...current, title: event.target.value })) })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: autoLabelSlide, disabled: busy || !sceneAutoLabel(scene), title: "Name this slide from its visible text or media", children: "Auto label" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Playlist cue" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: selectedCueId ?? "", onChange: (event) => setSelectedCueId(event.target.value ? Number(event.target.value) : null), children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "", children: "No cue" }),
+              cues.map((cue) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: cue.id, children: cue.title }, cue.id))
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Background color or CSS gradient" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { value: String(scene.theme?.bg || "#101a2b"), onChange: (event) => updateScene((current) => ({ ...current, theme: { ...current.theme, bg: event.target.value } })), placeholder: "#101a2b or linear-gradient(...)" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Background image" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { value: String(scene.theme?.backgroundImage || ""), onChange: (event) => updateScene((current) => ({ ...current, theme: { ...current.theme, backgroundImage: event.target.value } })), placeholder: "File path or URL" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Reusable template" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: "", onChange: (event) => event.target.value && applyTemplate(Number(event.target.value)), children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "", children: "Apply template\u2026" }),
+              templates.map((item) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: item.id, children: item.name }, item.id))
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Transition" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: scene.transition?.type || "cut", onChange: (event) => updateScene((current) => ({ ...current, transition: { ...current.transition, type: event.target.value, durationMs: current.transition?.durationMs ?? 350 } })), children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "cut", children: "Cut" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "fade", children: "Fade" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "dissolve", children: "Dissolve" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "slide", children: "Slide" })
+            ] })
+          ] }),
+          scene.transition?.type !== "cut" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+              "Transition \xB7 ",
+              scene.transition?.durationMs ?? 350,
+              " ms"
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 100, max: 3e3, step: 50, value: scene.transition?.durationMs ?? 350, onChange: (event) => updateScene((current) => ({ ...current, transition: { ...current.transition, type: current.transition?.type || "fade", durationMs: Number(event.target.value) } })) })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-panel-label scene-panel-spaced", children: "ADD ELEMENT" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-add-grid", children: [
+            ELEMENT_TYPES.map(({ type, label }) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => addElement(type), children: label }, type)),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button scene-add-layer", onClick: addLayer, children: "+ Layer" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-panel-label scene-panel-spaced", children: "LAYERS" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-layer-list", children: scene.layers.map((layer, index) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: `scene-layer-item ${selectedLayerIndex === index ? "active" : ""}`, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "scene-layer-select", onClick: () => {
+              setSelectedLayerIndex(index);
+              setSelectedElementId(null);
+              setSelectedElementIds([]);
+            }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: layer.name }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: layer.elements.length })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "scene-layer-toggle", title: layer.visible ? "Hide layer" : "Show layer", onClick: () => updateLayer(index, { visible: !layer.visible }), children: layer.visible ? "\u25C9" : "\u25CB" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "scene-layer-toggle", title: layer.locked ? "Unlock layer" : "Lock layer", onClick: () => updateLayer(index, { locked: !layer.locked }), children: layer.locked ? "\u{1F512}" : "\u2194" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "scene-layer-toggle", title: "Move layer up", disabled: index === 0, onClick: () => moveLayer(index, index - 1), children: "\u2191" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "scene-layer-toggle", title: "Move layer down", disabled: index === scene.layers.length - 1, onClick: () => moveLayer(index, index + 1), children: "\u2193" })
+          ] }, layer.id ?? index)) })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "scene-canvas-stage", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-canvas-toolbar", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+              scene.canvas.width,
+              " \xD7 ",
+              scene.canvas.height
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: scene.layers[selectedLayerIndex]?.name || "Layer" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+            "div",
+            {
+              ref: canvasRef,
+              className: "scene-canvas",
+              style: { background: String(scene.theme?.bg || "#101a2b") },
+              onPointerMove: moveElement,
+              onPointerUp: finishElementGesture,
+              onPointerCancel: cancelElementGesture,
+              children: [
+                (scene.layers[selectedLayerIndex]?.visible ? scene.layers[selectedLayerIndex]?.elements : []).map((element, index) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                  "div",
+                  {
+                    style: getElementStyle(element),
+                    onPointerDown: (event) => {
+                      if (event.shiftKey) {
+                        selectElement(element, true);
+                        return;
+                      }
+                      if (!selectedElementIds.includes(element.id ?? -1)) selectElement(element, false);
+                      beginElementGesture(event, element, "move");
+                    },
+                    children: [
+                      element.type === "image" && readString(element, "src") ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("img", { src: readString(element, "src"), alt: "", style: { width: "100%", height: "100%", objectFit: readString(element, "fit", "cover"), pointerEvents: "none" } }) : element.type === "video" && readString(element, "src") ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(SceneVideoElement, { element, style: { width: "100%", height: "100%", pointerEvents: "none" } }) : element.type === "audio" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                        "Audio: ",
+                        readString(element, "src") || "Choose a track"
+                      ] }) : element.type === "shape" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(SceneShapeFill, { content: element.content }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(DynamicText, { value: readText(element) }) }),
+                      element.id === selectedElementId && !element.locked && !scene.layers[selectedLayerIndex]?.locked && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { type: "button", className: "scene-resize-handle", "aria-label": "Resize element", onPointerDown: (event) => beginElementGesture(event, element, "resize") })
+                    ]
+                  },
+                  element.id ?? index
+                )),
+                !scene.layers[selectedLayerIndex]?.elements.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-canvas-hint", children: "Add an element, then drag it into place." })
+              ]
+            }
+          )
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("aside", { className: "scene-inspector-panel", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-panel-label", children: "INSPECTOR" }),
+          !selectedElement ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-inspector-empty", children: "Select an element on the canvas to edit its content and position." }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { className: "scene-inspector-title", children: selectedElement.name || selectedElement.type }),
+            ["text", "scripture", "timer", "overlay"].includes(selectedElement.type) && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Text" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("textarea", { value: readText(selectedElement), onChange: (event) => updateElementContent(selectedElement.id, "text", event.target.value), rows: 6, placeholder: "Use {{clock}}, {{date}} or {{datetime}} for live values" })
+            ] }),
+            (selectedElement.type === "image" || selectedElement.type === "video" || selectedElement.type === "audio") && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Media path or URL" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { value: readString(selectedElement, "src"), onChange: (event) => updateElementContent(selectedElement.id, "src", event.target.value), placeholder: "Choose or paste media path" })
+            ] }),
+            ["text", "scripture", "timer", "overlay"].includes(selectedElement.type) && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Text color" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "color", value: readString(selectedElement, "color", "#ffffff"), onChange: (event) => updateElementContent(selectedElement.id, "color", event.target.value) })
+            ] }),
+            ["text", "scripture", "timer", "overlay"].includes(selectedElement.type) && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Font" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { value: readString(selectedElement, "fontFamily", "Manrope"), onChange: (event) => updateElementContent(selectedElement.id, "fontFamily", event.target.value) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Font size \xB7 ",
+                  readNumber(selectedElement, "fontSize", 72),
+                  " px"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 12, max: 300, value: readNumber(selectedElement, "fontSize", 72), onChange: (event) => updateElementContent(selectedElement.id, "fontSize", Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Text alignment" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: readString(selectedElement, "align", "center"), onChange: (event) => updateElementContent(selectedElement.id, "align", event.target.value), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "left", children: "Left" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "center", children: "Center" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "right", children: "Right" })
+                ] })
+              ] })
+            ] }),
+            selectedElement.type === "shape" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Fill type" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: shapeFillMode(selectedElement), onChange: (event) => changeShapeFillMode(event.target.value), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "solid", children: "Solid color" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "linear", children: "Linear gradient" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "radial", children: "Radial gradient" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "image", children: "Image / pattern" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "custom", children: "Custom CSS fill" })
+                ] })
+              ] }),
+              shapeFillMode(selectedElement) === "solid" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Fill color" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "color", value: shapeFillHex(selectedElement, "fillColor", "#536dfe"), onChange: (event) => updateElementContents(selectedElement.id, { fillType: "solid", fillColor: event.target.value }) })
+              ] }),
+              (shapeFillMode(selectedElement) === "linear" || shapeFillMode(selectedElement) === "radial") && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-fill-stops", children: [
+                  presentationGradientStops(selectedElement.content).map((stop, stopIndex, stops) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-fill-stop", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                        "Stop ",
+                        stopIndex + 1,
+                        " color"
+                      ] }),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "color", value: stop.color, onChange: (event) => updateGradientStop(stopIndex, { color: event.target.value }) })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                        "Position \xB7 ",
+                        Math.round(stop.position),
+                        "%"
+                      ] }),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 100, value: Math.round(stop.position), onChange: (event) => updateGradientStop(stopIndex, { position: Number(event.target.value) }) })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "text-button danger", disabled: stops.length <= 2, "aria-label": `Remove gradient stop ${stopIndex + 1}`, onClick: () => removeGradientStop(stopIndex), children: "Remove stop" })
+                  ] }, `fill-stop-${stopIndex}`)),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", disabled: presentationGradientStops(selectedElement.content).length >= 8, onClick: addGradientStop, children: "Add gradient stop" })
+                ] }),
+                shapeFillMode(selectedElement) === "linear" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                    "Gradient angle \xB7 ",
+                    readEffectValue(selectedElement, "fillAngle", 135, 0, 360),
+                    "\xB0"
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 360, step: 5, value: readEffectValue(selectedElement, "fillAngle", 135, 0, 360), onChange: (event) => updateElementContents(selectedElement.id, { fillType: "linear", fillAngle: Number(event.target.value) }) })
+                ] })
+              ] }),
+              shapeFillMode(selectedElement) === "image" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Fill image path or URL" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { value: readString(selectedElement, "fillImagePath"), onChange: (event) => updateElementContents(selectedElement.id, { fillType: "image", fillImagePath: event.target.value }), placeholder: "Choose or paste an image path" })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => {
+                  void chooseFillImage();
+                }, children: "Browse fill image\u2026" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Image fit" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: readString(selectedElement, "fillImageFit", "cover"), onChange: (event) => updateElementContents(selectedElement.id, { fillType: "image", fillImageFit: event.target.value }), children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "cover", children: "Cover shape" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "contain", children: "Fit inside shape" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "tile", children: "Tile as pattern" })
+                  ] })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Missing-image fallback" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "color", value: shapeFillHex(selectedElement, "fillColor", "#101a2b"), onChange: (event) => updateElementContents(selectedElement.id, { fillType: "image", fillColor: event.target.value }) })
+                ] })
+              ] }),
+              shapeFillMode(selectedElement) === "custom" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "CSS fill" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { value: readString(selectedElement, "fill", "#536dfe"), onChange: (event) => updateElementContents(selectedElement.id, { fillType: "custom", fill: event.target.value }), placeholder: "CSS color or gradient" })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Fill animation" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: readString(selectedElement, "fillAnimation", "none"), onChange: (event) => updateElementContents(selectedElement.id, { fillAnimation: event.target.value }), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "none", children: "None" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "drift", children: "Slow light sweep" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "pulse", children: "Breathing brightness" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "hue", children: "Hue cycle" })
+                ] })
+              ] }),
+              readString(selectedElement, "fillAnimation", "none") !== "none" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Cycle duration \xB7 ",
+                  readEffectValue(selectedElement, "fillAnimationDuration", 12, 2, 60),
+                  " s"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 2, max: 60, step: 1, value: readEffectValue(selectedElement, "fillAnimationDuration", 12, 2, 60), onChange: (event) => updateElementContents(selectedElement.id, { fillAnimationDuration: Number(event.target.value) }) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-panel-label scene-panel-spaced", children: [
+                "FILL LAYERS \xB7 ",
+                presentationFillLayers(selectedElement.content).length,
+                "/4"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { className: "scene-fill-layer-help", children: "Overlay solid or gradient fills above this shape\u2019s base fill." }),
+              presentationFillLayers(selectedElement.content).map((layer, layerIndex) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-fill-layer-card", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-fill-layer-heading", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("strong", { children: [
+                    "Overlay ",
+                    layerIndex + 1
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "text-button danger", "aria-label": `Remove fill layer ${layerIndex + 1}`, onClick: () => removeFillLayer(layerIndex), children: "Remove" })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Layer type" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: layer.kind, onChange: (event) => updateFillLayer(layerIndex, { kind: event.target.value }), children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "solid", children: "Solid" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "linear", children: "Linear gradient" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "radial", children: "Radial gradient" })
+                  ] })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Color" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "color", value: layer.color, onChange: (event) => updateFillLayer(layerIndex, { color: event.target.value }) })
+                ] }),
+                layer.kind !== "solid" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Second color" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "color", value: layer.secondColor, onChange: (event) => updateFillLayer(layerIndex, { secondColor: event.target.value }) })
+                  ] }),
+                  layer.kind === "linear" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                      "Angle \xB7 ",
+                      Math.round(layer.angle),
+                      "\xB0"
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 360, step: 5, value: Math.round(layer.angle), onChange: (event) => updateFillLayer(layerIndex, { angle: Number(event.target.value) }) })
+                  ] })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                    "Opacity \xB7 ",
+                    Math.round(layer.opacity * 100),
+                    "%"
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 100, value: Math.round(layer.opacity * 100), onChange: (event) => updateFillLayer(layerIndex, { opacity: Number(event.target.value) / 100 }) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Blend mode" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("select", { value: layer.blendMode, onChange: (event) => updateFillLayer(layerIndex, { blendMode: event.target.value }), children: ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light"].map((mode) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: mode, children: mode.replace("-", " ") }, mode)) })
+                ] })
+              ] }, `shape-fill-layer-${layerIndex}`)),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", disabled: presentationFillLayers(selectedElement.content).length >= 4, onClick: addFillLayer, children: "Add fill layer" })
+            ] }),
+            selectedElement.type !== "audio" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Mask" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: readString(selectedElement, "mask", "none"), onChange: (event) => updateElementContent(selectedElement.id, "mask", event.target.value), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "none", children: "None" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "circle", children: "Circle" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "ellipse", children: "Ellipse" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "diamond", children: "Diamond" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "hexagon", children: "Hexagon" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "rounded", children: "Rounded" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "custom-polygon", children: "Regular polygon" })
+                ] })
+              ] }),
+              readString(selectedElement, "mask", "none") === "custom-polygon" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                    "Sides \xB7 ",
+                    readEffectValue(selectedElement, "maskSides", 6, 3, 12)
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 3, max: 12, step: 1, value: readEffectValue(selectedElement, "maskSides", 6, 3, 12), onChange: (event) => updateElementContent(selectedElement.id, "maskSides", Number(event.target.value)) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                    "Rotation \xB7 ",
+                    readEffectValue(selectedElement, "maskRotation", 0, -180, 180),
+                    "\xB0"
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: -180, max: 180, step: 5, value: readEffectValue(selectedElement, "maskRotation", 0, -180, 180), onChange: (event) => updateElementContent(selectedElement.id, "maskRotation", Number(event.target.value)) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                    "Inset \xB7 ",
+                    readEffectValue(selectedElement, "maskInset", 0, 0, 45),
+                    "%"
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 45, step: 1, value: readEffectValue(selectedElement, "maskInset", 0, 0, 45), onChange: (event) => updateElementContent(selectedElement.id, "maskInset", Number(event.target.value)) })
+                ] })
+              ] })
+            ] }),
+            selectedElement.type !== "audio" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-panel-label scene-panel-spaced", children: "RENDER EFFECTS" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Brightness \xB7 ",
+                  readEffectValue(selectedElement, "brightness", 100, 0, 200),
+                  "%"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 200, step: 5, value: readEffectValue(selectedElement, "brightness", 100, 0, 200), onChange: (event) => updateElementContent(selectedElement.id, "brightness", Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Contrast \xB7 ",
+                  readEffectValue(selectedElement, "contrast", 100, 0, 200),
+                  "%"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 200, step: 5, value: readEffectValue(selectedElement, "contrast", 100, 0, 200), onChange: (event) => updateElementContent(selectedElement.id, "contrast", Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Saturation \xB7 ",
+                  readEffectValue(selectedElement, "saturation", 100, 0, 200),
+                  "%"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 200, step: 5, value: readEffectValue(selectedElement, "saturation", 100, 0, 200), onChange: (event) => updateElementContent(selectedElement.id, "saturation", Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Hue \xB7 ",
+                  readEffectValue(selectedElement, "hue", 0, 0, 360),
+                  "\xB0"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 360, step: 5, value: readEffectValue(selectedElement, "hue", 0, 0, 360), onChange: (event) => updateElementContent(selectedElement.id, "hue", Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Blur \xB7 ",
+                  readEffectValue(selectedElement, "blur", 0, 0, 20),
+                  " px"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 20, step: 0.5, value: readEffectValue(selectedElement, "blur", 0, 0, 20), onChange: (event) => updateElementContent(selectedElement.id, "blur", Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => updateElementContents(selectedElement.id, { brightness: 100, contrast: 100, saturation: 100, hue: 0, blur: 0 }), children: "Reset render effects" })
+            ] }),
+            (selectedElement.type === "image" || selectedElement.type === "video" || selectedElement.type === "audio") && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => {
+              void chooseMedia();
+            }, children: "Browse media\u2026" }),
+            (selectedElement.type === "image" || selectedElement.type === "video") && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Fit / crop" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: readString(selectedElement, "fit", "cover"), onChange: (event) => updateElementContent(selectedElement.id, "fit", event.target.value), children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "cover", children: "Fill frame" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "contain", children: "Fit inside" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "fill", children: "Stretch" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "none", children: "Original size" })
+              ] })
+            ] }),
+            selectedElement.type === "video" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Start marker \xB7 ",
+                  readNumber(selectedElement, "startAtSeconds", 0).toFixed(1),
+                  " s"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "number", min: 0, max: 36e3, step: 0.1, value: readNumber(selectedElement, "startAtSeconds", 0), onChange: (event) => updateElementContent(selectedElement.id, "startAtSeconds", Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "End marker \xB7 seconds (0 = clip end)" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "number", min: 0, max: 36e3, step: 0.1, value: readNumber(selectedElement, "endAtSeconds", 0), onChange: (event) => updateElementContent(selectedElement.id, "endAtSeconds", Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Playback speed \xB7 ",
+                  readNumber(selectedElement, "playbackRate", 1).toFixed(2),
+                  "\xD7"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0.25, max: 4, step: 0.25, value: readNumber(selectedElement, "playbackRate", 1), onChange: (event) => updateElementContent(selectedElement.id, "playbackRate", Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Video countdown" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: readString(selectedElement, "countdownMode", "off"), onChange: (event) => updateElementContent(selectedElement.id, "countdownMode", event.target.value), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "off", children: "Hidden" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "remaining", children: "Show remaining time" })
+                ] })
+              ] }),
+              readString(selectedElement, "countdownMode", "off") === "remaining" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Countdown position" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: readString(selectedElement, "countdownPosition", "bottom-right"), onChange: (event) => updateElementContent(selectedElement.id, "countdownPosition", event.target.value), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "top-left", children: "Top left" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "top-right", children: "Top right" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "bottom-left", children: "Bottom left" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "bottom-right", children: "Bottom right" })
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Loop" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: selectedElement.content.loop === false ? "false" : "true", onChange: (event) => updateElementContent(selectedElement.id, "loop", event.target.value === "true"), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "true", children: "Loop clip" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "false", children: "Play once" })
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Audio" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: selectedElement.content.muted === false ? "false" : "true", onChange: (event) => updateElementContent(selectedElement.id, "muted", event.target.value !== "false"), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "true", children: "Muted" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "false", children: "Play audio" })
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Embedded audio bus" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("select", { value: readString(selectedElement, "audioBus", "program"), onChange: (event) => updateElementContent(selectedElement.id, "audioBus", event.target.value), children: AUDIO_BUSES.map((bus) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: bus, children: bus.charAt(0).toUpperCase() + bus.slice(1) }, bus)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Volume \xB7 ",
+                  Math.round(readNumber(selectedElement, "volume", 1) * 100),
+                  "%"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 100, value: Math.round(readNumber(selectedElement, "volume", 1) * 100), onChange: (event) => updateElementContent(selectedElement.id, "volume", Number(event.target.value) / 100) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Fade in \xB7 ",
+                  readNumber(selectedElement, "fadeInMs", 0),
+                  " ms"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 1e4, step: 250, value: readNumber(selectedElement, "fadeInMs", 0), onChange: (event) => updateElementContent(selectedElement.id, "fadeInMs", Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Fade out \xB7 ",
+                  readNumber(selectedElement, "fadeOutMs", 0),
+                  " ms"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 1e4, step: 250, value: readNumber(selectedElement, "fadeOutMs", 0), onChange: (event) => updateElementContent(selectedElement.id, "fadeOutMs", Number(event.target.value)) })
+              ] })
+            ] }),
+            selectedElement.type === "audio" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Loop" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: selectedElement.content.loop === true ? "true" : "false", onChange: (event) => updateElementContent(selectedElement.id, "loop", event.target.value === "true"), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "false", children: "Play once" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "true", children: "Loop track" })
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Audio" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: selectedElement.content.muted === true ? "true" : "false", onChange: (event) => updateElementContent(selectedElement.id, "muted", event.target.value === "true"), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "false", children: "Play audio" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "true", children: "Muted" })
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Audio bus" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("select", { value: readString(selectedElement, "audioBus", "program"), onChange: (event) => updateElementContent(selectedElement.id, "audioBus", event.target.value), children: AUDIO_BUSES.map((bus) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: bus, children: bus.charAt(0).toUpperCase() + bus.slice(1) }, bus)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Volume \xB7 ",
+                  Math.round(readNumber(selectedElement, "volume", 1) * 100),
+                  "%"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 100, value: Math.round(readNumber(selectedElement, "volume", 1) * 100), onChange: (event) => updateElementContent(selectedElement.id, "volume", Number(event.target.value) / 100) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Fade in \xB7 ",
+                  readNumber(selectedElement, "fadeInMs", 0),
+                  " ms"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 1e4, step: 250, value: readNumber(selectedElement, "fadeInMs", 0), onChange: (event) => updateElementContent(selectedElement.id, "fadeInMs", Number(event.target.value)) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                  "Fade out \xB7 ",
+                  readNumber(selectedElement, "fadeOutMs", 0),
+                  " ms"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 1e4, step: 250, value: readNumber(selectedElement, "fadeOutMs", 0), onChange: (event) => updateElementContent(selectedElement.id, "fadeOutMs", Number(event.target.value)) })
+              ] })
+            ] }),
+            selectedElement.type === "shape" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Corner radius" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "number", min: 0, max: 500, value: readNumber(selectedElement, "borderRadius", 0), onChange: (event) => updateElementContent(selectedElement.id, "borderRadius", Number(event.target.value)) })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-inspector-grid", children: ["x", "y", "width", "height"].map((key) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: key }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "number", min: 0, value: selectedElement[key], onChange: (event) => updateElement(selectedElement.id, { [key]: Number(event.target.value) }) })
+            ] }, key)) }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                "Opacity \xB7 ",
+                Math.round(selectedElement.opacity * 100),
+                "%"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 100, value: Math.round(selectedElement.opacity * 100), onChange: (event) => updateElement(selectedElement.id, { opacity: Number(event.target.value) / 100 }) })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                "Rotation \xB7 ",
+                selectedElement.rotation,
+                "\xB0"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: -180, max: 180, value: selectedElement.rotation, onChange: (event) => updateElement(selectedElement.id, { rotation: Number(event.target.value) }) })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-inspector-actions", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => reorderSelected(-1), children: "Send backward" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => reorderSelected(1), children: "Bring forward" })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-align-tools", children: ["left", "center", "right", "top", "middle", "bottom"].map((alignment) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", title: `Align ${alignment}`, onClick: () => selectedElementIds.length > 1 ? alignSelected(alignment) : alignToCanvas(alignment), children: alignment }, alignment)) }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-inspector-actions", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => updateElement(selectedElement.id, { locked: !selectedElement.locked }), children: selectedElement.locked ? "Unlock" : "Lock" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: duplicateSelected, children: "Duplicate" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", disabled: selectedElementIds.length < 2, onClick: groupSelected, children: "Group" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: ungroupSelected, children: "Ungroup" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button danger", onClick: deleteSelectedElement, children: "Delete element" })
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-status", children: status2 || "Changes save to the current project." })
+        ] })
+      ] }),
+      templateUpdateReview && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-modal-backdrop", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "scene-template-review", role: "dialog", "aria-modal": "true", "aria-labelledby": "template-update-title", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-template-review-heading", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "panel-eyebrow", children: "TEMPLATE UPDATE" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { id: "template-update-title", children: templateUpdateReview.templateName })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => setTemplateUpdateReview(null), disabled: busy, children: "Close" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { children: "Choose linked slides to receive the new layout and style. Slide text, media paths, and notes stay with each slide. New template elements are added; removed template elements remain on linked slides." }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-template-review-actions", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => setTemplateUpdateReview((current) => current ? { ...current, selectedIds: current.dependents.map((item) => item.id) } : current), children: "Select all" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => setTemplateUpdateReview((current) => current ? { ...current, selectedIds: [] } : current), children: "Clear selection" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+            templateUpdateReview.selectedIds.length,
+            " of ",
+            templateUpdateReview.dependents.length,
+            " selected"
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-template-dependent-list", children: [
+          templateUpdateReview.dependents.map((dependent) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+              "input",
+              {
+                type: "checkbox",
+                checked: templateUpdateReview.selectedIds.includes(dependent.id),
+                onChange: (event) => setTemplateUpdateReview((current) => {
+                  if (!current) return current;
+                  const selectedIds = event.target.checked ? [...current.selectedIds, dependent.id] : current.selectedIds.filter((id) => id !== dependent.id);
+                  return { ...current, selectedIds };
+                })
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: dependent.title || `Slide ${dependent.id}` }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: dependent.cueId == null ? "Unlinked slide" : `Playlist cue ${dependent.cueId}` })
+            ] })
+          ] }, dependent.id)),
+          !templateUpdateReview.dependents.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "scene-template-review-empty", children: "No saved slides currently use this template." })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "scene-template-review-footer", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => setTemplateUpdateReview(null), disabled: busy, children: "Cancel" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => {
+            void confirmTemplateUpdate([]);
+          }, disabled: busy, children: busy ? "Updating\u2026" : "Update template only" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "action-button live", onClick: () => {
+            void confirmTemplateUpdate(templateUpdateReview.selectedIds);
+          }, disabled: busy || templateUpdateReview.selectedIds.length === 0, children: [
+            "Apply to ",
+            templateUpdateReview.selectedIds.length,
+            " selected"
+          ] })
+        ] })
+      ] }) })
+    ] });
+  };
+
+  // src/renderer/app/components/AutomationWorkspace.tsx
+  var import_react9 = __toESM(require_react());
+
+  // src/renderer/app/services/midiInput.ts
+  var access = null;
+  var activeInput = null;
+  var activeConfig = null;
+  var actionHandler = null;
+  var status = { supported: false, active: false, deviceId: "", deviceName: "", inputCount: 0 };
+  var statusSubscribers = /* @__PURE__ */ new Set();
+  var controlChangePressed = /* @__PURE__ */ new Set();
+  var lastTriggeredAt = /* @__PURE__ */ new Map();
+  function publishStatus(next) {
+    status = next;
+    statusSubscribers.forEach((subscriber) => subscriber({ ...next }));
+  }
+  function availableInputs() {
+    if (!access) return [];
+    return Array.from(access.inputs.values()).filter((input) => input.state !== "disconnected").map((input) => ({ id: input.id, name: input.name || "MIDI input", manufacturer: input.manufacturer || "" }));
+  }
+  function matches(mapping, messageType, channel, number) {
+    return mapping.messageType === messageType && mapping.number === number && (mapping.channel === 0 || mapping.channel === channel);
+  }
+  function dispatchMessage(data) {
+    if (!activeConfig || !actionHandler || data.length < 2) return;
+    const statusByte = data[0] & 255;
+    if (statusByte >= 240) return;
+    const command = statusByte & 240;
+    const channel = (statusByte & 15) + 1;
+    const number = data[1] & 127;
+    let messageType = null;
+    let trigger = true;
+    let value = data.length > 2 ? data[2] & 127 : 0;
+    if (command === 144) {
+      messageType = "note";
+      if (value === 0) trigger = false;
+    } else if (command === 128) {
+      messageType = "note";
+      trigger = false;
+    } else if (command === 176) {
+      messageType = "control-change";
+      const pressedKey = `${channel}:${number}`;
+      if (value === 0) {
+        controlChangePressed.delete(pressedKey);
+        trigger = false;
+      } else if (controlChangePressed.has(pressedKey)) {
+        trigger = false;
+      } else {
+        controlChangePressed.add(pressedKey);
+      }
+    } else if (command === 192) {
+      messageType = "program-change";
+    } else {
+      return;
+    }
+    if (!trigger || !messageType) return;
+    const now = Date.now();
+    for (const mapping of activeConfig.mappings) {
+      if (!matches(mapping, messageType, channel, number)) continue;
+      const last = lastTriggeredAt.get(mapping.id) || 0;
+      if (now - last < 120) continue;
+      lastTriggeredAt.set(mapping.id, now);
+      actionHandler(mapping.action);
+    }
+  }
+  async function attachConfiguredInput() {
+    if (!access || !activeConfig?.enabled) return;
+    const nextInput = access.inputs.get(activeConfig.deviceId);
+    if (!nextInput || nextInput.state === "disconnected") {
+      if (activeInput) activeInput.onmidimessage = null;
+      activeInput = null;
+      publishStatus({ supported: true, active: false, deviceId: activeConfig.deviceId, deviceName: activeConfig.deviceName, inputCount: availableInputs().length, error: "The selected MIDI input is disconnected." });
+      return;
+    }
+    if (activeInput && activeInput.id !== nextInput.id) activeInput.onmidimessage = null;
+    try {
+      await nextInput.open?.();
+      nextInput.onmidimessage = (event) => dispatchMessage(event.data);
+      activeInput = nextInput;
+      publishStatus({ supported: true, active: true, deviceId: nextInput.id, deviceName: nextInput.name || activeConfig.deviceName || "MIDI input", inputCount: availableInputs().length });
+    } catch (error) {
+      activeInput = null;
+      publishStatus({ supported: true, active: false, deviceId: activeConfig.deviceId, deviceName: activeConfig.deviceName, inputCount: availableInputs().length, error: String(error) });
+      throw error;
+    }
+  }
+  function handleAccessStateChange() {
+    const inputCount = availableInputs().length;
+    if (!activeConfig?.enabled) {
+      publishStatus({ supported: true, active: false, deviceId: status.deviceId, deviceName: status.deviceName, inputCount });
+      return;
+    }
+    const found = access?.inputs.get(activeConfig.deviceId);
+    if (!found || found.state === "disconnected") {
+      if (activeInput) activeInput.onmidimessage = null;
+      activeInput = null;
+      controlChangePressed.clear();
+      publishStatus({ supported: true, active: false, deviceId: activeConfig.deviceId, deviceName: activeConfig.deviceName, inputCount, error: "The selected MIDI input is disconnected." });
+      return;
+    }
+    void attachConfiguredInput().catch(() => void 0);
+  }
+  async function requestMidiInputs() {
+    const navigatorObject = globalThis.navigator;
+    const request = navigatorObject?.requestMIDIAccess;
+    if (typeof request !== "function") {
+      publishStatus({ ...status, supported: false, active: false, error: "Web MIDI is unavailable in this app or system." });
+      throw new Error("Web MIDI is unavailable in this app or system.");
+    }
+    if (!access) {
+      access = await request.call(navigatorObject, { sysex: false });
+      access.onstatechange = handleAccessStateChange;
+    }
+    const inputs = availableInputs();
+    publishStatus({ supported: true, active: status.active, deviceId: status.deviceId, deviceName: status.deviceName, inputCount: inputs.length });
+    return inputs;
+  }
+  async function startMidiInput(config, onAction) {
+    if (!config.enabled) throw new Error("Save an enabled MIDI input configuration before starting.");
+    if (!config.deviceId) throw new Error("Choose a MIDI input device before starting.");
+    if (!config.mappings.length) throw new Error("Add at least one MIDI mapping before starting.");
+    if (activeInput) {
+      activeInput.onmidimessage = null;
+      await activeInput.close?.().catch(() => void 0);
+    }
+    activeInput = null;
+    controlChangePressed.clear();
+    lastTriggeredAt.clear();
+    activeConfig = config;
+    actionHandler = onAction;
+    await requestMidiInputs();
+    await attachConfiguredInput();
+    if (!status.active) throw new Error(status.error || "MIDI input could not start.");
+    return { ...status };
+  }
+  async function stopMidiInput() {
+    const input = activeInput;
+    activeInput = null;
+    if (input) {
+      input.onmidimessage = null;
+      await input.close?.().catch(() => void 0);
+    }
+    activeConfig = null;
+    actionHandler = null;
+    controlChangePressed.clear();
+    lastTriggeredAt.clear();
+    publishStatus({ supported: Boolean(access), active: false, deviceId: status.deviceId, deviceName: status.deviceName, inputCount: availableInputs().length });
+    return { ...status };
+  }
+  function getMidiInputStatus() {
+    return { ...status };
+  }
+  function subscribeMidiInputStatus(subscriber) {
+    statusSubscribers.add(subscriber);
+    subscriber({ ...status });
+    return () => statusSubscribers.delete(subscriber);
+  }
+
+  // src/renderer/app/components/AutomationWorkspace.tsx
+  var import_jsx_runtime11 = __toESM(require_jsx_runtime());
+  var INITIAL_OSC_INPUT_CONFIG = {
+    enabled: false,
+    port: 8001,
+    allowLan: false,
+    mappings: [{ id: "cue-next", address: "/worship/cue/next", action: "cue.next" }],
+    feedback: { enabled: false, host: "127.0.0.1", port: 8e3, addressPrefix: "/worship" }
+  };
+  var INITIAL_MIDI_INPUT_CONFIG = { enabled: false, deviceId: "", deviceName: "", mappings: [] };
+  var ACTIONS = [
+    { type: "cue.select", label: "Select cue" },
+    { type: "cue.live", label: "Take current preview live" },
+    { type: "cue.next", label: "Go live to next cue" },
+    { type: "cue.previous", label: "Go live to previous cue" },
+    { type: "macro.run", label: "Run another macro" },
+    { type: "osc.send", label: "Send OSC message" },
+    { type: "output.black", label: "Black outputs" },
+    { type: "output.logo", label: "Show logo" },
+    { type: "output.clear", label: "Clear output override" },
+    { type: "media.play", label: "Play output media" },
+    { type: "media.pause", label: "Pause output media" },
+    { type: "media.stop", label: "Stop output media" },
+    { type: "media.seek", label: "Seek output media (seconds)" },
+    { type: "media.mute", label: "Mute output media" },
+    { type: "media.unmute", label: "Unmute output media" },
+    { type: "stage.message", label: "Stage message" },
+    { type: "timer.start", label: "Start countdown (seconds)" },
+    { type: "timer.stop", label: "Stop countdown" },
+    { type: "delay", label: "Wait (milliseconds)" }
+  ];
+  var describeAction = (action, cues, macros) => {
+    if (action.type === "cue.select") return `Select ${cues.find((cue) => cue.id === Number(action.value))?.title || "cue"}`;
+    if (action.type === "macro.run") return `Run ${macros.find((macro) => macro.id === Number(action.value))?.name || "macro"}`;
+    if (action.type === "osc.send") return `Send OSC ${String(action.address || "/address")} to ${String(action.host || "host")}:${String(action.port || 8e3)}`;
+    const label = ACTIONS.find((item) => item.type === action.type)?.label || action.type;
+    return action.value == null || action.value === "" ? label : `${label}: ${String(action.value)}`;
+  };
+  var AutomationWorkspace = ({ projectId, cues, onRun, onTimerChange }) => {
+    const [macros, setMacros] = import_react9.default.useState([]);
+    const [timers, setTimers] = import_react9.default.useState([]);
+    const [selectedTimerId, setSelectedTimerId] = import_react9.default.useState(null);
+    const [timerName, setTimerName] = import_react9.default.useState("New Timer");
+    const [timerMode, setTimerMode] = import_react9.default.useState("countdown");
+    const [timerSeconds, setTimerSeconds] = import_react9.default.useState(300);
+    const [timerBusy, setTimerBusy] = import_react9.default.useState(false);
+    const [timerMessage, setTimerMessage] = import_react9.default.useState("");
+    const [selectedId, setSelectedId] = import_react9.default.useState(null);
+    const [name, setName] = import_react9.default.useState("New Macro");
+    const [actions, setActions] = import_react9.default.useState([]);
+    const [busy, setBusy] = import_react9.default.useState(false);
+    const [message, setMessage] = import_react9.default.useState("");
+    const [oscInputConfig, setOscInputConfig] = import_react9.default.useState(INITIAL_OSC_INPUT_CONFIG);
+    const [oscInputStatus, setOscInputStatus] = import_react9.default.useState({ enabled: false, active: false, port: 8001, host: "127.0.0.1", mappingCount: 0 });
+    const [oscInputBusy, setOscInputBusy] = import_react9.default.useState(false);
+    const [oscInputMessage, setOscInputMessage] = import_react9.default.useState("");
+    const [oscFeedbackBusy, setOscFeedbackBusy] = import_react9.default.useState(false);
+    const [oscFeedbackMessage, setOscFeedbackMessage] = import_react9.default.useState("");
+    const [midiInputConfig, setMidiInputConfig] = import_react9.default.useState(INITIAL_MIDI_INPUT_CONFIG);
+    const [midiInputDevices, setMidiInputDevices] = import_react9.default.useState([]);
+    const [midiInputStatus, setMidiInputStatus] = import_react9.default.useState(() => getMidiInputStatus());
+    const [midiInputBusy, setMidiInputBusy] = import_react9.default.useState(false);
+    const [midiInputMessage, setMidiInputMessage] = import_react9.default.useState("");
+    const selectedMacro = macros.find((item) => item.id === selectedId);
+    const selectedTimer = timers.find((item) => item.id === selectedTimerId);
+    const activeTimer = timers.find((item) => item.active);
+    const updateAction = (index, patch) => {
+      setActions((current) => current.map((item, i) => i === index ? { ...item, ...patch } : item));
+    };
+    const refresh = import_react9.default.useCallback(async () => {
+      if (!projectId) {
+        setMacros([]);
+        return;
+      }
+      try {
+        const [macroRows, timerRows] = await Promise.all([presentationService.listMacros(projectId), presentationService.listTimers(projectId)]);
+        setMacros(macroRows);
+        setTimers(timerRows);
+      } catch (error) {
+        setMessage(String(error));
+      }
+    }, [projectId]);
+    import_react9.default.useEffect(() => {
+      setSelectedId(null);
+      setName("New Macro");
+      setActions([]);
+      setSelectedTimerId(null);
+      setTimerName("New Timer");
+      setTimerMode("countdown");
+      setTimerSeconds(300);
+      void refresh();
+    }, [projectId, refresh]);
+    import_react9.default.useEffect(() => {
+      let cancelled = false;
+      Promise.all([window.worship.devices.getOscInputConfig(), window.worship.devices.getOscInputStatus()]).then(([config, status2]) => {
+        if (cancelled) return;
+        setOscInputConfig(config);
+        setOscInputStatus(status2);
+      }).catch((error) => {
+        if (!cancelled) setOscInputMessage(`OSC input settings could not load: ${String(error)}`);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, []);
+    import_react9.default.useEffect(() => {
+      let cancelled = false;
+      const unsubscribe = subscribeMidiInputStatus((status2) => {
+        if (!cancelled) setMidiInputStatus(status2);
+      });
+      window.worship.devices.getMidiInputConfig().then((config) => {
+        if (!cancelled) setMidiInputConfig(config);
+      }).catch((error) => {
+        if (!cancelled) setMidiInputMessage(`MIDI settings could not load: ${String(error)}`);
+      });
+      return () => {
+        cancelled = true;
+        unsubscribe();
+      };
+    }, []);
+    const selectMacro = (macro) => {
+      setSelectedId(macro.id);
+      setName(macro.name);
+      setActions(macro.actions);
+      setMessage("");
+    };
+    const createNew = () => {
+      setSelectedId(null);
+      setName("New Macro");
+      setActions([]);
+      setMessage("Unsaved macro");
+    };
+    const save = async () => {
+      if (!projectId) return;
+      setBusy(true);
+      try {
+        const saved = await presentationService.saveMacro({ projectId, id: selectedId ?? void 0, name, actions });
+        await refresh();
+        selectMacro(saved);
+        setMessage("Macro saved");
+      } catch (error) {
+        setMessage(`Save failed: ${String(error)}`);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const remove = async () => {
+      if (!projectId || selectedId == null) return;
+      setBusy(true);
+      try {
+        await presentationService.deleteMacro(projectId, selectedId);
+        setSelectedId(null);
+        setName("New Macro");
+        setActions([]);
+        await refresh();
+        setMessage("Macro deleted");
+      } catch (error) {
+        setMessage(`Delete failed: ${String(error)}`);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const newTimer = () => {
+      setSelectedTimerId(null);
+      setTimerName("New Timer");
+      setTimerMode("countdown");
+      setTimerSeconds(300);
+      setTimerMessage("Unsaved timer");
+    };
+    const editTimer = (timer) => {
+      setSelectedTimerId(timer.id);
+      setTimerName(timer.name);
+      setTimerMode(timer.mode);
+      setTimerSeconds(timer.durationSeconds);
+      setTimerMessage("");
+    };
+    const saveTimer = async () => {
+      if (!projectId) return;
+      setTimerBusy(true);
+      try {
+        const saved = await presentationService.saveTimer({ projectId, id: selectedTimerId ?? void 0, name: timerName, mode: timerMode, durationSeconds: timerSeconds });
+        if (selectedTimer?.active) onTimerChange(null);
+        setSelectedTimerId(saved.id);
+        await refresh();
+        setTimerMessage("Timer saved");
+      } catch (error) {
+        setTimerMessage(`Save failed: ${String(error)}`);
+      } finally {
+        setTimerBusy(false);
+      }
+    };
+    const removeTimer = async () => {
+      if (!projectId || selectedTimerId == null) return;
+      setTimerBusy(true);
+      try {
+        await presentationService.deleteTimer(projectId, selectedTimerId);
+        if (selectedTimer?.active) onTimerChange(null);
+        setSelectedTimerId(null);
+        setTimerName("New Timer");
+        await refresh();
+        setTimerMessage("Timer deleted");
+      } catch (error) {
+        setTimerMessage(`Delete failed: ${String(error)}`);
+      } finally {
+        setTimerBusy(false);
+      }
+    };
+    const startTimer = async (timer) => {
+      if (!projectId) return;
+      setTimerBusy(true);
+      try {
+        const active = await presentationService.startTimer(projectId, timer.id);
+        onTimerChange(active);
+        await refresh();
+        setTimerMessage(`${active.name} started`);
+      } catch (error) {
+        setTimerMessage(`Timer could not start: ${String(error)}`);
+      } finally {
+        setTimerBusy(false);
+      }
+    };
+    const stopTimer = async () => {
+      if (!projectId) return;
+      setTimerBusy(true);
+      try {
+        await presentationService.stopTimers(projectId);
+        onTimerChange(null);
+        await refresh();
+        setTimerMessage("Timer stopped");
+      } catch (error) {
+        setTimerMessage(`Timer could not stop: ${String(error)}`);
+      } finally {
+        setTimerBusy(false);
+      }
+    };
+    const updateOscRule = (index, patch) => {
+      setOscInputConfig((current) => ({ ...current, mappings: current.mappings.map((rule, ruleIndex) => ruleIndex === index ? { ...rule, ...patch } : rule) }));
+    };
+    const applyOscInputConfig = async (enabled) => {
+      setOscInputBusy(true);
+      setOscInputMessage("");
+      try {
+        const result = enabled ? await window.worship.devices.configureOscInput({ ...oscInputConfig, enabled: true }) : await window.worship.devices.stopOscInput();
+        setOscInputConfig(result.config);
+        setOscInputStatus(result.status);
+        setOscInputMessage(enabled ? `Listening on ${result.status.host}:${result.status.port}` : "OSC input stopped. Unsaved edits were discarded.");
+      } catch (error) {
+        setOscInputMessage(`OSC input could not ${enabled ? "start" : "stop"}: ${String(error)}`);
+        const [config, status2] = await Promise.all([
+          window.worship.devices.getOscInputConfig().catch(() => oscInputConfig),
+          window.worship.devices.getOscInputStatus().catch(() => oscInputStatus)
+        ]);
+        setOscInputConfig(config);
+        setOscInputStatus(status2);
+      } finally {
+        setOscInputBusy(false);
+      }
+    };
+    const saveOscFeedbackConfig = async () => {
+      setOscFeedbackBusy(true);
+      setOscFeedbackMessage("");
+      try {
+        const feedback = await window.worship.devices.configureOscFeedback(oscInputConfig.feedback);
+        setOscInputConfig((current) => ({ ...current, feedback }));
+        setOscFeedbackMessage(feedback.enabled ? "Feedback settings saved" : "Feedback disabled and settings saved");
+      } catch (error) {
+        setOscFeedbackMessage(`Feedback settings could not save: ${String(error)}`);
+      } finally {
+        setOscFeedbackBusy(false);
+      }
+    };
+    const sendOscFeedbackTest = async () => {
+      setOscFeedbackBusy(true);
+      setOscFeedbackMessage("");
+      try {
+        const feedback = await window.worship.devices.configureOscFeedback(oscInputConfig.feedback);
+        setOscInputConfig((current) => ({ ...current, feedback }));
+        const result = await window.worship.devices.testOscFeedback();
+        setOscFeedbackMessage(`Test sent to ${result.host}:${result.port}${result.address}`);
+      } catch (error) {
+        setOscFeedbackMessage(`Test message failed: ${String(error)}`);
+      } finally {
+        setOscFeedbackBusy(false);
+      }
+    };
+    const updateMidiRule = (index, patch) => {
+      setMidiInputConfig((current) => ({ ...current, mappings: current.mappings.map((rule, ruleIndex) => ruleIndex === index ? { ...rule, ...patch } : rule) }));
+    };
+    const discoverMidiInputs = async () => {
+      setMidiInputBusy(true);
+      setMidiInputMessage("");
+      try {
+        const devices = await requestMidiInputs();
+        setMidiInputDevices(devices);
+        setMidiInputConfig((current) => {
+          if (devices.some((device) => device.id === current.deviceId) || !devices.length) return current;
+          return { ...current, deviceId: devices[0].id, deviceName: devices[0].name };
+        });
+        setMidiInputMessage(devices.length ? `Found ${devices.length} MIDI input${devices.length === 1 ? "" : "s"}` : "No MIDI input devices are connected.");
+      } catch (error) {
+        setMidiInputDevices([]);
+        setMidiInputMessage(`MIDI access could not open: ${String(error)}`);
+      } finally {
+        setMidiInputBusy(false);
+      }
+    };
+    const applyMidiInputConfig = async (enabled) => {
+      setMidiInputBusy(true);
+      setMidiInputMessage("");
+      try {
+        if (!enabled) {
+          const status3 = await stopMidiInput();
+          const config = await window.worship.devices.configureMidiInput({ ...midiInputConfig, enabled: false });
+          setMidiInputConfig(config);
+          setMidiInputStatus(status3);
+          setMidiInputMessage("MIDI input stopped.");
+          return;
+        }
+        const selectedDevice = midiInputDevices.find((device) => device.id === midiInputConfig.deviceId);
+        const requestedConfig = { ...midiInputConfig, enabled: true, deviceName: selectedDevice?.name || midiInputConfig.deviceName };
+        const savedConfig = await window.worship.devices.configureMidiInput(requestedConfig);
+        setMidiInputConfig(savedConfig);
+        const status2 = await startMidiInput(savedConfig, (action) => {
+          void window.worship.devices.triggerMidiAction(action).catch((error) => console.warn("MIDI mapped action was rejected:", error));
+        });
+        setMidiInputStatus(status2);
+        setMidiInputMessage(`Listening to ${status2.deviceName}`);
+      } catch (error) {
+        await stopMidiInput().catch(() => void 0);
+        const config = await window.worship.devices.configureMidiInput({ ...midiInputConfig, enabled: false }).catch(() => ({ ...midiInputConfig, enabled: false }));
+        setMidiInputConfig(config);
+        setMidiInputStatus(getMidiInputStatus());
+        setMidiInputMessage(`MIDI input could not start: ${String(error)}`);
+      } finally {
+        setMidiInputBusy(false);
+      }
+    };
+    const oscInputActions = [
+      { value: "cue.next", label: "Go live to next cue" },
+      { value: "cue.previous", label: "Go live to previous cue" },
+      { value: "cue.live", label: "Take current preview live" },
+      { value: "output.black", label: "Black outputs" },
+      { value: "output.logo", label: "Show logo" },
+      { value: "output.clear", label: "Clear output override" },
+      { value: "timer.start:300", label: "Start 5 minute timer" },
+      { value: "timer.stop", label: "Stop timer" },
+      ...macros.map((macro) => ({ value: `macro.run:${macro.id}`, label: `Run macro \xB7 ${macro.name}` }))
+    ];
+    const midiInputActions = oscInputActions;
+    if (!projectId) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "scene-empty", children: "Create or select a project to save automation macros." });
+    return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "automation-workspace", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("header", { className: "automation-header", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "panel-eyebrow", children: "AUTOMATION" }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: "Macros and cue actions" }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { children: "Build repeatable sequences for cue navigation, stage messages, timers, output controls, and OSC device messages. OSC uses UDP and does not receive confirmation from the device." })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", onClick: createNew, children: "+ New Macro" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "automation-grid", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("aside", { className: "automation-list panel", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "Saved macros" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: macros.length })
+          ] }),
+          macros.map((macro) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("button", { className: `automation-macro-button ${selectedId === macro.id ? "active" : ""}`, onClick: () => selectMacro(macro), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("strong", { children: macro.name }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("small", { children: [
+              macro.actions.length,
+              " action",
+              macro.actions.length === 1 ? "" : "s"
+            ] })
+          ] }, macro.id)),
+          !macros.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "scene-inspector-empty", children: "No macros saved for this project." })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "automation-editor panel", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: selectedMacro ? "Edit macro" : "Create macro" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "scene-status", children: message })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "Name" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { value: name, onChange: (event) => setName(event.target.value), maxLength: 200 })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "panel-header automation-actions-heading", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "Ordered actions" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", onClick: () => setActions((current) => [...current, { type: "output.clear" }]), children: "+ Add action" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "automation-action-list", children: [
+            actions.map((action, index) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "automation-action-row", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "automation-action-index", children: String(index + 1).padStart(2, "0") }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("select", { value: action.type, onChange: (event) => {
+                const type = event.target.value;
+                updateAction(index, type === "osc.send" ? { type, host: "127.0.0.1", port: 8e3, address: "/worship", valueType: "none", value: "" } : { type, value: void 0 });
+              }, children: ACTIONS.map((entry) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: entry.type, children: entry.label }, entry.type)) }),
+              action.type === "cue.select" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("select", { value: String(action.value ?? ""), onChange: (event) => setActions((current) => current.map((item, i) => i === index ? { ...item, value: Number(event.target.value) } : item)), children: [
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "", children: "Choose cue" }),
+                cues.map((cue) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: cue.id, children: cue.title }, cue.id))
+              ] }) : action.type === "macro.run" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("select", { value: String(action.value ?? ""), onChange: (event) => setActions((current) => current.map((item, i) => i === index ? { ...item, value: Number(event.target.value) } : item)), children: [
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "", children: "Choose macro" }),
+                macros.map((macro) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: macro.id, children: macro.name }, macro.id))
+              ] }) : action.type === "osc.send" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "automation-osc-fields", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { "aria-label": "OSC destination host", placeholder: "Host or IP", value: String(action.host ?? "127.0.0.1"), onChange: (event) => updateAction(index, { host: event.target.value }) }),
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { "aria-label": "OSC destination port", type: "number", min: 1, max: 65535, placeholder: "Port", value: String(action.port ?? 8e3), onChange: (event) => updateAction(index, { port: event.target.value }) }),
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { "aria-label": "OSC address", placeholder: "/address", value: String(action.address ?? "/worship"), onChange: (event) => updateAction(index, { address: event.target.value }) }),
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("select", { "aria-label": "OSC argument type", value: String(action.valueType ?? "none"), onChange: (event) => updateAction(index, { valueType: event.target.value, value: event.target.value === "boolean" ? "true" : "" }), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "none", children: "No value" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "string", children: "Text" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "integer", children: "Integer" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "float", children: "Float" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "boolean", children: "Boolean" })
+                ] }),
+                action.valueType === "boolean" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("select", { "aria-label": "OSC boolean value", value: String(action.value ?? "true"), onChange: (event) => updateAction(index, { value: event.target.value }), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "true", children: "True" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "false", children: "False" })
+                ] }) : action.valueType && action.valueType !== "none" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { "aria-label": "OSC argument value", type: action.valueType === "integer" || action.valueType === "float" ? "number" : "text", step: action.valueType === "integer" ? 1 : "any", placeholder: "Value", value: String(action.value ?? ""), onChange: (event) => updateAction(index, { value: event.target.value }) }) : null
+              ] }) : ["stage.message", "timer.start", "delay", "media.seek"].includes(action.type) ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { value: String(action.value ?? (action.type === "timer.start" ? 300 : action.type === "delay" ? 250 : action.type === "media.seek" ? 0 : "")), placeholder: action.type === "media.seek" ? "Seconds" : "Value", onChange: (event) => setActions((current) => current.map((item, i) => i === index ? { ...item, value: event.target.value } : item)) }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "automation-action-summary", children: describeAction(action, cues, macros) }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "text-button", disabled: index === 0, onClick: () => setActions((current) => {
+                const next = current.slice();
+                const [item] = next.splice(index, 1);
+                next.splice(index - 1, 0, item);
+                return next;
+              }), children: "\u2191" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "text-button", disabled: index === actions.length - 1, onClick: () => setActions((current) => {
+                const next = current.slice();
+                const [item] = next.splice(index, 1);
+                next.splice(index + 1, 0, item);
+                return next;
+              }), children: "\u2193" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "text-button danger", onClick: () => setActions((current) => current.filter((_, i) => i !== index)), children: "Remove" })
+            ] }, `${index}-${action.type}`)),
+            !actions.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "automation-empty", children: "Add an action to begin. Actions run from top to bottom." })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "automation-footer", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", disabled: busy || !selectedMacro, onClick: () => {
+              void remove();
+            }, children: "Delete" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", {}),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", disabled: busy || !actions.length, onClick: () => {
+              if (selectedMacro) void onRun(selectedMacro);
+            }, children: "Run" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "action-button live", disabled: busy || !name.trim() || !actions.length, onClick: () => {
+              void save();
+            }, children: busy ? "Saving\u2026" : "Save Macro" })
+          ] })
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "timer-manager panel", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("header", { className: "timer-manager-header", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "panel-eyebrow", children: "PROJECT TIMERS" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "Saved timers" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { children: "Countdown and elapsed timers persist with this project. Only one project timer can run at a time." })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "timer-manager-actions", children: [
+            activeTimer && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("button", { className: "soft-button danger", disabled: timerBusy, onClick: () => {
+              void stopTimer();
+            }, children: [
+              "Stop ",
+              activeTimer.name
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", onClick: newTimer, children: "+ New Timer" })
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "timer-manager-grid", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "timer-preset-list", children: [
+            timers.map((timer) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: `timer-preset-row ${timer.active ? "active" : ""}`, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("button", { className: "timer-preset-select", onClick: () => editTimer(timer), children: [
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("strong", { children: timer.name }),
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("small", { children: [
+                  timer.mode === "elapsed" ? "Elapsed" : `Countdown \xB7 ${timer.durationSeconds}s`,
+                  timer.active ? " \xB7 Running" : ""
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", disabled: timerBusy || timer.active, onClick: () => {
+                void startTimer(timer);
+              }, children: timer.active ? "Running" : "Start" })
+            ] }, timer.id)),
+            !timers.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "scene-inspector-empty", children: "No saved timers in this project." })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "timer-preset-editor", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "panel-header", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: selectedTimer ? "Edit timer" : "Create timer" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "scene-status", children: timerMessage })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "Name" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { value: timerName, onChange: (event) => setTimerName(event.target.value), maxLength: 120 })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "Mode" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("select", { value: timerMode, onChange: (event) => setTimerMode(event.target.value), children: [
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "countdown", children: "Countdown" }),
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "elapsed", children: "Elapsed" })
+              ] })
+            ] }),
+            timerMode === "countdown" && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "scene-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "Duration \xB7 seconds" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { type: "number", min: 1, max: 86400, value: timerSeconds, onChange: (event) => setTimerSeconds(Number(event.target.value)) })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "timer-preset-footer", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button danger", disabled: timerBusy || !selectedTimer, onClick: () => {
+                void removeTimer();
+              }, children: "Delete" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "action-button live", disabled: timerBusy || !timerName.trim(), onClick: () => {
+                void saveTimer();
+              }, children: timerBusy ? "Working\u2026" : "Save Timer" })
+            ] })
+          ] })
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "osc-input-panel panel", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("header", { className: "osc-input-header", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "panel-eyebrow", children: "DEVICE CONTROL" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "OSC Input" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { children: "Map incoming OSC button messages to cue actions or saved macros." })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: `output-tile-status ${oscInputStatus.active ? "online" : oscInputStatus.error ? "warning" : "offline"}`, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: `connected-dot ${oscInputStatus.active ? "online" : oscInputStatus.error ? "warning" : "offline"}` }),
+            oscInputStatus.active ? `Listening \xB7 ${oscInputStatus.host}:${oscInputStatus.port}` : oscInputStatus.error ? "Listener error" : "Stopped"
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "osc-input-options", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "UDP port" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { type: "number", min: 1024, max: 65535, value: oscInputConfig.port, onChange: (event) => setOscInputConfig((current) => ({ ...current, port: Number(event.target.value) })) })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "settings-stage-toggle", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { type: "checkbox", checked: oscInputConfig.allowLan, onChange: (event) => setOscInputConfig((current) => ({ ...current, allowLan: event.target.checked })) }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "Allow OSC from this local network" })
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "osc-input-mappings", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "Address mappings" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", disabled: oscInputConfig.mappings.length >= 64, onClick: () => setOscInputConfig((current) => ({ ...current, mappings: [...current.mappings, { id: `osc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, address: `/worship/custom${current.mappings.length + 1}`, action: "cue.next" }] })), children: "+ Add mapping" })
+          ] }),
+          oscInputConfig.mappings.map((rule, index) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "osc-input-mapping", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { "aria-label": `OSC address ${index + 1}`, value: rule.address, placeholder: "/worship/cue/next", onChange: (event) => updateOscRule(index, { address: event.target.value }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("select", { "aria-label": `OSC action ${index + 1}`, value: rule.action, onChange: (event) => updateOscRule(index, { action: event.target.value }), children: [
+              !oscInputActions.some((action) => action.value === rule.action) && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("option", { value: rule.action, children: [
+                "Unavailable action \xB7 ",
+                rule.action
+              ] }),
+              oscInputActions.map((action) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: action.value, children: action.label }, action.value))
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "text-button danger", "aria-label": `Remove OSC mapping ${index + 1}`, onClick: () => setOscInputConfig((current) => ({ ...current, mappings: current.mappings.filter((_, ruleIndex) => ruleIndex !== index) })), children: "Remove" })
+          ] }, rule.id)),
+          !oscInputConfig.mappings.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "automation-empty", children: "Add an OSC address before starting the listener." })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "osc-input-footer", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "scene-status", children: oscInputMessage || (oscInputStatus.active ? `${oscInputStatus.mappingCount} active mapping${oscInputStatus.mappingCount === 1 ? "" : "s"}` : "OSC input is disabled until started.") }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", disabled: oscInputBusy || !oscInputConfig.mappings.length, onClick: () => {
+              void applyOscInputConfig(true);
+            }, children: oscInputBusy ? "Applying\u2026" : oscInputStatus.active ? "Apply & Restart" : "Save & Start" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button danger", disabled: oscInputBusy || !oscInputConfig.enabled && !oscInputStatus.active, onClick: () => {
+              void applyOscInputConfig(false);
+            }, children: "Stop Listener" })
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { className: "osc-input-security-note", children: "OSC uses unauthenticated UDP. It binds to this computer only by default; enabling local-network access exposes mapped actions to devices on your LAN. No-argument messages or first-argument values 1, true, on, or press trigger. Release/zero and other numeric values are ignored, with a 120 ms per-address repeat limit." })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "osc-feedback-panel panel", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("header", { className: "osc-input-header", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "panel-eyebrow", children: "DEVICE STATUS" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "OSC Feedback" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { children: "Send output title, mode, role, and cue changes to an OSC receiver." })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "settings-stage-toggle", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { type: "checkbox", checked: oscInputConfig.feedback.enabled, onChange: (event) => setOscInputConfig((current) => ({ ...current, feedback: { ...current.feedback, enabled: event.target.checked } })) }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "Enable feedback" })
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "osc-feedback-fields", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "Receiver host" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { value: oscInputConfig.feedback.host, onChange: (event) => setOscInputConfig((current) => ({ ...current, feedback: { ...current.feedback, host: event.target.value } })), placeholder: "127.0.0.1" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "UDP port" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { type: "number", min: 1, max: 65535, value: oscInputConfig.feedback.port, onChange: (event) => setOscInputConfig((current) => ({ ...current, feedback: { ...current.feedback, port: Number(event.target.value) } })) })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "Address prefix" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { value: oscInputConfig.feedback.addressPrefix, onChange: (event) => setOscInputConfig((current) => ({ ...current, feedback: { ...current.feedback, addressPrefix: event.target.value } })), placeholder: "/worship" })
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "osc-input-footer", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "scene-status", children: oscFeedbackMessage || (oscInputConfig.feedback.enabled ? "Feedback sends only when output status changes." : "OSC feedback is disabled.") }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", disabled: oscFeedbackBusy, onClick: () => {
+              void saveOscFeedbackConfig();
+            }, children: oscFeedbackBusy ? "Saving\u2026" : "Save Feedback" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", disabled: oscFeedbackBusy || !oscInputConfig.feedback.enabled, onClick: () => {
+              void sendOscFeedbackTest();
+            }, children: oscFeedbackBusy ? "Sending\u2026" : "Save & Send Test" })
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("small", { className: "osc-input-security-note", children: [
+          "Addresses: ",
+          oscInputConfig.feedback.addressPrefix || "/worship",
+          "/output/<id>/{title,mode,role,cue}. The test message uses ",
+          oscInputConfig.feedback.addressPrefix || "/worship",
+          "/test."
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "midi-input-panel panel", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("header", { className: "osc-input-header", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "panel-eyebrow", children: "DEVICE CONTROL" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "MIDI Input" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { children: "Map a connected controller\u2019s notes, control changes, or program changes to cue actions and saved macros." })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: `output-tile-status ${midiInputStatus.active ? "online" : midiInputStatus.error ? "warning" : "offline"}`, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: `connected-dot ${midiInputStatus.active ? "online" : midiInputStatus.error ? "warning" : "offline"}` }),
+            midiInputStatus.active ? `Listening \xB7 ${midiInputStatus.deviceName}` : midiInputStatus.error ? "Input unavailable" : midiInputConfig.enabled ? "Saved \xB7 stopped" : "Stopped"
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "midi-input-device-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "scene-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "Input device" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("select", { value: midiInputConfig.deviceId, onChange: (event) => {
+              const device = midiInputDevices.find((item) => item.id === event.target.value);
+              setMidiInputConfig((current) => ({ ...current, deviceId: event.target.value, deviceName: device?.name || "" }));
+            }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "", children: "Select a MIDI input" }),
+              midiInputConfig.deviceId && !midiInputDevices.some((device) => device.id === midiInputConfig.deviceId) && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("option", { value: midiInputConfig.deviceId, children: [
+                midiInputConfig.deviceName || "Saved MIDI input",
+                " \xB7 not connected"
+              ] }),
+              midiInputDevices.map((device) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("option", { value: device.id, children: [
+                device.name,
+                device.manufacturer ? ` \xB7 ${device.manufacturer}` : ""
+              ] }, device.id))
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", disabled: midiInputBusy, onClick: () => {
+            void discoverMidiInputs();
+          }, children: midiInputBusy ? "Connecting\u2026" : midiInputDevices.length ? "Refresh Inputs" : "Connect MIDI" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "midi-input-mappings", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "Button mappings" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", disabled: midiInputConfig.mappings.length >= 64, onClick: () => setMidiInputConfig((current) => ({ ...current, mappings: [...current.mappings, { id: `midi-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, messageType: "note", channel: 1, number: 60, action: "cue.next" }] })), children: "+ Add mapping" })
+          ] }),
+          midiInputConfig.mappings.map((rule, index) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "midi-input-mapping", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("select", { "aria-label": `MIDI message type ${index + 1}`, value: rule.messageType, onChange: (event) => updateMidiRule(index, { messageType: event.target.value }), children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "note", children: "Note-on" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "control-change", children: "Control change" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "program-change", children: "Program change" })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "Channel" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { "aria-label": `MIDI channel ${index + 1}`, type: "number", min: 0, max: 16, value: rule.channel, onChange: (event) => updateMidiRule(index, { channel: Number(event.target.value) }) })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "Number" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { "aria-label": `MIDI number ${index + 1}`, type: "number", min: 0, max: 127, value: rule.number, onChange: (event) => updateMidiRule(index, { number: Number(event.target.value) }) })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("select", { "aria-label": `MIDI action ${index + 1}`, value: rule.action, onChange: (event) => updateMidiRule(index, { action: event.target.value }), children: [
+              !midiInputActions.some((action) => action.value === rule.action) && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("option", { value: rule.action, children: [
+                "Unavailable action \xB7 ",
+                rule.action
+              ] }),
+              midiInputActions.map((action) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: action.value, children: action.label }, action.value))
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "text-button danger", "aria-label": `Remove MIDI mapping ${index + 1}`, onClick: () => setMidiInputConfig((current) => ({ ...current, mappings: current.mappings.filter((_, ruleIndex) => ruleIndex !== index) })), children: "Remove" })
+          ] }, rule.id)),
+          !midiInputConfig.mappings.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "automation-empty", children: "Connect a MIDI device, then add a note, CC, or program-change mapping." })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "osc-input-footer", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "scene-status", children: midiInputMessage || (midiInputStatus.active ? `${midiInputConfig.mappings.length} active mapping${midiInputConfig.mappings.length === 1 ? "" : "s"}` : "MIDI input remains stopped until you start it.") }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button", disabled: midiInputBusy || !midiInputConfig.deviceId || !midiInputConfig.mappings.length, onClick: () => {
+              void applyMidiInputConfig(true);
+            }, children: midiInputBusy ? "Starting\u2026" : midiInputStatus.active ? "Apply & Restart" : "Save & Start" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { className: "soft-button danger", disabled: midiInputBusy || !midiInputConfig.enabled && !midiInputStatus.active, onClick: () => {
+              void applyMidiInputConfig(false);
+            }, children: "Stop Input" })
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { className: "osc-input-security-note", children: "Web MIDI access is requested only after Connect MIDI is clicked. System Exclusive messages are not enabled. Note-off and zero-velocity note-on events are ignored; control changes trigger only when a value rises from zero, with a 120 ms repeat limit. Channel 0 matches all channels." })
+      ] })
+    ] });
+  };
+
+  // src/renderer/app/components/SettingsWorkspace.tsx
+  var import_react10 = __toESM(require_react());
+  var import_jsx_runtime12 = __toESM(require_jsx_runtime());
   var LAYERS = ["background", "media", "slide_content", "props_overlays", "announcements", "lower_thirds", "live_video", "alerts"];
   var LAYER_META = {
     background: { icon: "\u25FC", label: "background" },
@@ -16065,12 +20385,29 @@
     live_video: { icon: "\u25A3", label: "live video" },
     alerts: { icon: "!", label: "alerts" }
   };
+  var createSliceGrid = (columns, rows) => Array.from({ length: columns * rows }, (_, index) => {
+    const column = index % columns;
+    const row = Math.floor(index / columns);
+    const rect = { x: column * 100 / columns, y: row * 100 / rows, width: 100 / columns, height: 100 / rows };
+    return { id: `slice-${Date.now()}-${index}`, sourceRect: { ...rect }, targetRect: { ...rect } };
+  });
+  var fullFrameSlice = () => ({
+    id: `slice-${Date.now()}`,
+    sourceRect: { x: 0, y: 0, width: 100, height: 100 },
+    targetRect: { x: 0, y: 0, width: 100, height: 100 }
+  });
+  var audioLevelPercent = (value) => Math.round((Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1) * 100);
   var OUTPUT_IDS2 = [1, 2];
   var SettingsWorkspace = ({
     theme,
     outputConfigs,
     looks,
+    sceneLayerNames = [],
+    stageLayout,
+    remoteStatus,
     ndiEnabled,
+    ndiAvailable,
+    ndiReason,
     syncConnected,
     syncUrl,
     aspectRatio,
@@ -16083,6 +20420,7 @@
     displays,
     appVersion,
     activeOutputWindows,
+    shortcutProfileState,
     onSyncUrlChange,
     onConnectSync,
     onDisconnectSync,
@@ -16092,6 +20430,9 @@
     onSetActiveOutputId,
     onUpdateOutputConfig,
     onUpdateLook,
+    onUpdateStageLayout,
+    onEnableRemote,
+    onDisableRemote,
     onToggleNdi,
     onApplyPreset,
     onResetDisplay,
@@ -16099,9 +20440,85 @@
     onLogoImageChange,
     onPickLogoFile,
     onNotify,
-    onRefreshOutputWindows
+    onRefreshOutputWindows,
+    onSetActiveShortcutProfile,
+    onCreateShortcutProfile,
+    onRenameActiveShortcutProfile,
+    onDeleteActiveShortcutProfile,
+    onResetActiveShortcutProfile,
+    onUpdateShortcutBinding,
+    onRefreshSharedData
   }) => {
-    const [activeSettingsSection, setActiveSettingsSection] = import_react6.default.useState("display");
+    const [activeSettingsSection, setActiveSettingsSection] = import_react10.default.useState("display");
+    const [remotePort, setRemotePort] = import_react10.default.useState(remoteStatus.port || 9090);
+    const [remoteLanEnabled, setRemoteLanEnabled] = import_react10.default.useState(remoteStatus.lanEnabled);
+    const [recordingShortcut, setRecordingShortcut] = import_react10.default.useState(null);
+    const [shortcutError, setShortcutError] = import_react10.default.useState("");
+    const [sharedHistory, setSharedHistory] = import_react10.default.useState({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null });
+    const [sharedHistoryBusy, setSharedHistoryBusy] = import_react10.default.useState(false);
+    const refreshSharedHistory = import_react10.default.useCallback(async () => {
+      try {
+        const status2 = await window.worship?.sharedHistory?.getStatus?.();
+        if (status2) setSharedHistory(status2);
+      } catch (error) {
+        onNotify("Could not load edit history", String(error), "warn");
+      }
+    }, [onNotify]);
+    import_react10.default.useEffect(() => {
+      void refreshSharedHistory();
+    }, [refreshSharedHistory]);
+    const applySharedHistory = async (direction) => {
+      setSharedHistoryBusy(true);
+      try {
+        const next = await window.worship?.sharedHistory?.[direction]?.();
+        if (!next) throw new Error("Shared history controls are unavailable in this session.");
+        setSharedHistory(next);
+        try {
+          await onRefreshSharedData();
+        } catch (error) {
+          onNotify("Shared edit restored; view refresh failed", String(error), "warn");
+          return;
+        }
+        onNotify(direction === "undo" ? "Shared edit undone" : "Shared edit restored", "Songs, media, themes, and output settings have been refreshed.", "success");
+      } catch (error) {
+        await refreshSharedHistory();
+        onNotify(direction === "undo" ? "Could not undo shared edit" : "Could not redo shared edit", String(error), "warn");
+      } finally {
+        setSharedHistoryBusy(false);
+      }
+    };
+    import_react10.default.useEffect(() => {
+      setRemotePort(remoteStatus.port || 9090);
+      setRemoteLanEnabled(remoteStatus.lanEnabled);
+    }, [remoteStatus.port, remoteStatus.lanEnabled, remoteStatus.enabled]);
+    const activeShortcutProfile = shortcutProfileState.profiles.find((profile) => profile.id === shortcutProfileState.activeProfileId) || shortcutProfileState.profiles[0];
+    const shortcutLabels = {
+      livePreview: "Send current preview live",
+      previousCue: "Previous playlist cue in preview",
+      nextCue: "Next playlist cue in preview",
+      commandPalette: "Open command palette",
+      liveSongSlide: "Send current song slide live"
+    };
+    const recordShortcut = (action, event) => {
+      if (!recordingShortcut) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") {
+        setRecordingShortcut(null);
+        setShortcutError("");
+        return;
+      }
+      const binding = shortcutFromKeyboardEvent(event.nativeEvent);
+      if (!binding) return;
+      const conflict = SHORTCUT_ACTIONS.find((candidate) => candidate !== action && activeShortcutProfile?.bindings[candidate] === binding);
+      if (conflict) {
+        setShortcutError(`${shortcutDisplayName(binding)} is already assigned to ${shortcutLabels[conflict]}.`);
+        return;
+      }
+      onUpdateShortcutBinding(action, binding);
+      setRecordingShortcut(null);
+      setShortcutError("");
+    };
     const handleCreateOutput = async (displayId, fullScreen = false) => {
       if (window.worship?.outputs?.createWindow) {
         await window.worship.outputs.createWindow(displayId, fullScreen);
@@ -16141,6 +20558,7 @@
       { id: "appearance", label: "Appearance", icon: "palette" },
       { id: "hotkeys", label: "Hotkeys", icon: "console" },
       { id: "general", label: "General", icon: "settings" },
+      { id: "history", label: "Library History", icon: "console" },
       { id: "about", label: "About", icon: "info" }
     ];
     const scrollToSettings = (section) => {
@@ -16148,52 +20566,52 @@
       const target = document.getElementById(`settings-${section}`);
       target?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     };
-    return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "workspace-grid workspace-settings", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("aside", { className: "panel settings-navigation", "aria-label": "Settings sections", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "settings-navigation-header", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "panel-eyebrow", children: "CONFIGURATION" }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h2", { children: "Settings" }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { children: "Manage your presentation environment." })
+    return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "workspace-grid workspace-settings", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("aside", { className: "panel settings-navigation", "aria-label": "Settings sections", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-navigation-header", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "panel-eyebrow", children: "CONFIGURATION" }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h2", { children: "Settings" }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { children: "Manage your presentation environment." })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("nav", { className: "settings-nav-list", children: settingsNav.map((item) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: `settings-nav-item ${activeSettingsSection === item.id ? "active" : ""}`, onClick: () => scrollToSettings(item.id), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: item.icon, size: 15 }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: item.label }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "chevron", size: 13, className: "settings-nav-chevron" })
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("nav", { className: "settings-nav-list", children: settingsNav.map((item) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("button", { className: `settings-nav-item ${activeSettingsSection === item.id ? "active" : ""}`, onClick: () => scrollToSettings(item.id), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(AppIcon, { name: item.icon, size: 15 }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: item.label }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(AppIcon, { name: "chevron", size: 13, className: "settings-nav-chevron" })
         ] }, item.id)) }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "settings-nav-footer", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "connected-dot" }),
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-nav-footer", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "connected-dot" }),
           " Settings are saved locally"
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "settings-main-content", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "settings-header", id: "settings-display", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h1", { className: "settings-title", children: "Display Settings" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { className: "settings-subtitle", children: "Configure output canvas and screen geometry" })
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-main-content", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-header", id: "settings-display", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h1", { className: "settings-title", children: "Display Settings" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { className: "settings-subtitle", children: "Configure output canvas and screen geometry" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "settings-header-actions", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "soft-button", onClick: onResetDisplay, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "undo", size: 14 }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-header-actions", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("button", { className: "soft-button", onClick: onResetDisplay, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(AppIcon, { name: "undo", size: 14 }),
               " Reset to Default"
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "live-button", onClick: onApplyDisplayChanges, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "check", size: 14 }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("button", { className: "live-button", onClick: onApplyDisplayChanges, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(AppIcon, { name: "check", size: 14 }),
               " Apply Changes"
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
               "button",
               {
                 className: "soft-button",
                 onClick: () => handleCreateForDisplays(displays.filter((display) => !display.isPrimary).map((display) => display.id)),
                 children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "send", size: 14 }),
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(AppIcon, { name: "send", size: 14 }),
                   " Go Live on All Secondary"
                 ]
               }
             )
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("section", { className: "panel output-routing-cards settings-card-group", id: "settings-outputs", children: outputConfigs.map((output) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("section", { className: "panel output-routing-cards settings-card-group", id: "settings-outputs", children: outputConfigs.map((output) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
           "div",
           {
             className: `output-route-card settings-output-card ${output.active ? "active" : ""}`,
@@ -16202,19 +20620,19 @@
               outputConfigs.forEach((item) => onUpdateOutputConfig(item.id, { active: item.id === output.id }));
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "output-route-heading", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("strong", { children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "monitor", size: 14 }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "output-route-heading", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("strong", { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(AppIcon, { name: "monitor", size: 14 }),
                   " Output ",
                   output.id
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("small", { children: [
                   output.role,
                   " \xB7 ",
                   output.resolution
                 ] })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
                 "select",
                 {
                   className: "input settings-select",
@@ -16225,14 +20643,15 @@
                     onNotify("Output role changed", `Output ${output.id} is now ${role}`, "info");
                   },
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "primary", children: "Primary" }),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "extended", children: "Extended" }),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "stage", children: "Stage" })
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "primary", children: "Primary" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "extended", children: "Extended" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "stage", children: "Stage" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "key-fill", children: "Alpha / Key Fill" })
                   ]
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "toolbar-inline settings-window-actions", children: [
-                ["minimize", "maximize", "restore"].map((action) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "toolbar-inline settings-window-actions", children: [
+                ["minimize", "maximize", "restore"].map((action) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                   "button",
                   {
                     className: "soft-button",
@@ -16244,7 +20663,7 @@
                   },
                   action
                 )),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                   "button",
                   {
                     className: "soft-button",
@@ -16255,7 +20674,7 @@
                     children: "Full View"
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                   "button",
                   {
                     className: "soft-button",
@@ -16271,45 +20690,45 @@
           },
           output.id
         )) }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "panel settings-card-group settings-displays-section", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { children: "Detected Displays" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "panel settings-card-group settings-displays-section", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { children: "Detected Displays" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("small", { children: [
               displays.length,
               " display(s) found"
             ] })
           ] }),
-          displays.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { style: { padding: "12px 0", color: "var(--text-muted)", fontSize: "0.82rem" }, children: "No displays detected. Make sure your monitors are connected." }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "displays-grid", children: displays.map((display) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: `display-card ${display.isPrimary ? "primary" : ""}`, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "display-card-header", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: display.label }),
-              display.isPrimary && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "display-badge", children: "Primary" }),
-              display.internal && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "display-badge", children: "Built-in" })
+          displays.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { style: { padding: "12px 0", color: "var(--text-muted)", fontSize: "0.82rem" }, children: "No displays detected. Make sure your monitors are connected." }) : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "displays-grid", children: displays.map((display) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: `display-card ${display.isPrimary ? "primary" : ""}`, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "display-card-header", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("strong", { children: display.label }),
+              display.isPrimary && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "display-badge", children: "Primary" }),
+              display.internal && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "display-badge", children: "Built-in" })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "display-card-info", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "display-card-info", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
                 display.size.width,
                 "\xD7",
                 display.size.height
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
                 display.displayFrequency,
                 "Hz"
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
                 "Scale: ",
                 display.scaleFactor,
                 "x"
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "display-card-assign", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "Assigned outputs:" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "display-output-list", children: activeOutputWindows.filter((ow) => ow.displayId === display.id).length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: { color: "var(--text-muted)", fontSize: "0.75rem" }, children: "None" }) : activeOutputWindows.filter((ow) => ow.displayId === display.id).map((ow) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { className: "output-assign-chip", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "display-card-assign", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "Assigned outputs:" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "display-output-list", children: activeOutputWindows.filter((ow) => ow.displayId === display.id).length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { style: { color: "var(--text-muted)", fontSize: "0.75rem" }, children: "None" }) : activeOutputWindows.filter((ow) => ow.displayId === display.id).map((ow) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { className: "output-assign-chip", children: [
                 "Output ",
                 ow.id
               ] }, ow.id)) })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "display-card-actions", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "display-card-actions", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                 "button",
                 {
                   className: "soft-button",
@@ -16317,7 +20736,7 @@
                   children: "Go Live Here"
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                 "button",
                 {
                   className: "soft-button",
@@ -16328,30 +20747,30 @@
             ] })
           ] }, display.id)) })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "panel settings-card-group settings-output-windows-section", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { children: "Output Windows" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "panel settings-card-group settings-output-windows-section", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { children: "Output Windows" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("small", { children: [
               activeOutputWindows.length,
               " active"
             ] })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "output-window-list", children: activeOutputWindows.map((ow) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "output-window-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "output-window-info", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("strong", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "output-window-list", children: activeOutputWindows.map((ow) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "output-window-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "output-window-info", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("strong", { children: [
                 "Output ",
                 ow.id
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "output-window-display", children: displays.find((d) => d.id === ow.displayId)?.label || `Display ${ow.displayId}` })
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "output-window-display", children: displays.find((d) => d.id === ow.displayId)?.label || `Display ${ow.displayId}` })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               "select",
               {
                 className: "input",
                 value: ow.displayId,
                 onChange: (e) => handleAssignOutput(ow.id, Number(e.target.value)),
                 style: { minWidth: 180 },
-                children: displays.map((d) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("option", { value: d.id, children: [
+                children: displays.map((d) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("option", { value: d.id, children: [
                   d.label,
                   " (",
                   d.size.width,
@@ -16361,8 +20780,8 @@
                 ] }, d.id))
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "toolbar-inline", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "toolbar-inline", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                 "button",
                 {
                   className: "soft-button",
@@ -16373,7 +20792,7 @@
                   children: "Show"
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                 "button",
                 {
                   className: "soft-button",
@@ -16381,7 +20800,7 @@
                   children: "Fullscreen"
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
                 "select",
                 {
                   className: "input output-resize-select",
@@ -16395,19 +20814,19 @@
                     e.currentTarget.value = "";
                   },
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "", children: "Resize" }),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "1280x720", children: "1280x720" }),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "1600x900", children: "1600x900" }),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "1920x1080", children: "1920x1080" })
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "", children: "Resize" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "1280x720", children: "1280x720" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "1600x900", children: "1600x900" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "1920x1080", children: "1920x1080" })
                   ]
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button danger", onClick: () => handleDestroyOutput(ow.id), children: "Close" })
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "soft-button danger", onClick: () => handleDestroyOutput(ow.id), children: "Close" })
             ] })
           ] }, ow.id)) }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "output-window-actions", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: () => handleCreateOutput(void 0), children: "+ Add Output Window" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "output-window-actions", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "soft-button", onClick: () => handleCreateOutput(void 0), children: "+ Add Output Window" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               "button",
               {
                 className: "soft-button",
@@ -16417,13 +20836,13 @@
             )
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "panel settings-logo-panel settings-card-group", id: "settings-branding", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { children: "Logo Mode Image" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "Shown when LOGO button is pressed" })
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "panel settings-logo-panel settings-card-group", id: "settings-branding", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { children: "Logo Mode Image" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "Shown when LOGO button is pressed" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "logo-picker-row settings-logo-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "logo-preview", children: logoImage ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "logo-picker-row settings-logo-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "logo-preview", children: logoImage ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               "img",
               {
                 src: logoImage.startsWith("file://") || logoImage.startsWith("http") ? logoImage : `file://${logoImage}`,
@@ -16432,9 +20851,9 @@
                   e.currentTarget.style.display = "none";
                 }
               }
-            ) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "logo-placeholder", children: "No logo set" }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "settings-inline-stack", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+            ) : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "logo-placeholder", children: "No logo set" }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-inline-stack", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                 "input",
                 {
                   className: "input",
@@ -16443,31 +20862,50 @@
                   placeholder: "file://\u2026 or https://\u2026"
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: onPickLogoFile, children: "Browse\u2026" })
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "soft-button", onClick: onPickLogoFile, children: "Browse\u2026" })
             ] })
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "panel settings-looks-panel settings-card-group", id: "settings-appearance", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { children: "Per-Output Looks" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "8-layer compositor" })
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "panel settings-looks-panel settings-card-group", id: "settings-appearance", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { children: "Per-Output Looks" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "8-layer compositor" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "settings-looks-grid", children: OUTPUT_IDS2.map((id) => {
-            const look = looks[id] || { background: "#111111", template: "default", layers: ["slide_content"] };
-            return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "settings-look-card", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "output-route-heading settings-look-heading", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("strong", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-looks-grid", children: OUTPUT_IDS2.map((id) => {
+            const look = looks[id] || { background: "#111111", template: "default", layers: ["background", "media", "slide_content"] };
+            const crop = look.crop || {};
+            const safeArea = look.safeArea || {};
+            const edgeBlend = look.edgeBlend || {};
+            const transform = look.transform || {};
+            const slices = look.slices || [];
+            const audioMix = look.audio || {};
+            const busVolumes = audioMix.buses || {};
+            const updateAudioMix = (patch) => onUpdateLook(id, { audio: { ...audioMix, ...patch } });
+            const updateSliceRect = (sliceIndex, rectName, field, value) => {
+              const next = slices.map((slice, index) => {
+                if (index !== sliceIndex) return slice;
+                const rect = slice[rectName];
+                const minimum = field === "width" || field === "height" ? 1 : 0;
+                const maximum = field === "x" ? 100 - rect.width : field === "y" ? 100 - rect.height : field === "width" ? 100 - rect.x : 100 - rect.y;
+                const boundedValue = Math.round(Number.isFinite(value) ? Math.max(minimum, Math.min(maximum, value)) : minimum);
+                return { ...slice, [rectName]: { ...rect, [field]: boundedValue } };
+              });
+              onUpdateLook(id, { slices: next });
+            };
+            return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-look-card", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "output-route-heading settings-look-heading", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("strong", { children: [
                   "Output ",
                   id
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: (look.template || "default").replace("_", " ") })
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: (look.template || "default").replace("_", " ") })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "settings-look-row", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { className: "settings-look-label", children: "Background" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { className: "settings-look-label", children: "Template" })
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-look-row", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("label", { className: "settings-look-label", children: "Background" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("label", { className: "settings-look-label", children: "Template" })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "settings-look-row", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-look-row", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                   "input",
                   {
                     type: "color",
@@ -16476,25 +20914,217 @@
                     onChange: (event) => onUpdateLook(id, { background: event.target.value })
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
                   "select",
                   {
                     className: "input",
                     value: look.template || "default",
                     onChange: (event) => onUpdateLook(id, { template: event.target.value }),
                     children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "default", children: "Default" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "lower_thirds", children: "Lower Thirds" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "full", children: "Full" })
+                      /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "default", children: "Default" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "lower_thirds", children: "Lower Thirds" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "full", children: "Full" })
                     ]
                   }
                 )
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "settings-layer-grid", children: LAYERS.map((layer) => {
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-look-layer-caption", children: "Output mapping" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-output-map-grid", children: [
+                ["left", "right", "top", "bottom"].map((edge) => {
+                  const value = crop[edge] ?? 0;
+                  return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-output-map-control", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
+                      "Crop ",
+                      edge,
+                      " ",
+                      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("b", { children: [
+                        value,
+                        "%"
+                      ] })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+                      "input",
+                      {
+                        type: "range",
+                        min: 0,
+                        max: 40,
+                        value,
+                        onChange: (event) => onUpdateLook(id, { crop: { ...crop, [edge]: Number(event.target.value) } })
+                      }
+                    )
+                  ] }, edge);
+                }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-output-map-control", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
+                    "Scale ",
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("b", { children: [
+                      transform.scale ?? 100,
+                      "%"
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { type: "range", min: 50, max: 200, value: transform.scale ?? 100, onChange: (event) => onUpdateLook(id, { transform: { ...transform, scale: Number(event.target.value) } }) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-output-map-control", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
+                    "Horizontal offset ",
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("b", { children: [
+                      transform.offsetX ?? 0,
+                      "%"
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { type: "range", min: -50, max: 50, value: transform.offsetX ?? 0, onChange: (event) => onUpdateLook(id, { transform: { ...transform, offsetX: Number(event.target.value) } }) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-output-map-control", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
+                    "Vertical offset ",
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("b", { children: [
+                      transform.offsetY ?? 0,
+                      "%"
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { type: "range", min: -50, max: 50, value: transform.offsetY ?? 0, onChange: (event) => onUpdateLook(id, { transform: { ...transform, offsetY: Number(event.target.value) } }) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-output-map-control", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: "Rotation" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
+                    "select",
+                    {
+                      className: "input",
+                      value: transform.rotation ?? 0,
+                      onChange: (event) => onUpdateLook(id, { transform: { ...transform, rotation: Number(event.target.value) } }),
+                      children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: 0, children: "0\xB0" }),
+                        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: 90, children: "90\xB0" }),
+                        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: 180, children: "180\xB0" }),
+                        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: 270, children: "270\xB0" })
+                      ]
+                    }
+                  )
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-look-layer-caption", children: "Title-safe guide \xB7 preview only" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-output-map-grid", children: ["left", "right", "top", "bottom"].map((edge) => {
+                const value = safeArea[edge] ?? 5;
+                return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-output-map-control", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
+                    "Safe ",
+                    edge,
+                    " ",
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("b", { children: [
+                      value,
+                      "%"
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+                    "input",
+                    {
+                      type: "range",
+                      min: 0,
+                      max: 20,
+                      value,
+                      onChange: (event) => onUpdateLook(id, { safeArea: { ...safeArea, [edge]: Number(event.target.value) } })
+                    }
+                  )
+                ] }, edge);
+              }) }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-look-layer-caption", children: "Projector edge feather \xB7 black blend" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-output-map-grid", children: ["left", "right", "top", "bottom"].map((edge) => {
+                const value = edgeBlend[edge] ?? 0;
+                return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-output-map-control", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
+                    "Blend ",
+                    edge,
+                    " ",
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("b", { children: [
+                      value,
+                      "%"
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+                    "input",
+                    {
+                      type: "range",
+                      min: 0,
+                      max: 30,
+                      value,
+                      onChange: (event) => onUpdateLook(id, { edgeBlend: { ...edgeBlend, [edge]: Number(event.target.value) } })
+                    }
+                  )
+                ] }, edge);
+              }) }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-look-layer-caption", children: "Output slices" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-slice-actions", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "soft-button", onClick: () => onUpdateLook(id, { slices: createSliceGrid(2, 1) }), children: "2 \xD7 1" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "soft-button", onClick: () => onUpdateLook(id, { slices: createSliceGrid(2, 2) }), children: "2 \xD7 2" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "soft-button", onClick: () => onUpdateLook(id, { slices: [...slices, fullFrameSlice()] }), children: "+ Add slice" }),
+                slices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "text-button", onClick: () => onUpdateLook(id, { slices: [] }), children: "Clear" })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { className: "settings-slice-help", children: "Each source rectangle is mapped into its target rectangle. Values use percentages; later slices draw above earlier ones." }),
+              slices.map((slice, sliceIndex) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("details", { className: "settings-slice-editor", open: sliceIndex === 0, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("summary", { children: [
+                  "Slice ",
+                  sliceIndex + 1
+                ] }),
+                ["sourceRect", "targetRect"].map((rectName) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-slice-rect", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("strong", { children: rectName === "sourceRect" ? "Source region" : "Target region" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-slice-fields", children: ["x", "y", "width", "height"].map((field) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: field }),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+                      "input",
+                      {
+                        className: "input",
+                        type: "number",
+                        min: field === "width" || field === "height" ? 1 : 0,
+                        max: field === "x" || field === "y" ? 99 : 100,
+                        value: slice[rectName][field],
+                        onChange: (event) => updateSliceRect(sliceIndex, rectName, field, Number(event.target.value))
+                      }
+                    )
+                  ] }, field)) })
+                ] }, rectName)),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "text-button danger", onClick: () => onUpdateLook(id, { slices: slices.filter((_, index) => index !== sliceIndex) }), children: "Remove slice" })
+              ] }, slice.id || sliceIndex)),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-look-layer-caption", children: "Audio routing and mix" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-output-map-grid settings-audio-mix-grid", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-audio-route-toggle", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
+                    "Route audio to output ",
+                    id,
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("b", { children: audioMix.enabled === false ? "Muted" : "On" })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { type: "checkbox", checked: audioMix.enabled !== false, onChange: (event) => updateAudioMix({ enabled: event.target.checked }) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-output-map-control", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
+                    "Master level ",
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("b", { children: [
+                      audioLevelPercent(audioMix.masterVolume),
+                      "%"
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { type: "range", min: 0, max: 100, value: audioLevelPercent(audioMix.masterVolume), onChange: (event) => updateAudioMix({ masterVolume: Number(event.target.value) / 100 }) })
+                ] }),
+                AUDIO_BUSES.map((bus) => {
+                  const level = audioLevelPercent(busVolumes[bus]);
+                  return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-output-map-control", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
+                      bus.charAt(0).toUpperCase() + bus.slice(1),
+                      " bus ",
+                      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("b", { children: [
+                        level,
+                        "%"
+                      ] })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { type: "range", min: 0, max: 100, value: level, onChange: (event) => updateAudioMix({ buses: { ...busVolumes, [bus]: Number(event.target.value) / 100 } }) })
+                  ] }, bus);
+                })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { className: "settings-slice-help", children: "Scene audio follows its assigned bus; program is the default. This mix also controls audio embedded in video clips. Operator monitors stay silent." }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-layer-grid", children: LAYERS.map((layer) => {
                 const enabled = (look.layers || []).includes(layer);
                 const meta = LAYER_META[layer] || { icon: "&bull;", label: layer.replace("_", " ") };
-                return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: `settings-layer-chip ${enabled ? "active" : ""}`, title: meta.label, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: `settings-layer-chip ${enabled ? "active" : ""}`, title: meta.label, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                     "input",
                     {
                       type: "checkbox",
@@ -16505,59 +21135,182 @@
                       }
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "settings-layer-icon", children: meta.icon }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: meta.label })
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "settings-layer-icon", children: meta.icon }),
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: meta.label })
                 ] }, layer);
-              }) })
+              }) }),
+              sceneLayerNames.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(import_jsx_runtime12.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-look-layer-caption", children: [
+                  "Scene layers \xB7 output ",
+                  id
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-layer-grid", children: sceneLayerNames.map((layerName) => {
+                  const enabled = look.sceneLayers ? look.sceneLayers.includes(layerName) : true;
+                  return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: `settings-layer-chip ${enabled ? "active" : ""}`, title: layerName, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+                      "input",
+                      {
+                        type: "checkbox",
+                        checked: enabled,
+                        onChange: () => {
+                          const current = look.sceneLayers || sceneLayerNames;
+                          const next = enabled ? current.filter((name) => name !== layerName) : [...current, layerName];
+                          onUpdateLook(id, { sceneLayers: next });
+                        }
+                      }
+                    ),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "settings-layer-icon", children: "\u25A7" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: layerName })
+                  ] }, layerName);
+                }) })
+              ] })
             ] }, id);
           }) })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "panel settings-sync-panel settings-card-group", id: "settings-general", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { children: "Sync" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { className: syncConnected ? "text-success" : "text-muted", children: syncConnected ? "Connected" : "Disconnected" })
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "panel settings-stage-layout settings-card-group", id: "settings-stage-layout", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { children: "Stage Display Layout" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "Output 3 \xB7 stage-only content" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "settings-sync-inline", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-              "input",
-              {
-                className: "input",
-                value: syncUrl,
-                onChange: (e) => onSyncUrlChange(e.target.value),
-                placeholder: "ws://host:9090"
-              }
-            ),
-            !syncConnected ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: onConnectSync, children: "Connect" }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: onDisconnectSync, children: "Disconnect" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: `settings-sync-status ${syncConnected ? "online" : "offline"}`, children: syncConnected ? "ONLINE" : "OFFLINE" })
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { className: "settings-stage-description", children: "Choose the information shown to musicians and operators. These fields are sent only to outputs assigned the Stage role." }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "settings-stage-toggles", children: [
+            ["showCurrent", "Current lyrics / slide"],
+            ["showChords", "Song chords"],
+            ["showNext", "Next cue"],
+            ["showNotes", "Cue notes"],
+            ["showMessage", "Stage messages"],
+            ["showClock", "Clock"],
+            ["showTimer", "Countdown timer"]
+          ].map(([key, label]) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-stage-toggle", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { type: "checkbox", checked: Boolean(stageLayout[key]), onChange: (event) => onUpdateStageLayout({ [key]: event.target.checked }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: label })
+          ] }, key)) }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-stage-scale", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
+              "Text scale \xB7 ",
+              Math.round(stageLayout.fontScale * 100),
+              "%"
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { type: "range", min: 60, max: 150, value: Math.round(stageLayout.fontScale * 100), onChange: (event) => onUpdateStageLayout({ fontScale: Number(event.target.value) / 100 }) })
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "panel settings-hotkeys-panel settings-card-group", id: "settings-hotkeys", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "panel-eyebrow", children: "OPERATOR SPEED" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { children: "Hotkeys" })
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "Built-in shortcuts" })
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "panel settings-sync-panel settings-remote-panel settings-card-group", id: "settings-general", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { children: "Paired Remote Control" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { className: remoteStatus.enabled ? "text-success" : "text-muted", children: remoteStatus.enabled ? "Enabled" : "Disabled" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "hotkey-grid", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "hotkey-item", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("kbd", { children: "Enter" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Send current preview live" })
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { className: "settings-stage-description", children: "Remote access starts disabled. It binds to this computer only unless you explicitly enable LAN access. Each role has a separate token; only the operator token can control cues or access the control API." }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-remote-controls", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-stage-toggle", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: "Port" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { className: "input", type: "number", min: 1024, max: 65535, value: remotePort, onChange: (event) => setRemotePort(Number(event.target.value)) })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "hotkey-item", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("kbd", { children: "Ctrl K" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Open command palette" })
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { className: "settings-stage-toggle", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { type: "checkbox", checked: remoteLanEnabled, onChange: (event) => setRemoteLanEnabled(event.target.checked) }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: "Allow access from this local network" })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "hotkey-item", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("kbd", { children: "Double-click" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Load a slide and send it live" })
+            remoteLanEnabled && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { className: "remote-network-note", children: "LAN access uses unencrypted HTTP/WebSocket. Enable it only on a trusted network." }),
+            remoteStatus.enabled ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(import_jsx_runtime12.Fragment, { children: [
+              (remotePort !== remoteStatus.port || remoteLanEnabled !== remoteStatus.lanEnabled) && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "soft-button", onClick: () => onEnableRemote({ port: remotePort, lanEnabled: remoteLanEnabled }), children: "Apply Remote Settings" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "soft-button danger", onClick: onDisableRemote, children: "Disable Remote Control" })
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("button", { className: "action-button live", onClick: () => onEnableRemote({ port: remotePort, lanEnabled: remoteLanEnabled }), children: [
+              "Enable ",
+              remoteLanEnabled ? "LAN" : "Local",
+              " Remote Control"
+            ] })
+          ] }),
+          remoteStatus.enabled && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "remote-pairing-card", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("strong", { children: "Operator token \xB7 Remote API" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("code", { children: remoteStatus.roleTokens.operator || remoteStatus.token })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("strong", { children: "Stage view token \xB7 Read only" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("code", { children: remoteStatus.roleTokens.stage })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("strong", { children: "Monitor token \xB7 Read only" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("code", { children: remoteStatus.roleTokens.monitor })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "remote-address-list", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("strong", { children: "Open on your phone" }),
+              (remoteStatus.lanEnabled ? remoteStatus.addresses.map((address) => `http://${address}:${remoteStatus.port}`) : [`http://127.0.0.1:${remoteStatus.port}`]).map((url) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("a", { href: url, target: "_blank", rel: "noreferrer", children: url }, url))
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "remote-api-help", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("strong", { children: "Local API v1" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("code", { children: "GET /api/v1/state" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("code", { children: "GET /api/v1/macros" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("code", { children: "POST /api/v1/control \xB7 Authorization: Bearer <pairing token>" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "Control JSON actions: cue.next, cue.previous, cue.live, macro.run:ID, output.black, output.logo, output.clear, timer.start:300, timer.stop, stage.message:TEXT. Macro lookup lists the active project." })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "remote-api-help", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("strong", { children: [
+                "Browser output \xB7 Output ",
+                activeOutputId
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "Open a read-only audience or stage output in a browser. Pair with the monitor token for audience output or the stage token for stage-only output. Media files are served only while referenced by that output's live state." }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "remote-address-list", children: (remoteStatus.lanEnabled && remoteStatus.addresses.length ? remoteStatus.addresses : ["127.0.0.1"]).map((address) => {
+                const url = `http://${address}:${remoteStatus.port}/browser-output?out=${activeOutputId}`;
+                return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("a", { href: url, target: "_blank", rel: "noreferrer", children: url }, url);
+              }) })
             ] })
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "panel canvas-layout-section settings-card-group", id: "settings-canvas", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "canvas-layout-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "canvas-layout-title", children: "Canvas Layout" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "ratio-chip-group", children: ["16:9", "4:3", "21:9", "FREE"].map((ratio) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "panel settings-card-group", id: "settings-history", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { children: "Shared Library & Output History" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "Separate from project slide history" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { className: "settings-stage-description", children: "Undo and redo saved changes to songs and sections, media files and folders, themes, and global output configuration. Project playlists, slides, Looks, timers, and stage layouts keep their project history in Scene Designer." }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "settings-remote-controls", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("button", { className: "soft-button", onClick: () => void applySharedHistory("undo"), disabled: !sharedHistory.canUndo || sharedHistoryBusy, title: sharedHistory.undoLabel ? `Undo: ${sharedHistory.undoLabel}` : "No shared edit to undo", children: [
+              "Undo shared edit",
+              sharedHistory.undoLabel ? ` \xB7 ${sharedHistory.undoLabel}` : ""
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("button", { className: "soft-button", onClick: () => void applySharedHistory("redo"), disabled: !sharedHistory.canRedo || sharedHistoryBusy, title: sharedHistory.redoLabel ? `Redo: ${sharedHistory.redoLabel}` : "No shared edit to redo", children: [
+              "Redo shared edit",
+              sharedHistory.redoLabel ? ` \xB7 ${sharedHistory.redoLabel}` : ""
+            ] })
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "panel settings-hotkeys-panel settings-card-group", id: "settings-hotkeys", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "panel-eyebrow", children: "OPERATOR SPEED" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { children: "Hotkeys" })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "Saved shortcut profiles" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "shortcut-profile-toolbar", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("select", { className: "input", "aria-label": "Active shortcut profile", value: shortcutProfileState.activeProfileId, onChange: (event) => onSetActiveShortcutProfile(event.target.value), children: shortcutProfileState.profiles.map((profile) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: profile.id, children: profile.name }, profile.id)) }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { className: "input shortcut-profile-name", "aria-label": "Shortcut profile name", maxLength: 48, value: activeShortcutProfile?.name || "", onChange: (event) => onRenameActiveShortcutProfile(event.target.value) }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "soft-button", onClick: onCreateShortcutProfile, children: "New profile" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "soft-button", onClick: onResetActiveShortcutProfile, children: "Reset keys" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "soft-button danger", disabled: shortcutProfileState.profiles.length < 2, onClick: onDeleteActiveShortcutProfile, children: "Delete profile" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "hotkey-grid shortcut-binding-grid", children: SHORTCUT_ACTIONS.map((action) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "shortcut-binding-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: shortcutLabels[action] }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("kbd", { children: shortcutDisplayName(activeShortcutProfile?.bindings[action] || "") }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+              "button",
+              {
+                className: `soft-button ${recordingShortcut === action ? "recording" : ""}`,
+                onClick: () => {
+                  setRecordingShortcut(action);
+                  setShortcutError("");
+                },
+                onKeyDown: (event) => recordShortcut(action, event),
+                children: recordingShortcut === action ? "Press a key \xB7 Esc cancels" : "Change"
+              }
+            )
+          ] }, action)) }),
+          shortcutError && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "shortcut-profile-error", role: "status", children: shortcutError }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { className: "shortcut-profile-help", children: "Shortcuts are saved on this computer. Mod means Ctrl on Windows and Linux, or Command on macOS. Editable fields ignore navigation and live shortcuts." })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "panel canvas-layout-section settings-card-group", id: "settings-canvas", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "canvas-layout-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "canvas-layout-title", children: "Canvas Layout" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ratio-chip-group", children: ["16:9", "4:3", "21:9", "FREE"].map((ratio) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               "button",
               {
                 className: `ratio-chip ${aspectRatio === ratio ? "active" : ""}`,
@@ -16567,38 +21320,38 @@
               ratio
             )) })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "canvas-visualizer", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "canvas-visualizer", children: /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
             "div",
             {
               className: "canvas-display-rect",
               style: { aspectRatio: aspectRatio === "4:3" ? "4/3" : aspectRatio === "21:9" ? "21/9" : "16/9" },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { className: "canvas-active-pill", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dot", style: { width: 6, height: 6, borderRadius: "50%", background: "var(--tertiary)" } }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { className: "canvas-active-pill", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dot", style: { width: 6, height: 6, borderRadius: "50%", background: "var(--tertiary)" } }),
                   " ACTIVE OUTPUT"
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { className: "canvas-display-label", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { className: "canvas-display-label", children: [
                   "Output ",
                   activeOutputId
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "canvas-display-res", children: outputResolution.replace("x", " \xD7 ") }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "canvas-handle tl" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "canvas-handle tc" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "canvas-handle tr" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "canvas-handle ml" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "canvas-handle mr" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "canvas-handle bl" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "canvas-handle bc" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "canvas-handle br" })
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "canvas-display-res", children: outputResolution.replace("x", " \xD7 ") }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "canvas-handle tl" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "canvas-handle tc" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "canvas-handle tr" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "canvas-handle ml" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "canvas-handle mr" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "canvas-handle bl" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "canvas-handle bc" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "canvas-handle br" })
               ]
             }
           ) })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("aside", { className: "panel dimensions-panel", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dimensions-title", children: "Dimensions" }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dimension-field", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Resolution" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dimension-input-row", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("aside", { className: "panel dimensions-panel", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "dimensions-title", children: "Dimensions" }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "dimension-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("label", { children: "Resolution" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "dimension-input-row", children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               "input",
               {
                 value: outputResolution,
@@ -16609,91 +21362,94 @@
               }
             ) })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dimension-field", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Aspect Ratio" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dimension-input-row", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("select", { value: aspectRatio, onChange: (e) => onSetAspectRatio(e.target.value), children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "16:9", children: "16:9 Widescreen" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "4:3", children: "4:3 Standard" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "21:9", children: "21:9 Ultrawide" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "FREE", children: "Free" })
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "dimension-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("label", { children: "Aspect Ratio" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "dimension-input-row", children: /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("select", { value: aspectRatio, onChange: (e) => onSetAspectRatio(e.target.value), children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "16:9", children: "16:9 Widescreen" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "4:3", children: "4:3 Standard" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "21:9", children: "21:9 Ultrawide" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: "FREE", children: "Free" })
             ] }) })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "overscan-slider", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "slider-row", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "slider-label", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Overscan" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "overscan-slider", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "slider-row", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "slider-label", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: "Overscan" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
                   overscanPercent,
                   "%"
                 ] })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "range", min: 0, max: 20, value: overscanPercent, onChange: (e) => onSetOverscanPercent(Number(e.target.value)) })
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { type: "range", min: 0, max: 20, value: overscanPercent, onChange: (e) => onSetOverscanPercent(Number(e.target.value)) })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "overscan-labels", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "0%" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "20%" })
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "overscan-labels", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: "0%" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: "20%" })
             ] })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "hardware-card", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "hardware-card-title", children: "Output Hardware" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "hardware-card-content", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "hardware-icon", children: "\u{1F5A5}" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "hardware-info", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: outputHardware }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "SDI Out 1 \u2022 60fps \u2022 10-bit" })
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "hardware-card", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "hardware-card-title", children: "Output Hardware" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "hardware-card-content", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "hardware-icon", children: "\u{1F5A5}" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "hardware-info", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("strong", { children: outputHardware || "Display output" }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "Electron display windows \u2022 Native capture hardware adapters are not available in this build" })
               ] })
             ] })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "preset-section", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Theme Presets" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "preset-grid", children: themePresets.slice(0, 6).map((preset) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "preset-chip", onClick: () => onApplyPreset(preset), children: preset.name }, preset.name)) })
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "preset-section", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("label", { children: "Theme Presets" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "preset-grid", children: themePresets.slice(0, 6).map((preset) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { className: "preset-chip", onClick: () => onApplyPreset(preset), children: preset.name }, preset.name)) })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "ndi-section", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "NDI Output" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ndi-section", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("label", { children: "NDI Output" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               "button",
               {
                 className: `soft-button full ${ndiEnabled ? "active" : ""}`,
                 onClick: onToggleNdi,
-                children: ndiEnabled ? "Disable NDI" : "Enable NDI"
+                disabled: !ndiAvailable,
+                title: ndiReason,
+                children: ndiEnabled ? "Disable NDI" : ndiAvailable ? "Enable NDI" : "NDI unavailable"
               }
-            )
+            ),
+            !ndiAvailable && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { className: "ndi-unavailable-reason", children: ndiReason })
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "panel about-panel settings-card-group", id: "settings-about", style: { gridColumn: "1 / -1" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { children: "About WorshipPresenter" }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "Application Information" })
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "panel about-panel settings-card-group", id: "settings-about", style: { gridColumn: "1 / -1" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "panel-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { children: "About WorshipPresenter" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "Application Information" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "about-content", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "about-info-grid", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "about-info-item", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "about-label", children: "Application" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "about-value", children: "WorshipPresenter" })
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "about-content", children: /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "about-info-grid", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "about-info-item", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "about-label", children: "Application" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "about-value", children: "WorshipPresenter" })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "about-info-item", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "about-label", children: "Version" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "about-value", children: appVersion || "1.0.0" })
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "about-info-item", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "about-label", children: "Version" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "about-value", children: appVersion || "1.0.0" })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "about-info-item", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "about-label", children: "Platform" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "about-value", children: navigator.platform || "Unknown" })
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "about-info-item", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "about-label", children: "Platform" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "about-value", children: navigator.platform || "Unknown" })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "about-info-item", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "about-label", children: "Display Configuration" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { className: "about-value", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "about-info-item", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "about-label", children: "Display Configuration" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { className: "about-value", children: [
                 displays.length,
                 " display(s) \xB7 ",
                 activeOutputWindows.length,
                 " output(s)"
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "about-info-item", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "about-label", children: "Brand" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "about-value", children: "Worship Presenter" })
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "about-info-item", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "about-label", children: "Brand" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "about-value", children: "Worship Presenter" })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "about-info-item", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "about-label", children: "Build" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "about-value", children: "Electron installer via npm run dist:win" })
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "about-info-item", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "about-label", children: "Build" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "about-value", children: "Electron installer via npm run dist:win" })
             ] })
           ] }) })
         ] })
@@ -16702,7 +21458,7 @@
   };
 
   // src/renderer/app/components/HelpWorkspace.tsx
-  var import_jsx_runtime11 = __toESM(require_jsx_runtime());
+  var import_jsx_runtime13 = __toESM(require_jsx_runtime());
   var bibleSources = [
     ["KJV", "Direct download in the app"],
     ["WEB", "Direct download in the app"],
@@ -16715,107 +21471,108 @@
     ["ESV", "Use the Crossway ESV API or import an authorized OSIS file"],
     ["Good News Translation", "Use API.Bible/DBL licensing or import an authorized OSIS file"]
   ];
-  var HelpWorkspace = ({ appVersion, displayCount, outputCount }) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "workspace-grid workspace-help", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "panel help-panel", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "panel-header", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "How To" }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: "Operator guide" })
+  var HelpWorkspace = ({ appVersion, displayCount, outputCount }) => /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "workspace-grid workspace-help", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("section", { className: "panel help-panel", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "panel-header", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("h3", { children: "How To" }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("small", { children: "Operator guide" })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "help-content", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "help-section", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: "Use A Projector Or External Display" }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("ol", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Connect the projector, monitor, or TV to the computer." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Open Settings and check Detected Displays." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Choose Go Live Here for one screen, or Go Live on All Secondary for every external screen." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Use Show if an output was hidden, Fullscreen for presentation mode, or Resize for a windowed preview." })
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "help-content", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "help-section", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("h2", { children: "Use A Projector Or External Display" }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("ol", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Connect the projector, monitor, or TV to the computer." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Open Settings and check Detected Displays." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Choose Go Live Here for one screen, or Go Live on All Secondary for every external screen." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Use Show if an output was hidden, Fullscreen for presentation mode, or Resize for a windowed preview." })
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "help-section", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: "Download Or Import Bibles" }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("ol", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Open Scripture, then Download Bible Online." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Use Download for direct public-domain/public-use sources." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "For restricted translations, use Source as a reminder that a publisher/API license is required." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Use Import OSIS Bible when you already have an authorized OSIS XML file." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Use Import EasyWorship EWB for readable EasyWorship Bible files. Protected or encrypted publisher files may still need an OSIS export or licensed API." })
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "help-section", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("h2", { children: "Download Or Import Bibles" }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("ol", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Open Scripture, then Download Bible Online." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Use Download for direct public-domain/public-use sources." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "For restricted translations, use Source as a reminder that a publisher/API license is required." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Use Import OSIS Bible when you already have an authorized OSIS XML file." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Use Import EasyWorship EWB for readable EasyWorship Bible files. Protected or encrypted publisher files may still need an OSIS export or licensed API." })
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "help-section", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: "Position And Resize Words" }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("ol", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Open Song Editor, then Background & Style." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Set Vertical Position to Top Half, Center, or Bottom Half." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Use Content Width and Content Height to resize the lyric or scripture text area." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Send Live to push the same positioning to projectors and output windows." })
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "help-section", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("h2", { children: "Position And Resize Words" }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("ol", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Open Song Editor, then Background & Style." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Set Vertical Position to Top Half, Center, or Bottom Half." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Use Content Width and Content Height to resize the lyric or scripture text area." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Send Live to push the same positioning to projectors and output windows." })
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "help-section", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: "Build An Installer" }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("ol", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Set the release number in package.json." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Run npm run build to compile the app." }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: "Run npm run dist:win to create the Windows installer in release." })
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "help-section", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("h2", { children: "Build An Installer" }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("ol", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Set the release number in package.json." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Run npm run build to compile the app." }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: "Run npm run dist:win to create the Windows installer in release." })
           ] })
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("aside", { className: "panel help-side-panel", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "panel-header", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "About" }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: "Version" })
+    /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("aside", { className: "panel help-side-panel", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "panel-header", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("h3", { children: "About" }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("small", { children: "Version" })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "about-info-grid help-about-grid", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "about-info-item", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "about-label", children: "Application" }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "about-value", children: "WorshipPresenter" })
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "about-info-grid help-about-grid", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "about-info-item", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "about-label", children: "Application" }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "about-value", children: "WorshipPresenter" })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "about-info-item", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "about-label", children: "Version" }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "about-value", children: appVersion || "1.1.0" })
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "about-info-item", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "about-label", children: "Version" }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "about-value", children: appVersion || "1.1.0" })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "about-info-item", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "about-label", children: "Displays" }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "about-value", children: displayCount })
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "about-info-item", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "about-label", children: "Displays" }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "about-value", children: displayCount })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "about-info-item", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "about-label", children: "Outputs" }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "about-value", children: outputCount })
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "about-info-item", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "about-label", children: "Outputs" }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "about-value", children: outputCount })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "help-source-list", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "Bible Sources" }),
-        bibleSources.map(([name, detail]) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "help-source-row", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("strong", { children: name }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: detail })
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "help-source-list", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("h3", { children: "Bible Sources" }),
+        bibleSources.map(([name, detail]) => /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "help-source-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("strong", { children: name }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { children: detail })
         ] }, name))
       ] })
     ] })
   ] });
 
   // src/renderer/app/components/CommandPalette.tsx
-  var import_react7 = __toESM(require_react());
-  var import_jsx_runtime12 = __toESM(require_jsx_runtime());
+  var import_react11 = __toESM(require_react());
+  var import_jsx_runtime14 = __toESM(require_jsx_runtime());
   var CommandPalette = ({ commands, onClose }) => {
-    const [query, setQuery] = import_react7.default.useState("");
-    const [selected, setSelected] = import_react7.default.useState(0);
-    const inputRef = import_react7.default.useRef(null);
-    const listRef = import_react7.default.useRef(null);
-    const filtered = import_react7.default.useMemo(() => {
+    const [query, setQuery] = import_react11.default.useState("");
+    const [selected, setSelected] = import_react11.default.useState(0);
+    const inputRef = import_react11.default.useRef(null);
+    const listRef = import_react11.default.useRef(null);
+    const filtered = import_react11.default.useMemo(() => {
       const q = query.toLowerCase().trim();
-      if (!q) return commands;
+      if (!q) return commands.filter((cmd) => !cmd.searchOnly);
+      const terms = q.split(/\s+/).filter(Boolean);
       return commands.filter((cmd) => {
         const hay = [cmd.label, cmd.description, cmd.category, ...cmd.keywords ?? []].join(" ").toLowerCase();
-        return hay.includes(q);
+        return terms.every((term) => hay.includes(term));
       });
     }, [commands, query]);
-    import_react7.default.useEffect(() => {
+    import_react11.default.useEffect(() => {
       setSelected(0);
     }, [query]);
-    import_react7.default.useEffect(() => {
+    import_react11.default.useEffect(() => {
       inputRef.current?.focus();
     }, []);
-    import_react7.default.useEffect(() => {
+    import_react11.default.useEffect(() => {
       const el = listRef.current?.querySelector(`[data-idx="${selected}"]`);
       el?.scrollIntoView({ block: "nearest" });
     }, [selected]);
@@ -16837,7 +21594,7 @@
         onClose();
       }
     };
-    const grouped = import_react7.default.useMemo(() => {
+    const grouped = import_react11.default.useMemo(() => {
       const map = /* @__PURE__ */ new Map();
       filtered.forEach((cmd, idx) => {
         const cat = cmd.category ?? "General";
@@ -16846,32 +21603,32 @@
       });
       return map;
     }, [filtered]);
-    return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "palette-backdrop", onClick: onClose, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "palette-panel", onClick: (e) => e.stopPropagation(), onKeyDown: handleKeyDown, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "palette-search-row", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "palette-search-icon", children: "\u2318" }),
-        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "palette-backdrop", onClick: onClose, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "palette-panel", onClick: (e) => e.stopPropagation(), onKeyDown: handleKeyDown, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "palette-search-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "palette-search-icon", children: "\u2318" }),
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
           "input",
           {
             ref: inputRef,
             className: "palette-input",
-            placeholder: "Type a command or search\u2026",
+            placeholder: "Search commands, songs, cues, and media\u2026",
             value: query,
             onChange: (e) => setQuery(e.target.value),
             autoComplete: "off",
             spellCheck: false
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("kbd", { className: "palette-esc-hint", onClick: onClose, children: "ESC" })
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("kbd", { className: "palette-esc-hint", onClick: onClose, children: "ESC" })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "palette-list", ref: listRef, children: [
-        filtered.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "palette-empty", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "palette-list", ref: listRef, children: [
+        filtered.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "palette-empty", children: [
           'No commands match "',
           query,
           '"'
         ] }),
-        Array.from(grouped.entries()).map(([cat, items]) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "palette-group", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "palette-category", children: cat }),
-          items.map(({ cmd, idx }) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
+        Array.from(grouped.entries()).map(([cat, items]) => /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "palette-group", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "palette-category", children: cat }),
+          items.map(({ cmd, idx }) => /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
             "button",
             {
               "data-idx": idx,
@@ -16879,26 +21636,26 @@
               onMouseEnter: () => setSelected(idx),
               onClick: () => execute(cmd),
               children: [
-                cmd.icon && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "palette-item-icon", children: cmd.icon }),
-                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "palette-item-label", children: cmd.label }),
-                cmd.description && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "palette-item-desc", children: cmd.description })
+                cmd.icon && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "palette-item-icon", children: cmd.icon }),
+                /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "palette-item-label", children: cmd.label }),
+                cmd.description && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "palette-item-desc", children: cmd.description })
               ]
             },
             cmd.id
           ))
         ] }, cat))
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "palette-footer", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("kbd", { children: "\u2191\u2193" }),
+      /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "palette-footer", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("span", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("kbd", { children: "\u2191\u2193" }),
           " navigate"
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("kbd", { children: "\u21B5" }),
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("span", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("kbd", { children: "\u21B5" }),
           " run"
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("kbd", { children: "Esc" }),
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("span", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("kbd", { children: "Esc" }),
           " close"
         ] })
       ] })
@@ -16906,26 +21663,26 @@
   };
 
   // src/renderer/app/components/Dialog.tsx
-  var import_react8 = __toESM(require_react());
-  var import_jsx_runtime13 = __toESM(require_jsx_runtime());
-  var DialogContext = import_react8.default.createContext(null);
+  var import_react12 = __toESM(require_react());
+  var import_jsx_runtime15 = __toESM(require_jsx_runtime());
+  var DialogContext = import_react12.default.createContext(null);
   var useDialog = () => {
-    const ctx = import_react8.default.useContext(DialogContext);
+    const ctx = import_react12.default.useContext(DialogContext);
     if (!ctx) throw new Error("useDialog must be used inside <DialogProvider>");
     return ctx;
   };
   var DialogProvider = ({ children }) => {
-    const [config, setConfig] = import_react8.default.useState(null);
-    const [inputValue, setInputValue] = import_react8.default.useState("");
-    const inputRef = import_react8.default.useRef(null);
-    const show = import_react8.default.useCallback(
+    const [config, setConfig] = import_react12.default.useState(null);
+    const [inputValue, setInputValue] = import_react12.default.useState("");
+    const inputRef = import_react12.default.useRef(null);
+    const show = import_react12.default.useCallback(
       (cfg) => new Promise((resolve) => {
         setInputValue(cfg.defaultValue ?? "");
         setConfig({ ...cfg, resolve });
       }),
       []
     );
-    import_react8.default.useEffect(() => {
+    import_react12.default.useEffect(() => {
       if (config && config.type === "prompt") {
         setTimeout(() => inputRef.current?.focus(), 60);
       }
@@ -16941,12 +21698,12 @@
         dismiss(config?.type === "prompt" ? inputValue : true);
       }
     };
-    return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(DialogContext.Provider, { value: { show }, children: [
+    return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(DialogContext.Provider, { value: { show }, children: [
       children,
-      config && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: "dialog-backdrop", role: "dialog", "aria-modal": "true", onKeyDown: handleKeyDown, tabIndex: -1, children: /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "dialog-panel", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: "dialog-title", children: config.title }),
-        config.message && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: "dialog-message", children: config.message }),
-        config.type === "prompt" && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+      config && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "dialog-backdrop", role: "dialog", "aria-modal": "true", onKeyDown: handleKeyDown, tabIndex: -1, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "dialog-panel", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "dialog-title", children: config.title }),
+        config.message && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "dialog-message", children: config.message }),
+        config.type === "prompt" && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
           "input",
           {
             ref: inputRef,
@@ -16963,8 +21720,8 @@
             autoFocus: true
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "dialog-actions", children: [
-          config.type !== "alert" && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "dialog-actions", children: [
+          config.type !== "alert" && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
             "button",
             {
               className: "soft-button",
@@ -16972,7 +21729,7 @@
               children: config.cancelLabel ?? "Cancel"
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
             "button",
             {
               className: `soft-button ${config.tone === "danger" ? "danger" : "primary"}`,
@@ -16986,8 +21743,13 @@
   };
 
   // src/renderer/app/index.tsx
-  var import_jsx_runtime14 = __toESM(require_jsx_runtime());
+  var import_jsx_runtime16 = __toESM(require_jsx_runtime());
   var OUTPUT_IDS3 = [1, 2];
+  var EMPTY_SHOW_CUES = [];
+  var cueAutoAdvanceSeconds = (cue) => {
+    const seconds = Number(cue.content.autoAdvanceSeconds);
+    return Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 3600 ? seconds : 0;
+  };
   var NOTE_INDEX = {
     C: 0,
     "C#": 1,
@@ -17008,6 +21770,15 @@
     B: 11
   };
   var NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  var SHORTCUT_PROFILE_STORAGE_KEY = "operator-shortcut-profiles";
+  var loadShortcutProfileState = () => {
+    try {
+      const saved = localStorage.getItem(SHORTCUT_PROFILE_STORAGE_KEY);
+      return saved ? normalizeShortcutProfileState(JSON.parse(saved)) : DEFAULT_SHORTCUT_PROFILE;
+    } catch {
+      return DEFAULT_SHORTCUT_PROFILE;
+    }
+  };
   var normalizeMediaAsset = (asset) => ({
     id: Number(asset?.id || 0),
     path: String(asset?.path || ""),
@@ -17019,6 +21790,8 @@
     { id: "console", label: "Console", icon: "console" },
     { id: "library", label: "Library", icon: "library" },
     { id: "editor", label: "Song Editor", icon: "editor" },
+    { id: "scenes", label: "Slide Designer", icon: "editor" },
+    { id: "automation", label: "Automation", icon: "settings" },
     { id: "scripture", label: "Scripture", icon: "scripture" },
     { id: "media", label: "Media", icon: "media" },
     { id: "settings", label: "Settings", icon: "settings" }
@@ -17027,6 +21800,8 @@
     console: { title: "Console", subtitle: "Control your worship experience" },
     library: { title: "Song Library", subtitle: "Manage and organize your worship songs" },
     editor: { title: "Song Editor", subtitle: "Create and edit your worship content" },
+    scenes: { title: "Slide Designer", subtitle: "Compose project slides with layers and media" },
+    automation: { title: "Automation", subtitle: "Build cue sequences and operator macros" },
     scripture: { title: "Bible", subtitle: "Display scripture with clarity and focus" },
     media: { title: "Media Assets", subtitle: "Manage images, videos, and backgrounds" },
     settings: { title: "Settings", subtitle: "Configure displays, outputs, and preferences" },
@@ -17043,14 +21818,342 @@
   };
   var stripChordMarkup = (text) => richTextToPlainText(text).replace(/\[([^\]]+)\]/g, "").replace(/\s+/g, " ").trim();
   var transposeChord = (chord, steps) => {
-    const match = chord.match(/^([A-G])([#b]?)(.*)$/);
-    if (!match) return chord;
-    const [, root2, accidental, suffix] = match;
-    const startIndex = NOTE_INDEX[`${root2}${accidental || ""}`];
-    if (startIndex == null) return chord;
-    return `${NOTE_NAMES[(startIndex + steps + 12) % 12]}${suffix || ""}`;
+    const transposeRoot = (value) => {
+      const match = value.match(/^([A-G])([#b]?)(.*)$/);
+      if (!match) return value;
+      const [, root2, accidental, suffix] = match;
+      const startIndex = NOTE_INDEX[`${root2}${accidental || ""}`];
+      if (startIndex == null) return value;
+      const nextIndex = ((startIndex + steps) % 12 + 12) % 12;
+      return `${NOTE_NAMES[nextIndex]}${suffix || ""}`;
+    };
+    const slash = chord.lastIndexOf("/");
+    if (slash > 0) {
+      const bass = chord.slice(slash + 1);
+      if (/^[A-G](?:#|b)?$/i.test(bass)) return `${transposeRoot(chord.slice(0, slash))}/${transposeRoot(bass)}`;
+    }
+    return transposeRoot(chord);
   };
   var transposeChordMarkup = (text, steps) => steps ? text.replace(/\[([^\]]+)\]/g, (_match, chord) => `[${transposeChord(chord, steps)}]`) : text;
+  var stageChordSequence = (text, steps) => {
+    const chords = Array.from(transposeChordMarkup(text, steps).matchAll(/\[([^\]]+)\]/g), (match) => match[1].trim()).filter((chord) => /^[A-G](?:#|b)?(?:maj|min|m|dim|aug|sus|add|no|[0-9]+|\/|[+#b()-])*$/i.test(chord));
+    return Array.from(new Set(chords)).join("  \xB7  ");
+  };
+  var splitPresentationText = (source, maxLines = 4, maxCharacters = 56) => {
+    const plain = richTextToPlainText(source).replace(/\[[^\]]+\]/g, "").replace(/\r\n?/g, "\n").trim();
+    if (!plain) return [];
+    const lines = [];
+    const paragraphs = plain.split(/\n{2,}/);
+    paragraphs.forEach((paragraph, paragraphIndex) => {
+      const paragraphLines = paragraph.split("\n").map((line) => line.trim()).filter(Boolean);
+      for (const line of paragraphLines) {
+        const words = line.split(/\s+/);
+        let wrapped = "";
+        for (const word of words) {
+          if (wrapped && `${wrapped} ${word}`.length > maxCharacters) {
+            lines.push(wrapped);
+            wrapped = word;
+          } else {
+            wrapped = wrapped ? `${wrapped} ${word}` : word;
+          }
+        }
+        if (wrapped) lines.push(wrapped);
+      }
+      if (paragraphIndex < paragraphs.length - 1) lines.push("");
+    });
+    const slides = [];
+    let current = [];
+    const flush = () => {
+      const text = current.join("\n").replace(/^\n+|\n+$/g, "");
+      if (text) slides.push(text);
+      current = [];
+    };
+    for (const line of lines) {
+      if (!line) {
+        if (current.length && current[current.length - 1] !== "" && current.length < maxLines) current.push("");
+        continue;
+      }
+      if (current.length >= maxLines) flush();
+      current.push(line);
+      if (current.length >= maxLines) flush();
+    }
+    flush();
+    return slides;
+  };
+  var createGeneratedTextScene = (args) => {
+    const canvas = { width: 1920, height: 1080 };
+    const background = typeof args.theme.bg === "string" ? args.theme.bg : "#101a2b";
+    const color = typeof args.theme.color === "string" ? args.theme.color : "#ffffff";
+    const fontFamily = typeof args.theme.fontFamily === "string" ? args.theme.fontFamily : "Manrope";
+    const configuredSize = Number(args.theme.fontSize) || 42;
+    const fontSize = Math.max(48, Math.min(82, Math.round(configuredSize * 1.45)));
+    const textAlign = args.theme.textAlign === "left" || args.theme.textAlign === "right" ? args.theme.textAlign : "center";
+    const elements = [];
+    if (args.reference) {
+      elements.push({
+        type: "scripture",
+        name: "Reference",
+        x: 150,
+        y: 100,
+        width: 1620,
+        height: 130,
+        rotation: 0,
+        visible: true,
+        locked: false,
+        opacity: 1,
+        content: { text: args.reference, color, fontFamily, fontSize: Math.max(30, Math.round(fontSize * 0.58)), fontWeight: 600, align: "center" }
+      });
+    }
+    elements.push({
+      type: args.kind === "scripture" ? "scripture" : "text",
+      name: args.kind === "song" ? "Lyrics" : "Passage",
+      x: 150,
+      y: args.reference ? 270 : 190,
+      width: 1620,
+      height: args.reference ? 650 : 720,
+      rotation: 0,
+      visible: true,
+      locked: false,
+      opacity: 1,
+      content: { text: args.text, color, fontFamily, fontSize, fontWeight: Number(args.theme.fontWeight) || 700, align: textAlign }
+    });
+    return {
+      version: 1,
+      projectId: args.projectId,
+      cueId: args.cueId,
+      title: args.title,
+      canvas,
+      theme: { ...args.theme, bg: background, color },
+      metadata: {
+        generatedBy: args.kind,
+        generatedSlideOrder: args.order,
+        generatedSlideIndex: args.slideIndex,
+        ...args.sectionId != null ? { generatedSectionId: args.sectionId } : {}
+      },
+      layers: [{ name: "Generated Content", visible: true, locked: false, opacity: 1, blendMode: "normal", elements }]
+    };
+  };
+  var createMediaScene = (args) => {
+    const canvas = { width: 1920, height: 1080 };
+    const type = args.mediaType === "video" ? "video" : args.mediaType === "audio" ? "audio" : "image";
+    const loop = args.playback?.loop ?? type === "video";
+    const requestedVolume = Number(args.playback?.volume ?? 1);
+    const requestedFadeIn = Number(args.playback?.fadeInMs ?? 0);
+    const requestedFadeOut = Number(args.playback?.fadeOutMs ?? 0);
+    const content = {
+      src: args.path,
+      fit: "cover",
+      loop,
+      muted: args.playback?.muted ?? type !== "audio",
+      playbackRate: args.playback?.playbackRate ?? 1,
+      volume: Number.isFinite(requestedVolume) ? Math.max(0, Math.min(1, requestedVolume)) : 1,
+      fadeInMs: Number.isFinite(requestedFadeIn) ? Math.max(0, Math.min(3e4, requestedFadeIn)) : 0,
+      fadeOutMs: Number.isFinite(requestedFadeOut) ? Math.max(0, Math.min(3e4, requestedFadeOut)) : 0,
+      ...type === "video" || type === "audio" ? { audioBus: args.playback?.audioBus ?? "program" } : {},
+      ...type === "video" ? {
+        countdownMode: args.playback?.countdownMode ?? "off",
+        countdownPosition: args.playback?.countdownPosition ?? "bottom-right"
+      } : {},
+      ...type === "audio" ? { controls: false } : {}
+    };
+    const { backgroundImage: _backgroundImage, ...theme } = args.theme;
+    return {
+      version: 1,
+      projectId: args.projectId,
+      cueId: args.cueId ?? null,
+      title: args.title,
+      canvas,
+      theme: { ...theme, bg: typeof theme.bg === "string" ? theme.bg : "#000000" },
+      metadata: { generatedBy: "media", mediaType: type },
+      layers: [{
+        name: "media",
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: "normal",
+        elements: [{
+          type,
+          name: args.title,
+          x: 0,
+          y: 0,
+          width: canvas.width,
+          height: canvas.height,
+          rotation: 0,
+          visible: true,
+          locked: false,
+          opacity: 1,
+          content
+        }]
+      }]
+    };
+  };
+  var parseSongImport = (filePath, source) => {
+    const fallbackTitle = filePath.split("\\").pop()?.split("/").pop()?.replace(/\.[^.]+$/, "") || "Imported Song";
+    if (/\.usr$/i.test(filePath) || /^\s*\[File\]\s*$/im.test(source)) {
+      const values = {};
+      let inSong = false;
+      let lastKey = "";
+      for (const line of source.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+        const section = line.match(/^\s*\[([^\]]+)\]\s*$/);
+        if (section) {
+          if (/^S(?:\s|$)/i.test(section[1])) inSong = true;
+          else if (inSong) break;
+          lastKey = "";
+          continue;
+        }
+        if (!inSong) continue;
+        const entry = line.match(/^\s*([^=]+?)\s*=\s*(.*)$/);
+        if (entry) {
+          lastKey = entry[1].trim().toLowerCase();
+          values[lastKey] = entry[2].trim();
+        } else if (lastKey === "words" && line.trim()) {
+          values.words = `${values.words || ""}
+${line}`;
+        }
+      }
+      const splitList = (value) => (value || "").replace(/\\t|\/t/g, "	").split("	").map((item) => item.replace(/\\n|\/n/g, "\n").trim());
+      const words = splitList(values.words).filter(Boolean);
+      if (!words.length) throw new Error("This SongSelect USR file does not contain readable lyrics.");
+      const fieldNames = splitList(values.fields);
+      const sectionType = (label, index) => {
+        const value = label.trim();
+        const match = value.match(/^(?:v|verse)\s*(\d*)$/i);
+        if (match) return `Verse${match[1] ? ` ${match[1]}` : ""}`;
+        const aliases = { c: "Chorus", chorus: "Chorus", b: "Bridge", bridge: "Bridge", p: "Pre-Chorus", "pre-chorus": "Pre-Chorus", i: "Intro", intro: "Intro", t: "Tag", tag: "Tag", e: "Ending", ending: "Ending", o: "Outro", outro: "Outro", m: "Misc", misc: "Misc" };
+        const numbered = value.match(/^([a-z]+)\s*(\d+)$/i);
+        if (numbered && aliases[numbered[1].toLowerCase()]) return `${aliases[numbered[1].toLowerCase()]} ${numbered[2]}`;
+        return aliases[value.toLowerCase()] || value || `Verse ${index + 1}`;
+      };
+      const sections2 = words.map((text, index) => ({ type: sectionType(fieldNames[index] || `Verse ${index + 1}`, index), text })).filter((section) => section.text);
+      if (!sections2.length) throw new Error("This SongSelect USR file does not contain readable lyrics.");
+      return {
+        title: values.title || fallbackTitle,
+        artist: values.author || void 0,
+        tempo: Number(values.tempo) || void 0,
+        key: values.keys?.split(/[\t,;|]/)[0]?.trim() || void 0,
+        sections: sections2
+      };
+    }
+    if (/\.xml$/i.test(filePath)) {
+      const xml = new DOMParser().parseFromString(source, "application/xml");
+      if (xml.documentElement?.localName === "parsererror" || xml.getElementsByTagName("parsererror").length) throw new Error("The XML song file is malformed.");
+      const localName = (element) => (element.localName || element.tagName.split(":").pop() || "").toLowerCase();
+      const descendants = (root2, name) => Array.from(root2.getElementsByTagName("*")).filter((element) => localName(element) === name.toLowerCase());
+      const firstDescendant = (root2, name) => descendants(root2, name)[0] || null;
+      const song = localName(xml.documentElement) === "song" ? xml.documentElement : firstDescendant(xml.documentElement, "song");
+      const lyrics = song ? firstDescendant(song, "lyrics") : null;
+      if (!song || !lyrics) throw new Error("This XML file is not a supported OpenSong or OpenLyrics song.");
+      const readNode = (node) => {
+        if (node.nodeType === Node.TEXT_NODE || node.nodeType === Node.CDATA_SECTION_NODE) return node.nodeValue || "";
+        if (node.nodeType !== Node.ELEMENT_NODE) return "";
+        const element = node;
+        const tag = localName(element);
+        if (tag === "chord") return `[${element.getAttribute("name") || element.textContent || ""}]`;
+        if (tag === "br") return "\n";
+        if (tag === "lines") {
+          const lineElements = Array.from(element.children).filter((child) => localName(child) === "line");
+          if (lineElements.length) return lineElements.map((line) => Array.from(line.childNodes).map(readNode).join("").trim()).join("\n");
+          return Array.from(element.childNodes).map(readNode).join("").replace(/[ \t]*\n[ \t]*/g, "\n").trim();
+        }
+        const inner = Array.from(element.childNodes).map(readNode).join("");
+        return tag === "p" || tag === "line" ? `${inner.trim()}
+` : inner;
+      };
+      const sectionType = (name, index) => {
+        const normalized = name.trim();
+        const match = normalized.match(/^(?:v|verse)\s*(\d*)$/i);
+        if (match) return `Verse${match[1] ? ` ${match[1]}` : ""}`;
+        const aliases = { c: "Chorus", chorus: "Chorus", b: "Bridge", bridge: "Bridge", p: "Pre-Chorus", "pre-chorus": "Pre-Chorus", i: "Intro", intro: "Intro", t: "Tag", tag: "Tag", o: "Outro", outro: "Outro" };
+        const numberedAlias = normalized.match(/^([a-z])\s*(\d+)$/i);
+        if (numberedAlias && aliases[numberedAlias[1].toLowerCase()]) return `${aliases[numberedAlias[1].toLowerCase()]} ${numberedAlias[2]}`;
+        return aliases[normalized.toLowerCase()] || normalized || `Verse ${index + 1}`;
+      };
+      const sections2 = descendants(lyrics, "verse").map((verse, index) => ({
+        type: sectionType(verse.getAttribute("name") || "", index),
+        text: Array.from(verse.childNodes).map(readNode).join("").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim()
+      })).filter((section) => section.text);
+      if (!sections2.length) throw new Error("This XML song has no readable lyric sections.");
+      const properties = firstDescendant(song, "properties") || song;
+      const titles = firstDescendant(properties, "titles");
+      const title = titles && firstDescendant(titles, "title") || firstDescendant(song, "title");
+      const authors = firstDescendant(properties, "authors");
+      const authorElements = authors ? descendants(authors, "author") : descendants(song, "author");
+      const author = authorElements.find((element) => element.getAttribute("type")?.toLowerCase() !== "translator") || authorElements[0];
+      const tempo = firstDescendant(properties, "tempo") || firstDescendant(song, "tempo");
+      const key = firstDescendant(properties, "key") || firstDescendant(song, "key") || firstDescendant(song, "key_of");
+      return {
+        title: title?.textContent?.trim() || fallbackTitle,
+        artist: author?.textContent?.trim() || void 0,
+        tempo: Number(tempo?.textContent) || void 0,
+        key: key?.textContent?.trim() || void 0,
+        sections: sections2
+      };
+    }
+    if (/\.json$/i.test(filePath)) {
+      try {
+        const parsed = JSON.parse(source);
+        if (parsed && typeof parsed === "object") {
+          const rawSections = Array.isArray(parsed.sections) ? parsed.sections : [{ type: "Verse", text: parsed.text || parsed.lyrics || source }];
+          const sections2 = rawSections.map((section, index) => ({
+            type: String(typeof section === "string" ? `Verse ${index + 1}` : section.type || `Verse ${index + 1}`),
+            text: String(typeof section === "string" ? section : section.text || section.content || "")
+          }));
+          return { title: String(parsed.title || fallbackTitle), artist: parsed.artist ? String(parsed.artist) : void 0, tempo: Number(parsed.tempo) || void 0, key: parsed.key ? String(parsed.key) : void 0, sections: sections2.length ? sections2 : [{ type: "Verse", text: "" }] };
+        }
+      } catch {
+      }
+    }
+    const metadata = {};
+    const lines = source.replace(/\{start_of_chorus\}/gi, "\n[Chorus]\n").replace(/\{start_of_verse(?:\s*:\s*([^}]+))?\}/gi, (_match, name) => `
+[${name ? `Verse ${name}` : "Verse"}]
+`).split(/\r?\n/);
+    const headings = /^(intro|verse(?:\s+\d+)?|pre-chorus|chorus|post-chorus|bridge|tag|outro|interlude|instrumental)$/i;
+    const sections = [];
+    let currentType = "Verse";
+    let currentLines = [];
+    const flush = () => {
+      const text = currentLines.join("\n").trim();
+      if (text) sections.push({ type: currentType, text });
+      currentLines = [];
+    };
+    for (const rawLine of lines) {
+      const directive = rawLine.match(/^\{\s*([\w-]+)(?:\s*:\s*([^}]*))?\s*\}$/);
+      if (directive) {
+        const key = directive[1].toLowerCase();
+        const value = String(directive[2] || "").trim();
+        if (["title", "t", "artist", "subtitle", "key", "tempo"].includes(key) && value) metadata[key] = value;
+        if (key === "end_of_chorus" || key === "end_of_verse") {
+          flush();
+          currentType = "Verse";
+        }
+        continue;
+      }
+      const heading = rawLine.match(/^\[([^\]]+)\]$/);
+      if (heading && headings.test(heading[1].trim())) {
+        flush();
+        currentType = heading[1].trim().replace(/\s+\d+$/i, (match) => ` ${match.trim()}`);
+        continue;
+      }
+      if (/^\{end_of_(?:chorus|verse)\}$/i.test(rawLine.trim())) {
+        flush();
+        currentType = "Verse";
+        continue;
+      }
+      currentLines.push(rawLine);
+    }
+    flush();
+    if (!sections.length) {
+      const blocks = source.trim().split(/\r?\n\s*\r?\n/).map((text) => text.trim()).filter(Boolean);
+      blocks.forEach((text, index) => sections.push({ type: index === 0 ? "Verse" : `Verse ${index + 1}`, text }));
+    }
+    return {
+      title: metadata.title || metadata.t || metadata.subtitle || fallbackTitle,
+      artist: metadata.artist,
+      tempo: Number(metadata.tempo) || void 0,
+      key: metadata.key,
+      sections: sections.length ? sections : [{ type: "Verse", text: "" }]
+    };
+  };
   var AppInner = () => {
     const { show: showDialog } = useDialog();
     const outId = getOutId();
@@ -17075,8 +22178,6 @@
     const pushSlideUndo = useStore2((state) => state.pushSlideUndo);
     const undo = useStore2((state) => state.undo);
     const redo = useStore2((state) => state.redo);
-    const addScheduleItem = useStore2((state) => state.addScheduleItem);
-    const moveSchedule = useStore2((state) => state.moveSchedule);
     const setTheme = useStore2((state) => state.setTheme);
     const applyPreset = useStore2((state) => state.applyPreset);
     const saveTemplate = useStore2((state) => state.saveTemplate);
@@ -17085,41 +22186,59 @@
     const updateOutputConfig = useStore2((state) => state.updateOutputConfig);
     const displays = useStore2((state) => state.displays);
     const setDisplays = useStore2((state) => state.setDisplays);
-    const [workspace, setWorkspace] = import_react9.default.useState("console");
-    const [clockValue, setClockValue] = import_react9.default.useState(/* @__PURE__ */ new Date());
-    const [dragIndex, setDragIndex] = import_react9.default.useState(null);
-    const [selectedSongId, setSelectedSongId] = import_react9.default.useState(songs[0]?.id ?? 0);
-    const [selectedSectionId, setSelectedSectionId] = import_react9.default.useState(null);
-    const [showChords, setShowChords] = import_react9.default.useState(true);
-    const [transposeSteps, setTransposeSteps] = import_react9.default.useState(0);
-    const [songSearchQuery, setSongSearchQuery] = import_react9.default.useState("");
-    const [editorText, setEditorText] = import_react9.default.useState("");
-    const [editorType, setEditorType] = import_react9.default.useState("Verse");
-    const [songTitleDraft, setSongTitleDraft] = import_react9.default.useState("");
-    const [ndiEnabled, setNdiEnabled] = import_react9.default.useState(false);
-    const [outputStates, setOutputStates] = import_react9.default.useState({});
-    const [isOnAir, setIsOnAir] = import_react9.default.useState(false);
-    const [presentationPaused, setPresentationPaused] = import_react9.default.useState(false);
-    const [mediaType, setMediaType] = import_react9.default.useState("image");
-    const [mediaAssets, setMediaAssets] = import_react9.default.useState([]);
-    const [mediaSearchQuery, setMediaSearchQuery] = import_react9.default.useState("");
-    const [mediaSort, setMediaSort] = import_react9.default.useState("recent");
-    const [mediaViewMode, setMediaViewMode] = import_react9.default.useState("grid");
-    const [selectedMediaId, setSelectedMediaId] = import_react9.default.useState(null);
-    const [isImportingMedia, setIsImportingMedia] = import_react9.default.useState(false);
-    const [bgManagerTab, setBgManagerTab] = import_react9.default.useState("media");
-    const [editorDragIndex, setEditorDragIndex] = import_react9.default.useState(null);
-    const [gradientStart, setGradientStart] = import_react9.default.useState("#1a1a2e");
-    const [gradientEnd, setGradientEnd] = import_react9.default.useState("#0f4c75");
-    const [activeOutputId, setActiveOutputId] = import_react9.default.useState(1);
-    const [aspectRatio, setAspectRatio] = import_react9.default.useState("16:9");
-    const [overscanPercent, setOverscanPercent] = import_react9.default.useState(5);
-    const [outputResolution, setOutputResolution] = import_react9.default.useState("1920x1080");
-    const [outputHardware] = import_react9.default.useState("Built-in Display");
-    const [librarySort, setLibrarySort] = import_react9.default.useState("name");
-    const [libraryViewMode, setLibraryViewMode] = import_react9.default.useState("grid");
-    const [toasts, setToasts] = import_react9.default.useState([]);
-    const [paneSizes, setPaneSizes] = import_react9.default.useState(() => {
+    const [workspace, setWorkspace] = import_react13.default.useState("console");
+    const [showProjects, setShowProjects] = import_react13.default.useState([]);
+    const [activeProjectId, setActiveProjectId] = import_react13.default.useState(null);
+    const [themeLoadedProjectId, setThemeLoadedProjectId] = import_react13.default.useState(null);
+    const [projectWorkspace, setProjectWorkspace] = import_react13.default.useState(null);
+    const [activePlaylistId, setActivePlaylistId] = import_react13.default.useState(null);
+    const [previewCueId, setPreviewCueId] = import_react13.default.useState(null);
+    const [liveCueId, setLiveCueId] = import_react13.default.useState(null);
+    const [previewScene, setPreviewScene] = import_react13.default.useState(null);
+    const [liveScene, setLiveScene] = import_react13.default.useState(null);
+    const [stageMessage, setStageMessage] = import_react13.default.useState("");
+    const [stageTimer, setStageTimer] = import_react13.default.useState(null);
+    const [productionOverlays, setProductionOverlays] = import_react13.default.useState(DEFAULT_PRODUCTION_OVERLAYS);
+    const [stageLayouts, setStageLayouts] = import_react13.default.useState({});
+    const [remoteStatus, setRemoteStatus] = import_react13.default.useState({ enabled: false, lanEnabled: false, port: 9090, token: "", roleTokens: { operator: "", stage: "", monitor: "" }, addresses: [] });
+    const [clockValue, setClockValue] = import_react13.default.useState(/* @__PURE__ */ new Date());
+    const [dragIndex, setDragIndex] = import_react13.default.useState(null);
+    const [selectedSongId, setSelectedSongId] = import_react13.default.useState(songs[0]?.id ?? 0);
+    const [selectedSectionId, setSelectedSectionId] = import_react13.default.useState(null);
+    const [showChords, setShowChords] = import_react13.default.useState(true);
+    const [transposeSteps, setTransposeSteps] = import_react13.default.useState(0);
+    const [songSearchQuery, setSongSearchQuery] = import_react13.default.useState("");
+    const [editorText, setEditorText] = import_react13.default.useState("");
+    const [editorType, setEditorType] = import_react13.default.useState("Verse");
+    const [songTitleDraft, setSongTitleDraft] = import_react13.default.useState("");
+    const [ndiEnabled, setNdiEnabled] = import_react13.default.useState(false);
+    const [ndiAvailable, setNdiAvailable] = import_react13.default.useState(false);
+    const [ndiReason, setNdiReason] = import_react13.default.useState("Native NDI output is not available in this build.");
+    const [outputStates, setOutputStates] = import_react13.default.useState({});
+    const [lockedOutputIds, setLockedOutputIds] = import_react13.default.useState([]);
+    const [isOnAir, setIsOnAir] = import_react13.default.useState(false);
+    const [presentationPaused, setPresentationPaused] = import_react13.default.useState(false);
+    const [mediaType, setMediaType] = import_react13.default.useState("image");
+    const [mediaAssets, setMediaAssets] = import_react13.default.useState([]);
+    const [mediaSearchQuery, setMediaSearchQuery] = import_react13.default.useState("");
+    const [mediaSort, setMediaSort] = import_react13.default.useState("recent");
+    const [mediaViewMode, setMediaViewMode] = import_react13.default.useState("grid");
+    const [selectedMediaId, setSelectedMediaId] = import_react13.default.useState(null);
+    const [isImportingMedia, setIsImportingMedia] = import_react13.default.useState(false);
+    const [bgManagerTab, setBgManagerTab] = import_react13.default.useState("media");
+    const [editorDragIndex, setEditorDragIndex] = import_react13.default.useState(null);
+    const [gradientStart, setGradientStart] = import_react13.default.useState("#1a1a2e");
+    const [gradientEnd, setGradientEnd] = import_react13.default.useState("#0f4c75");
+    const [activeOutputId, setActiveOutputId] = import_react13.default.useState(1);
+    const [aspectRatio, setAspectRatio] = import_react13.default.useState("16:9");
+    const [overscanPercent, setOverscanPercent] = import_react13.default.useState(5);
+    const [outputResolution, setOutputResolution] = import_react13.default.useState("1920x1080");
+    const [outputHardware] = import_react13.default.useState("Built-in Display");
+    const [shortcutProfileState, setShortcutProfileState] = import_react13.default.useState(loadShortcutProfileState);
+    const [librarySort, setLibrarySort] = import_react13.default.useState("name");
+    const [libraryViewMode, setLibraryViewMode] = import_react13.default.useState("grid");
+    const [toasts, setToasts] = import_react13.default.useState([]);
+    const [paneSizes, setPaneSizes] = import_react13.default.useState(() => {
       try {
         const raw = localStorage.getItem("operator-pane-sizes");
         if (!raw) return { consoleLeft: 320, consoleBottom: 210, editorLeft: 310, editorRight: 330 };
@@ -17134,27 +22253,212 @@
         return { consoleLeft: 320, consoleBottom: 210, editorLeft: 310, editorRight: 330 };
       }
     });
-    const [syncUrl, setSyncUrl] = import_react9.default.useState("ws://localhost:9090");
-    const [syncConnected, setSyncConnected] = import_react9.default.useState(false);
-    const [syncSocket, setSyncSocket] = import_react9.default.useState(null);
-    const [showPalette, setShowPalette] = import_react9.default.useState(false);
-    const [logoImage, setLogoImage] = import_react9.default.useState(() => {
+    const [syncUrl, setSyncUrl] = import_react13.default.useState("ws://localhost:9090");
+    const [syncConnected, setSyncConnected] = import_react13.default.useState(false);
+    const [syncSocket, setSyncSocket] = import_react13.default.useState(null);
+    const [showPalette, setShowPalette] = import_react13.default.useState(false);
+    const [logoImage, setLogoImage] = import_react13.default.useState(() => {
       try {
         return localStorage.getItem("worship-logo-image") || "";
       } catch {
         return "";
       }
     });
-    const [appVersion, setAppVersion] = import_react9.default.useState("");
-    const [appLoading, setAppLoading] = import_react9.default.useState(true);
-    const [activeOutputWindows, setActiveOutputWindows] = import_react9.default.useState(() => {
+    const [appVersion, setAppVersion] = import_react13.default.useState("");
+    const goLiveRef = import_react13.default.useRef(() => {
+    });
+    const activeProjectIdRef = import_react13.default.useRef(activeProjectId);
+    activeProjectIdRef.current = activeProjectId;
+    const activePlaylistIdRef = import_react13.default.useRef(activePlaylistId);
+    activePlaylistIdRef.current = activePlaylistId;
+    const liveCueIdRef = import_react13.default.useRef(liveCueId);
+    liveCueIdRef.current = liveCueId;
+    const presentationPausedRef = import_react13.default.useRef(presentationPaused);
+    presentationPausedRef.current = presentationPaused;
+    const autoAdvanceSecondsRef = import_react13.default.useRef(0);
+    const runMacroRef = import_react13.default.useRef(async () => {
+    });
+    const selectScheduleCueRef = import_react13.default.useRef(() => {
+    });
+    const loadProjectWorkspace = import_react13.default.useCallback(async (projectId, playlistId) => {
+      const next = await presentationService.getWorkspace(projectId);
+      const selectedPlaylist = next.playlists.find((item) => item.id === playlistId) || next.playlists[0];
+      setProjectWorkspace(next);
+      setThemeLoadedProjectId(null);
+      setStageTimer(null);
+      setActiveProjectId(projectId);
+      void window.worship?.remote?.setProjectId?.(projectId);
+      setActivePlaylistId(selectedPlaylist?.id ?? null);
+      setPreviewCueId(null);
+      setPreviewScene(null);
+      try {
+        localStorage.setItem("worship-active-project-id", String(projectId));
+      } catch {
+      }
+      useStore2.setState({
+        schedule: (selectedPlaylist?.cues || []).map((cue) => ({
+          id: cue.id,
+          cueId: cue.id,
+          type: cue.type,
+          content: typeof cue.content.text === "string" ? cue.content.text : cue.title,
+          autoAdvanceSeconds: cueAutoAdvanceSeconds(cue)
+        }))
+      });
+      const [projectLooks, projectStageLayouts, projectTheme, projectTimers] = await Promise.all([
+        dbService.outputs.getLooks(projectId).catch(() => ({})),
+        dbService.stageLayouts.getAll(projectId).catch(() => ({})),
+        presentationService.getProjectTheme(projectId).catch(() => ({})),
+        presentationService.listTimers(projectId).catch(() => [])
+      ]);
+      useStore2.setState({ looks: projectLooks });
+      const stageLayoutsByOutput = projectStageLayouts;
+      setStageLayouts({ ...stageLayoutsByOutput, 3: stageLayoutsByOutput[3] || DEFAULT_STAGE_LAYOUT });
+      useStore2.setState((state) => ({ theme: {
+        bg: "#1a1a1a",
+        color: "#ffffff",
+        backgroundImage: "",
+        fontSize: 42,
+        opacity: 100,
+        blur: 0,
+        gradient: "",
+        fontFamily: "Manrope",
+        fontWeight: 700,
+        textAlign: "center",
+        verticalAlign: "center",
+        textBoxWidth: 90,
+        textBoxHeight: 70,
+        ...state.theme,
+        ...projectTheme
+      } }));
+      const activeTimer = projectTimers.find((timer) => timer.active);
+      setStageTimer(activeTimer ? {
+        mode: activeTimer.mode,
+        label: activeTimer.name,
+        startedAt: Date.parse(activeTimer.startedAt || "") || Date.now(),
+        ...activeTimer.deadlineAt ? { expiresAt: Date.parse(activeTimer.deadlineAt) } : {}
+      } : null);
+      setThemeLoadedProjectId(projectId);
+      return next;
+    }, []);
+    const createShowProject = async () => {
+      const name = await showDialog({ type: "prompt", title: "New Project", defaultValue: "New Project", confirmLabel: "Create" });
+      if (typeof name !== "string" || !name.trim()) return;
+      try {
+        const created = await presentationService.createProject(name);
+        const projects = await presentationService.listProjects();
+        setShowProjects(projects);
+        await loadProjectWorkspace(created.id);
+        notify("Project created", created.name, "success");
+      } catch (error) {
+        notify("Project could not be created", String(error), "warn");
+      }
+    };
+    const exportActiveProject = async () => {
+      if (activeProjectId == null) return;
+      try {
+        const folder = await presentationService.exportBundle(activeProjectId);
+        if (folder) notify("Project bundle exported", folder, "success");
+      } catch (error) {
+        notify("Project export failed", String(error), "warn");
+      }
+    };
+    const exportActiveProjectText = async () => {
+      if (activeProjectId == null) return;
+      try {
+        const filePath = await presentationService.exportText(activeProjectId);
+        if (filePath) notify("Project text exported", filePath, "success");
+      } catch (error) {
+        notify("Project text export failed", String(error), "warn");
+      }
+    };
+    const exportActiveProjectPdf = async () => {
+      if (activeProjectId == null) return;
+      try {
+        const filePath = await presentationService.exportPdf(activeProjectId);
+        if (filePath) notify("Project PDF exported", filePath, "success");
+      } catch (error) {
+        notify("Project PDF export failed", String(error), "warn");
+      }
+    };
+    const exportActiveProjectSlidesPdf = async () => {
+      if (activeProjectId == null) return;
+      try {
+        const filePath = await presentationService.exportSlidesPdf(activeProjectId);
+        if (filePath) notify("Slide PDF exported", filePath, "success");
+      } catch (error) {
+        notify("Slide PDF export failed", String(error), "warn");
+      }
+    };
+    const importProject = async () => {
+      try {
+        const imported = await presentationService.importBundle();
+        if (!imported) return;
+        setShowProjects(await presentationService.listProjects());
+        await loadProjectWorkspace(imported.id);
+        notify("Project imported", imported.name, "success");
+      } catch (error) {
+        notify("Project import failed", String(error), "warn");
+      }
+    };
+    const createShowPlaylist = async () => {
+      if (activeProjectId == null) return;
+      const name = await showDialog({ type: "prompt", title: "New Playlist", defaultValue: "Service", confirmLabel: "Create" });
+      if (typeof name !== "string" || !name.trim()) return;
+      try {
+        const created = await presentationService.createPlaylist(activeProjectId, name);
+        await loadProjectWorkspace(activeProjectId, created.id);
+        notify("Playlist created", created.name, "success");
+      } catch (error) {
+        notify("Playlist could not be created", String(error), "warn");
+      }
+    };
+    const [appLoading, setAppLoading] = import_react13.default.useState(true);
+    const activeShortcutProfile = shortcutProfileState.profiles.find((profile) => profile.id === shortcutProfileState.activeProfileId) || shortcutProfileState.profiles[0];
+    const shortcutBindings = activeShortcutProfile?.bindings || DEFAULT_SHORTCUT_BINDINGS;
+    const updateShortcutBinding = (action, binding) => {
+      setShortcutProfileState((current) => ({
+        ...current,
+        profiles: current.profiles.map((profile) => profile.id === current.activeProfileId ? { ...profile, bindings: { ...profile.bindings, [action]: binding } } : profile)
+      }));
+    };
+    const setActiveShortcutProfile = (id) => {
+      setShortcutProfileState((current) => current.profiles.some((profile) => profile.id === id) ? { ...current, activeProfileId: id } : current);
+    };
+    const createShortcutProfile = () => {
+      setShortcutProfileState((current) => {
+        const source = current.profiles.find((profile2) => profile2.id === current.activeProfileId) || current.profiles[0];
+        const id = `profile-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const profile = { id, name: `Profile ${current.profiles.length + 1}`, bindings: { ...source?.bindings || DEFAULT_SHORTCUT_BINDINGS } };
+        return { activeProfileId: id, profiles: [...current.profiles, profile] };
+      });
+    };
+    const renameActiveShortcutProfile = (name) => {
+      setShortcutProfileState((current) => ({
+        ...current,
+        profiles: current.profiles.map((profile) => profile.id === current.activeProfileId ? { ...profile, name } : profile)
+      }));
+    };
+    const deleteActiveShortcutProfile = () => {
+      setShortcutProfileState((current) => {
+        if (current.profiles.length < 2) return current;
+        const profiles = current.profiles.filter((profile) => profile.id !== current.activeProfileId);
+        return { activeProfileId: profiles[0].id, profiles };
+      });
+    };
+    const resetActiveShortcutProfile = () => {
+      setShortcutProfileState((current) => ({
+        ...current,
+        profiles: current.profiles.map((profile) => profile.id === current.activeProfileId ? { ...profile, bindings: { ...DEFAULT_SHORTCUT_BINDINGS } } : profile)
+      }));
+    };
+    const [activeOutputWindows, setActiveOutputWindows] = import_react13.default.useState(() => {
       if (typeof window !== "undefined" && window.worship?.outputs?.list) {
         window.worship.outputs.list().then((list) => setActiveOutputWindows(list || [])).catch(() => {
         });
       }
       return [];
     });
-    const refreshMediaAssets = import_react9.default.useCallback(async () => {
+    const refreshMediaAssets = import_react13.default.useCallback(async () => {
       try {
         const assets = await dbService.media.getAssets();
         setMediaAssets((assets || []).map(normalizeMediaAsset).filter((asset) => asset.path));
@@ -17165,6 +22469,19 @@
     }, []);
     const selectedSong = songs.find((song) => song.id === selectedSongId) || songs[0];
     const selectedSection = selectedSong?.sections.find((s) => s.id === selectedSectionId) || selectedSong?.sections[0];
+    const activePlaylist = projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId);
+    const previewCue = activePlaylist?.cues.find((cue) => cue.id === previewCueId);
+    const videoPreloadByCue = useUpcomingVideoPreloads({
+      enabled: !isOutput && Boolean(projectWorkspace),
+      cues: activePlaylist?.cues || EMPTY_SHOW_CUES,
+      anchorCueId: previewCueId ?? liveCueId
+    });
+    const arrangement = Array.isArray(previewCue?.content.sections) ? (previewCue?.content.sections).map((section) => ({
+      id: section.id,
+      type: String(section.type || "Verse"),
+      text: String(section.text || ""),
+      slides: Array.isArray(section.slides) ? section.slides.map((slide) => ({ id: Number(slide.id), title: String(slide.title || "") })).filter((slide) => Number.isSafeInteger(slide.id) && slide.id > 0) : []
+    })).filter((section) => section.text) : [];
     const songSearchTerms = songSearchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const filteredSongs = songs.filter((song) => {
       if (!songSearchTerms.length) return true;
@@ -17175,16 +22492,23 @@
       ].filter(Boolean).join(" ").toLowerCase();
       return songSearchTerms.every((term) => searchableText.includes(term));
     }).sort((a, b) => librarySort === "name" ? a.title.localeCompare(b.title) : b.sections.length - a.sections.length);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
+      if (isOutput || activeProjectId == null || themeLoadedProjectId !== activeProjectId) return;
+      const timeout = window.setTimeout(() => {
+        void presentationService.saveProjectTheme(activeProjectId, theme).catch((error) => console.warn("Project theme could not be saved:", error));
+      }, 350);
+      return () => window.clearTimeout(timeout);
+    }, [activeProjectId, isOutput, theme, themeLoadedProjectId]);
+    import_react13.default.useEffect(() => {
       if (isOutput) return;
       const timer = setInterval(() => setClockValue(/* @__PURE__ */ new Date()), 1e3);
       return () => clearInterval(timer);
     }, [isOutput]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       if (isOutput) return;
       if (!songs.find((s) => s.id === selectedSongId) && songs[0]) setSelectedSongId(songs[0].id);
     }, [isOutput, selectedSongId, songs]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       if (!selectedSection) {
         setEditorText("");
         return;
@@ -17192,16 +22516,16 @@
       setEditorText(selectedSection.text || "");
       setEditorType(selectedSection.type || "Verse");
     }, [selectedSection?.id, selectedSection?.text, selectedSection?.type]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       const firstSectionId = selectedSong?.sections[0]?.id ?? null;
       if (selectedSectionId === null || !selectedSong?.sections.some((section) => section.id === selectedSectionId)) {
         setSelectedSectionId(firstSectionId);
       }
     }, [selectedSong?.id, selectedSong?.sections, selectedSectionId]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       setSongTitleDraft(selectedSong?.title || "");
     }, [selectedSong?.id, selectedSong?.title]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       if (isOutput) return;
       if (!window?.worship?.outputs?.onOutputState) return;
       window.worship.outputs.onOutputState((payload) => {
@@ -17209,11 +22533,73 @@
         setOutputStates((prev) => ({ ...prev, [payload.outputId]: payload.state || {} }));
       });
     }, [isOutput]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       if (isOutput) return;
-      window?.worship?.ndi?.status?.().then((status) => setNdiEnabled(Boolean(status?.enabled))).catch(() => setNdiEnabled(false));
+      window?.worship?.ndi?.status?.().then((status2) => {
+        setNdiAvailable(Boolean(status2?.available));
+        setNdiEnabled(Boolean(status2?.enabled));
+        if (status2?.reason) setNdiReason(status2.reason);
+      }).catch(() => {
+        setNdiEnabled(false);
+        setNdiAvailable(false);
+      });
     }, [isOutput]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
+      if (isOutput) return;
+      let cancelled = false;
+      const loadPersistentOutputSettings = async () => {
+        const normalizeRole = (role) => {
+          if (role === "stage") return "stage";
+          if (role === "key-fill") return "key-fill";
+          if (role === "stream" || role === "extended") return "extended";
+          return "primary";
+        };
+        try {
+          let legacyConfigs = [];
+          try {
+            const legacyRaw = localStorage.getItem("worship-output-configs");
+            if (legacyRaw) {
+              const parsed = JSON.parse(legacyRaw);
+              if (Array.isArray(parsed)) legacyConfigs = parsed;
+            }
+          } catch {
+          }
+          if (legacyConfigs.length) {
+            await Promise.all(legacyConfigs.map((config) => dbService.outputs.saveConfig({
+              id: Number(config.id),
+              role: normalizeRole(String(config.role || "primary")),
+              resolution: String(config.resolution || "1920x1080"),
+              active: Boolean(config.active)
+            })));
+            localStorage.removeItem("worship-output-configs");
+          }
+          let projectIdForLooks = 1;
+          try {
+            projectIdForLooks = Number(localStorage.getItem("worship-active-project-id") || 1) || 1;
+          } catch {
+          }
+          const [storedConfigs, storedLooks] = await Promise.all([
+            dbService.outputs.getConfigs(),
+            dbService.outputs.getLooks(projectIdForLooks)
+          ]);
+          if (cancelled) return;
+          if (storedConfigs.length) {
+            const configs = storedConfigs.map((config) => ({ ...config, role: normalizeRole(config.role) }));
+            useStore2.setState({ outputConfigs: configs });
+            const selected = configs.find((config) => config.id === activeOutputId);
+            if (selected?.resolution) setOutputResolution(selected.resolution);
+          }
+          if (storedLooks && Object.keys(storedLooks).length) useStore2.setState({ looks: storedLooks });
+        } catch (error) {
+          console.error("Failed to load persistent output settings:", error);
+        }
+      };
+      void loadPersistentOutputSettings();
+      return () => {
+        cancelled = true;
+      };
+    }, [isOutput]);
+    import_react13.default.useEffect(() => {
       if (isOutput) return;
       const loadData = async () => {
         try {
@@ -17222,19 +22608,31 @@
             useStore2.setState({ songs: songsWithSections });
             setSelectedSongId(songsWithSections[0]?.id || 0);
           }
-          const scheduleItems = await dbService.schedule.getItems();
-          if (scheduleItems?.length) {
-            useStore2.setState({ schedule: scheduleItems });
+          const projects = await presentationService.listProjects();
+          if (projects?.length) {
+            setShowProjects(projects);
+            let preferredProjectId = 0;
+            try {
+              preferredProjectId = Number(localStorage.getItem("worship-active-project-id") || 0);
+            } catch {
+            }
+            const selectedProject = projects.find((item) => item.id === preferredProjectId) || projects[0];
+            await loadProjectWorkspace(selectedProject.id);
+          } else {
+            const scheduleItems = await dbService.schedule.getItems();
+            if (scheduleItems?.length) useStore2.setState({ schedule: scheduleItems });
           }
         } catch (error) {
           console.error("Failed to load operator data:", error);
+          const scheduleItems = await dbService.schedule.getItems().catch(() => []);
+          if (scheduleItems?.length) useStore2.setState({ schedule: scheduleItems });
         } finally {
           window.setTimeout(() => setAppLoading(false), 250);
         }
       };
       loadData();
-    }, [isOutput]);
-    import_react9.default.useEffect(() => {
+    }, [isOutput, loadProjectWorkspace]);
+    import_react13.default.useEffect(() => {
       if (isOutput) return;
       const isEditableTarget = (target) => {
         const node = target;
@@ -17243,33 +22641,59 @@
         return tag === "input" || tag === "textarea" || tag === "select" || Boolean(node.closest('[contenteditable="true"]'));
       };
       const handleKeyDown = (event) => {
-        if ((event.ctrlKey || event.metaKey) && event.key === "k") {
+        if (shortcutMatches(event, shortcutBindings.commandPalette)) {
           event.preventDefault();
           setShowPalette((v) => !v);
+          return;
+        }
+        if (shortcutMatches(event, shortcutBindings.livePreview) && !isEditableTarget(event.target)) {
+          event.preventDefault();
+          goLiveRef.current();
+          return;
+        }
+        const nextCueKey = shortcutMatches(event, shortcutBindings.nextCue);
+        const previousCueKey = shortcutMatches(event, shortcutBindings.previousCue);
+        if ((nextCueKey || previousCueKey) && !isEditableTarget(event.target)) {
+          const active = projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId);
+          if (!active?.cues.length) return;
+          const currentIndex = active.cues.findIndex((cue2) => cue2.id === previewCueId);
+          const nextIndex = nextCueKey ? Math.min(active.cues.length - 1, currentIndex + 1) : Math.max(0, (currentIndex < 0 ? 0 : currentIndex) - 1);
+          const cue = active.cues[nextIndex];
+          if (cue) {
+            event.preventDefault();
+            selectScheduleCueRef.current(typeof cue.content.text === "string" ? cue.content.text : cue.title, cue.id);
+          }
           return;
         }
         const isEditingSong = Boolean(
           selectedSection && (editorText !== (selectedSection.text || "") || editorType !== (selectedSection.type || "Verse"))
         );
-        if (event.key === "Enter" && selectedSectionId !== null && !event.shiftKey && !event.ctrlKey && !event.altKey && !isEditableTarget(event.target) && !isEditingSong) {
+        if (shortcutMatches(event, shortcutBindings.liveSongSlide) && selectedSectionId !== null && !isEditableTarget(event.target) && !isEditingSong) {
           event.preventDefault();
-          goLive();
+          goLiveRef.current();
         }
       };
       window.addEventListener("keydown", handleKeyDown);
       return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [isOutput, selectedSectionId, currentSlide, selectedSection, editorText, editorType, presentationPaused]);
-    import_react9.default.useEffect(() => {
+    }, [isOutput, selectedSectionId, currentSlide, selectedSection, editorText, editorType, presentationPaused, projectWorkspace, activePlaylistId, previewCueId, shortcutBindings]);
+    import_react13.default.useEffect(() => {
+      if (isOutput) return;
+      try {
+        localStorage.setItem(SHORTCUT_PROFILE_STORAGE_KEY, JSON.stringify(shortcutProfileState));
+      } catch {
+      }
+    }, [isOutput, shortcutProfileState]);
+    import_react13.default.useEffect(() => {
       if (isOutput) return;
       localStorage.setItem("operator-pane-sizes", JSON.stringify(paneSizes));
     }, [isOutput, paneSizes]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       try {
         localStorage.setItem("worship-logo-image", logoImage);
       } catch {
       }
     }, [logoImage]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       if (isOutput) return;
       const loadDisplays = async () => {
         try {
@@ -17291,14 +22715,14 @@
       };
       loadDisplays();
     }, [isOutput]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       if (isOutput || !window.worship?.displays?.onChanged) return;
       const cleanup = window.worship.displays.onChanged((d) => {
         if (d?.length) setDisplays(d);
       });
       return cleanup;
     }, [isOutput]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       if (isOutput) return;
       const refresh = async () => {
         try {
@@ -17311,25 +22735,99 @@
       };
       refresh();
     }, [displays, isOutput]);
-    import_react9.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       if (isOutput) return;
       void refreshMediaAssets();
     }, [isOutput, refreshMediaAssets]);
-    if (isOutput) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(OutputView, { outId, logoImage });
-    const sendLiveState = (slideTitle) => {
+    import_react13.default.useEffect(() => {
+      if (isOutput || !window.worship?.remote?.getStatus) return;
+      window.worship.remote.getStatus().then((status2) => setRemoteStatus(status2)).catch(() => {
+      });
+    }, [isOutput]);
+    if (isOutput) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(OutputView, { outId, logoImage });
+    const sendLiveState = (slideTitle, scene, cueId = liveCueId, stageOverride, overlayOverride) => {
       const targetOutputIds = activeOutputWindows.length ? activeOutputWindows.map((item) => Number(item.id)).filter(Boolean) : OUTPUT_IDS3;
       const slideHtml = hasRichTextMarkup(slideTitle) ? getRichTextHtml(slideTitle) : void 0;
+      const activePlaylist2 = projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId);
+      const cueIndex = activePlaylist2?.cues.findIndex((cue) => cue.id === cueId) ?? -1;
+      const currentCue = activePlaylist2?.cues.find((cue) => cue.id === cueId);
+      const nextCue = cueIndex >= 0 ? activePlaylist2?.cues[cueIndex + 1] : void 0;
+      const cueSections = Array.isArray(currentCue?.content.sections) ? currentCue.content.sections : [];
+      const generatedSectionId = Number(scene?.metadata?.generatedSectionId);
+      const generatedSection = Number.isFinite(generatedSectionId) ? cueSections.find((section) => Number(section.id) === generatedSectionId) : void 0;
+      const legacySection = !currentCue && selectedSong ? selectedSong.sections.find((section) => section.id === selectedSectionId) : void 0;
+      const cueSectionFallback = cueSections.find((section) => typeof section.text === "string" && section.text);
+      const chordSource = currentCue?.type === "song" ? generatedSection?.text || cueSectionFallback?.text || "" : !currentCue ? legacySection?.text || "" : "";
+      const chords = chordSource ? stageChordSequence(chordSource, transposeSteps) : "";
+      const timer = stageOverride && "timer" in stageOverride ? stageOverride.timer : stageTimer;
       const state = {
         slideTitle: richTextToPlainText(slideTitle),
         ...slideHtml ? { slideHtml } : {},
         mediaPath: "",
         mediaType: void 0,
-        theme
+        theme,
+        ...scene ? { scene } : {},
+        ...overlayOverride || productionOverlays,
+        stage: {
+          currentText: slideTitle,
+          ...chords ? { chords } : {},
+          nextText: typeof nextCue?.content.text === "string" ? nextCue.content.text : nextCue?.title || "",
+          notes: currentCue?.notes || "",
+          message: stageOverride?.message ?? stageMessage,
+          progress: { current: cueIndex >= 0 ? cueIndex + 1 : 0, total: activePlaylist2?.cues.length || 0 },
+          ...timer ? { timer } : {}
+        }
       };
-      targetOutputIds.forEach(
-        (id) => window?.worship?.outputs?.setState?.(id, state)
-      );
+      targetOutputIds.forEach((id) => {
+        const role = outputConfigs.find((item) => item.id === id)?.role || "audience";
+        const outputState = { ...state, role, look: looks[id] };
+        if (role === "stage") {
+          outputState.stageLayout = stageLayouts[id] || stageLayouts[3] || DEFAULT_STAGE_LAYOUT;
+          delete outputState.announcementText;
+          delete outputState.propsText;
+          delete outputState.propsImagePath;
+          delete outputState.lowerThirdText;
+          delete outputState.lowerThirdImagePath;
+          delete outputState.alertText;
+        } else {
+          delete outputState.stage;
+          delete outputState.stageLayout;
+        }
+        window?.worship?.outputs?.setState?.(id, outputState);
+      });
     };
+    const publishProductionOverlays = (overlays) => {
+      const targetOutputIds = activeOutputWindows.length ? activeOutputWindows.map((item) => Number(item.id)).filter(Boolean) : OUTPUT_IDS3;
+      targetOutputIds.forEach((id) => {
+        const role = outputConfigs.find((item) => item.id === id)?.role || "audience";
+        window?.worship?.outputs?.setOverlayState?.(id, { role, look: looks[id], overlays });
+      });
+    };
+    const updateProductionOverlay = (kind, value) => {
+      const next = { ...productionOverlays, [kind]: value.trim() };
+      setProductionOverlays(next);
+      publishProductionOverlays({ [kind]: next[kind] });
+    };
+    const clearProductionOverlays = () => {
+      setProductionOverlays(DEFAULT_PRODUCTION_OVERLAYS);
+      publishProductionOverlays(DEFAULT_PRODUCTION_OVERLAYS);
+    };
+    import_react13.default.useEffect(() => {
+      if (isOutput || activeProjectId == null || !activeOutputWindows.length) return;
+      const activeWindowIds = new Set(activeOutputWindows.map((item) => Number(item.id)));
+      for (const config of outputConfigs) {
+        if (config.role !== "stage" || !activeWindowIds.has(config.id)) continue;
+        const previous = outputStates[config.id] || {};
+        window?.worship?.outputs?.setState?.(config.id, {
+          ...previous,
+          role: "stage",
+          theme: previous.theme || theme,
+          look: looks[config.id],
+          stageLayout: stageLayouts[config.id] || stageLayouts[3] || DEFAULT_STAGE_LAYOUT,
+          stage: { ...previous.stage || {}, timer: stageTimer }
+        });
+      }
+    }, [activeProjectId, activeOutputWindows, outputConfigs, stageLayouts, stageTimer, theme, looks]);
     const notify = (title, detail, tone = "info") => {
       const id = Date.now() + Math.floor(Math.random() * 1e3);
       setToasts((prev) => [...prev.slice(-3), { id, title, detail, tone }]);
@@ -17340,15 +22838,60 @@
         notify("Presentation paused", "Resume the live feed before sending a new slide", "warn");
         return;
       }
+      const scene = previewScene?.title === currentSlide ? previewScene : null;
+      setLiveScene(scene);
+      setLiveCueId(previewCueId);
       setLiveSlide(currentSlide);
-      sendLiveState(currentSlide);
+      sendLiveState(currentSlide, scene, previewCueId);
       setIsOnAir(true);
       notify("Live updated", "Preview pushed to all outputs", "success");
+    };
+    const applyQuickEdit = async (value, targetKey) => {
+      const text = value.replace(/\r\n?/g, "\n").trimEnd();
+      const scene = previewScene?.title === currentSlide ? previewScene : null;
+      if (!scene) {
+        if (!text.trim()) return;
+        setPreviewScene(null);
+        setCurrentSlide(text);
+        notify("Preview text updated", "Review it in Preview, then send it live when ready", "success");
+        return;
+      }
+      const textTargets = scene.layers.flatMap((layer, layerIndex) => layer.elements.flatMap((element, elementIndex) => element.type === "text" || element.type === "scripture" || element.type === "overlay" ? [{ key: `${layerIndex}:${elementIndex}`, layerIndex, elementIndex, element }] : []));
+      const target = textTargets.find((item) => item.key === targetKey) || textTargets.find((item) => /lyrics|passage|body|content|text/i.test(item.element.name || "") && !/reference/i.test(item.element.name || "")) || textTargets.find((item) => !/reference/i.test(item.element.name || "")) || textTargets[0];
+      if (!target) {
+        notify("This slide cannot be quick edited", "Open it in Slide Designer to add a text element", "warn");
+        return;
+      }
+      const updatedScene = {
+        ...scene,
+        layers: scene.layers.map((layer, layerIndex) => ({
+          ...layer,
+          elements: layer.elements.map((element, elementIndex) => {
+            if (layerIndex === target.layerIndex && elementIndex === target.elementIndex) {
+              return { ...element, content: { ...element.content, text } };
+            }
+            return element;
+          })
+        }))
+      };
+      setPreviewScene(updatedScene);
+      try {
+        const savedScene = await presentationService.saveScene(updatedScene);
+        setPreviewScene((current) => current?.title === savedScene.title && current?.cueId === savedScene.cueId ? savedScene : current);
+        notify("Preview text updated", "Scene saved. Send it live when ready", "success");
+      } catch (error) {
+        notify("Preview updated but not saved", String(error), "warn");
+      }
     };
     const onBlack = () => {
       window?.worship?.outputs?.actions?.black?.();
       setIsOnAir(true);
       notify("Black screen enabled", "Outputs set to black", "warn");
+    };
+    const onFadeToBlack = () => {
+      window?.worship?.outputs?.actions?.fadeToBlack?.();
+      setIsOnAir(true);
+      notify("Fading to black", "Outputs will fade out, then hold black", "warn");
     };
     const onLogo = () => {
       window?.worship?.outputs?.actions?.logo?.();
@@ -17357,7 +22900,7 @@
     };
     const onClear = () => {
       window?.worship?.outputs?.actions?.clear?.();
-      sendLiveState(liveSlide);
+      sendLiveState(liveSlide, liveScene, liveCueId);
       notify("Cleared output mode", "Live slide restored", "success");
     };
     const togglePresentationPause = () => {
@@ -17371,6 +22914,8 @@
       onClear();
       setIsOnAir(false);
       setPresentationPaused(false);
+      setLiveScene(null);
+      setLiveCueId(null);
       notify("Live session ended", "Outputs returned to standby", "info");
     };
     const pickSection = (sectionId, live = false) => {
@@ -17378,8 +22923,10 @@
       const section = selectedSong.sections.find((item) => item.id === sectionId);
       if (!section) return;
       setSelectedSectionId(section.id);
+      setPreviewCueId(null);
       const transposed = transposeChordMarkup(section.text, transposeSteps);
       const rendered = showChords ? transposed : stripChordMarkup(transposed);
+      setPreviewScene(null);
       pushSlideUndo(currentSlide);
       setCurrentSlide(rendered);
       if (live) {
@@ -17391,16 +22938,53 @@
       if (!selectedSong || selectedSectionId === null) return;
       updateSongSection(selectedSong.id, selectedSectionId, { type: editorType, text: editorText });
       const transposed = transposeChordMarkup(editorText, transposeSteps);
+      setPreviewScene(null);
       pushSlideUndo(currentSlide);
       setCurrentSlide(showChords ? transposed : stripChordMarkup(transposed));
     };
     const toggleNdi = async () => {
-      const status = await window?.worship?.ndi?.enable?.(!ndiEnabled);
-      setNdiEnabled(Boolean(status?.enabled));
+      const status2 = await window?.worship?.ndi?.enable?.(!ndiEnabled);
+      setNdiAvailable(Boolean(status2?.available));
+      setNdiEnabled(Boolean(status2?.enabled));
+      if (!status2?.available) {
+        const reason = status2?.reason || "No NDI adapter is installed.";
+        setNdiReason(reason);
+        notify("NDI output unavailable", reason, "warn");
+      }
     };
     const updateLook = (targetOutId, patch) => {
-      const currentLook = looks[targetOutId] || { background: "#111111", template: "default", layers: ["slide_content"] };
+      const currentLook = looks[targetOutId] || { background: "#111111", template: "default", layers: ["background", "media", "slide_content"] };
       setLook(targetOutId, { ...currentLook, ...patch });
+    };
+    const toggleOutputLock = (outId2) => {
+      const locked = !lockedOutputIds.includes(outId2);
+      window?.worship?.outputs?.setLocked?.(outId2, locked);
+      setLockedOutputIds((current) => locked ? current.includes(outId2) ? current : [...current, outId2] : current.filter((id) => id !== outId2));
+      notify(locked ? `Output ${outId2} locked` : `Output ${outId2} unlocked`, locked ? "Content and media transport are held on this output" : "The latest queued output state is now active", locked ? "warn" : "success");
+    };
+    const updateStageLayout = (patch) => {
+      const projectId = activeProjectId;
+      if (!projectId) return;
+      const next = { ...stageLayouts[3] || DEFAULT_STAGE_LAYOUT, ...patch };
+      setStageLayouts((current) => ({ ...current, 3: next }));
+      void dbService.stageLayouts.save(projectId, 3, next).then((saved) => setStageLayouts((current) => ({ ...current, 3: saved }))).catch((error) => notify("Stage layout could not be saved", String(error), "warn"));
+    };
+    const enableRemote = async (args) => {
+      try {
+        const status2 = await window.worship.remote.enable(args);
+        setRemoteStatus(status2);
+        notify("Remote control enabled", `${args.lanEnabled ? "LAN" : "Local"} access \xB7 port ${status2.port}`, "success");
+      } catch (error) {
+        notify("Remote control could not start", String(error), "warn");
+      }
+    };
+    const disableRemote = async () => {
+      try {
+        setRemoteStatus(await window.worship.remote.disable());
+        notify("Remote control disabled", "Paired remote clients were disconnected", "info");
+      } catch (error) {
+        notify("Remote control could not stop", String(error), "warn");
+      }
     };
     const commitSongTitle = () => {
       if (!selectedSong) return;
@@ -17410,35 +22994,43 @@
       try {
         const filePaths = await window.worship.dialog.openFiles({
           title: "Import Songs",
-          filters: [{ name: "Song Files", extensions: ["txt", "json"] }],
+          filters: [{ name: "Song Files", extensions: ["txt", "json", "cho", "chordpro", "pro", "usr", "xml"] }],
           multiSelections: true
         });
         if (!filePaths.length) return;
+        const parsedSongs = [];
         const importedSongs = [];
+        const failures = [];
         for (const filePath of filePaths) {
-          const data = await window.worship.fs.readTextFile(filePath);
-          let title = filePath.split("\\").pop()?.split("/").pop()?.replace(/\.[^.]+$/, "") || "Imported Song";
-          let sectionText = data;
           try {
-            const parsed = JSON.parse(data);
-            if (parsed && typeof parsed === "object") {
-              title = String(parsed.title || title);
-              sectionText = String(parsed.text || parsed.lyrics || sectionText);
-            }
-          } catch {
+            const data = await window.worship.fs.readTextFile(filePath);
+            const parsed = parseSongImport(filePath, data);
+            const fileName = filePath.split("\\").pop()?.split("/").pop() || filePath;
+            parsedSongs.push({ fileName, song: parsed });
+          } catch (error) {
+            const fileName = filePath.split("\\").pop()?.split("/").pop() || filePath;
+            failures.push(`${fileName}: ${error instanceof Error ? error.message : String(error)}`);
           }
-          const createdSong = await dbService.songs.create(title);
-          await dbService.songs.updateSection(createdSong.id, createdSong.sections[0].id, { type: "Verse", text: sectionText });
-          importedSongs.push({ ...createdSong, sections: [{ ...createdSong.sections[0], text: sectionText }] });
+        }
+        for (let start = 0; start < parsedSongs.length; start += 100) {
+          const batch = parsedSongs.slice(start, start + 100);
+          try {
+            importedSongs.push(...await dbService.songs.importMany(batch.map(({ song }) => song)));
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            for (const item of batch) failures.push(`${item.fileName}: ${detail}`);
+          }
         }
         if (importedSongs.length) {
           useStore2.setState((state) => ({ songs: [...state.songs, ...importedSongs] }));
           setSelectedSongId(importedSongs[0].id);
-          notify("Songs imported", `${importedSongs.length} song(s) added`, "success");
+          notify(failures.length ? "Songs imported with skipped files" : "Songs imported", `${importedSongs.length} added${failures.length ? ` \xB7 ${failures.length} failed: ${failures[0]}` : ""}`, failures.length ? "warn" : "success");
+        } else if (failures.length) {
+          notify("Import failed", failures[0], "warn");
         }
       } catch (error) {
         console.error("Failed to import songs:", error);
-        notify("Import failed", "Could not import selected songs", "warn");
+        notify("Import failed", error instanceof Error ? error.message : "Could not import selected songs", "warn");
       }
     };
     const connectSync = () => {
@@ -17453,7 +23045,7 @@
         try {
           const msg = JSON.parse(String(event.data || "{}"));
           if (msg?.type === "state" && msg.payload?.outId && msg.payload?.state) {
-            window?.worship?.outputs?.setState?.(msg.payload.outId, msg.payload.state);
+            notify("Unpaired sync message ignored", "Use the paired Remote Control connection to accept operator actions", "warn");
           }
         } catch {
         }
@@ -17466,26 +23058,587 @@
       setSyncSocket(null);
       setSyncConnected(false);
     };
-    const sendMediaToPreview = (asset) => {
+    const changeProject = async (projectId) => {
+      try {
+        await loadProjectWorkspace(projectId);
+      } catch (error) {
+        notify("Project could not be opened", String(error), "warn");
+      }
+    };
+    const changePlaylist = async (playlistId) => {
+      if (activeProjectId == null) return;
+      try {
+        await loadProjectWorkspace(activeProjectId, playlistId);
+      } catch (error) {
+        notify("Playlist could not be opened", String(error), "warn");
+      }
+    };
+    const ensureCueSlideSet = async (cue) => {
+      if (activeProjectId == null) return null;
+      const existing = await presentationService.getSceneForCue(cue.id);
+      if (existing) return existing;
+      const cueType = String(cue.type || "").toLowerCase();
+      const generatedScenes = [];
+      let firstSavedScene = null;
+      let generatedSections = [];
+      const mediaPath = typeof cue.content.mediaPath === "string" ? cue.content.mediaPath : "";
+      if (mediaPath) {
+        const playback = cue.content.mediaPlayback && typeof cue.content.mediaPlayback === "object" && !Array.isArray(cue.content.mediaPlayback) ? cue.content.mediaPlayback : void 0;
+        const scene = createMediaScene({
+          projectId: activeProjectId,
+          cueId: cue.id,
+          title: cue.title,
+          path: mediaPath,
+          mediaType: typeof cue.content.mediaType === "string" ? cue.content.mediaType : "image",
+          theme,
+          playback
+        });
+        return presentationService.saveScene(scene);
+      }
+      if (cueType === "song") {
+        const linkedSong = songs.find((song) => song.id === cue.sourceId) || songs.find((song) => String(song.title || "").trim().toLowerCase() === cue.title.trim().toLowerCase());
+        const storedSections = Array.isArray(cue.content.sections) ? cue.content.sections : [];
+        const sourceSections = storedSections.length ? storedSections : linkedSong?.sections || [];
+        const counts = [];
+        sourceSections.forEach((section, sectionIndex) => {
+          const sectionText = String(section.text || "");
+          const slideTexts = splitPresentationText(sectionText);
+          counts.push(slideTexts.length);
+          slideTexts.forEach((text, slideIndex) => {
+            const sectionType = String(section.type || "Section " + (sectionIndex + 1));
+            const label = sectionType + (slideTexts.length > 1 ? " " + (slideIndex + 1) : "");
+            generatedScenes.push(createGeneratedTextScene({
+              projectId: activeProjectId,
+              cueId: cue.id,
+              title: cue.title + " \u2014 " + label,
+              text,
+              theme,
+              order: generatedScenes.length + 1,
+              kind: "song",
+              sectionId: section.id,
+              slideIndex: slideIndex + 1
+            }));
+          });
+        });
+        if (!generatedScenes.length) return null;
+        const savedScenes = await presentationService.saveSceneSet(generatedScenes);
+        firstSavedScene = savedScenes[0] || null;
+        let sceneIndex = 0;
+        generatedSections = sourceSections.map((section, sectionIndex) => {
+          const count = counts[sectionIndex] || 0;
+          const slides = savedScenes.slice(sceneIndex, sceneIndex + count).map((scene) => ({ id: scene.id, title: scene.title }));
+          sceneIndex += count;
+          return { id: section.id, type: String(section.type || "Section " + (sectionIndex + 1)), text: String(section.text || ""), slides };
+        });
+      } else if (cueType === "scripture") {
+        const sourceText = String(cue.content.text || "");
+        const reference = String(cue.content.reference || cue.title);
+        const normalizedText = sourceText.trimStart();
+        const bodyText = normalizedText.toLowerCase().startsWith(reference.toLowerCase()) ? normalizedText.slice(reference.length).replace(/^\s*(?:[-:]\s*)?/, "") : sourceText;
+        const slideTexts = splitPresentationText(bodyText || sourceText);
+        const scriptureScenes = slideTexts.map((text, index) => createGeneratedTextScene({
+          projectId: activeProjectId,
+          cueId: cue.id,
+          title: cue.title + (slideTexts.length > 1 ? " \xB7 " + (index + 1) + "/" + slideTexts.length : ""),
+          text,
+          theme,
+          order: index + 1,
+          kind: "scripture",
+          reference,
+          slideIndex: index + 1
+        }));
+        if (!scriptureScenes.length) return null;
+        const savedScenes = await presentationService.saveSceneSet(scriptureScenes);
+        firstSavedScene = savedScenes[0] || null;
+        generatedSections = [{
+          id: 0,
+          type: reference,
+          text: sourceText,
+          slides: savedScenes.map((scene) => ({ id: scene.id, title: scene.title }))
+        }];
+      } else {
+        return null;
+      }
+      const generatedContent = { ...cue.content, sections: generatedSections };
+      await presentationService.updateCue({ id: cue.id, content: generatedContent });
+      setProjectWorkspace((current) => current ? {
+        ...current,
+        playlists: current.playlists.map((playlist) => ({
+          ...playlist,
+          cues: playlist.cues.map((item) => item.id === cue.id ? { ...item, content: generatedContent } : item)
+        }))
+      } : current);
+      return firstSavedScene || await presentationService.getSceneForCue(cue.id);
+    };
+    const selectCueForPreview = async (cue, fallbackContent) => {
+      setPreviewScene(null);
+      setPreviewCueId(cue.id);
+      try {
+        const scene = await presentationService.getSceneForCue(cue.id) || await ensureCueSlideSet(cue);
+        if (scene) {
+          setPreviewScene(scene);
+          setCurrentSlide(scene.title);
+          return;
+        }
+      } catch (error) {
+        notify("Saved slide unavailable", String(error), "warn");
+      }
+      setCurrentSlide(fallbackContent || String(cue.content.text || cue.title));
+    };
+    const selectScheduleCue = async (content, cueId) => {
+      if (cueId) {
+        const cue = activePlaylist?.cues.find((item) => item.id === cueId);
+        if (cue) {
+          await selectCueForPreview(cue, content);
+          return;
+        }
+      }
+      setPreviewScene(null);
+      setPreviewCueId(cueId ?? null);
+      setCurrentSlide(content);
+    };
+    goLiveRef.current = goLive;
+    selectScheduleCueRef.current = (content, cueId) => {
+      void selectScheduleCue(content, cueId);
+    };
+    const selectArrangementSection = async (section, slideId) => {
+      if (slideId != null) {
+        try {
+          const scene = await presentationService.getScene(slideId);
+          setPreviewScene(scene);
+          setCurrentSlide(scene.title);
+          return;
+        } catch (error) {
+          notify("Generated slide unavailable", String(error), "warn");
+        }
+      }
+      setPreviewScene(null);
+      const transposed = transposeChordMarkup(section.text, transposeSteps);
+      setCurrentSlide(showChords ? transposed : stripChordMarkup(transposed));
+    };
+    const sendStageMessage = async () => {
+      const message = await showDialog({ type: "prompt", title: "Stage-only Message", defaultValue: stageMessage, confirmLabel: "Send" });
+      if (typeof message !== "string") return;
+      setStageMessage(message.trim());
+      sendLiveState(liveSlide, liveScene, liveCueId, { message: message.trim() });
+      notify("Stage message sent", "The message appears on stage outputs only", "success");
+    };
+    const startStageTimer = async () => {
+      const value = await showDialog({ type: "prompt", title: "Stage Countdown", defaultValue: "5", confirmLabel: "Start" });
+      if (typeof value !== "string") return;
+      const minutes = Number(value);
+      if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 1440) {
+        notify("Invalid timer", "Enter a duration from 1 to 1440 minutes", "warn");
+        return;
+      }
+      const startedAt = Date.now();
+      const timer = { mode: "countdown", label: "COUNTDOWN", startedAt, expiresAt: startedAt + Math.round(minutes * 6e4) };
+      setStageTimer(timer);
+      if (activeProjectId != null) void presentationService.stopTimers(activeProjectId).catch((error) => console.warn("Existing project timer could not be stopped:", error));
+      sendLiveState(liveSlide, liveScene, liveCueId, { timer });
+      notify("Stage timer started", `${minutes} minute countdown`, "success");
+    };
+    const stopStageTimer = () => {
+      setStageTimer(null);
+      if (activeProjectId != null) void presentationService.stopTimers(activeProjectId).catch((error) => notify("Timer could not be stopped", String(error), "warn"));
+      sendLiveState(liveSlide, liveScene, liveCueId, { timer: null });
+      notify("Stage timer stopped", void 0, "info");
+    };
+    const onSavedTimerChange = (saved) => {
+      const timer = saved ? {
+        mode: saved.mode,
+        label: saved.name,
+        startedAt: Date.parse(saved.startedAt || "") || Date.now(),
+        ...saved.deadlineAt ? { expiresAt: Date.parse(saved.deadlineAt) } : {}
+      } : null;
+      setStageTimer(timer);
+      sendLiveState(liveSlide, liveScene, liveCueId, { timer });
+    };
+    const runMacro = async (macro, depth = 0, silent = false, expectedLiveCueId) => {
+      if (depth >= 8) {
+        if (!silent) notify("Macro stopped", "Nested macros exceeded the 8-level safety limit", "warn");
+        return;
+      }
+      const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId);
+      try {
+        for (const action of macro.actions) {
+          const [type, ...embeddedValue] = String(action.type || "").split(":");
+          const value = action.value ?? (embeddedValue.length ? embeddedValue.join(":") : void 0);
+          if (type === "delay") {
+            const ms = Math.max(0, Math.min(1e4, Number(value) || 0));
+            await new Promise((resolve) => window.setTimeout(resolve, ms));
+          } else if (type === "cue.select") {
+            const cue = playlist?.cues.find((item) => item.id === Number(value));
+            if (cue) await selectScheduleCue(typeof cue.content.text === "string" ? cue.content.text : cue.title, cue.id);
+          } else if (type === "cue.live") {
+            goLive();
+          } else if (type === "macro.run") {
+            const macros = await presentationService.listMacros(activeProjectId || macro.projectId);
+            const nested = macros.find((item) => item.id === Number(value));
+            if (!nested) throw new Error(`Macro ${String(value)} is unavailable in this project.`);
+            await runMacro(nested, depth + 1, silent, expectedLiveCueId);
+          } else if (type === "osc.send") {
+            const result = await window?.worship?.devices?.sendOsc?.({
+              host: String(action.host || ""),
+              port: Number(action.port),
+              address: String(action.address || ""),
+              valueType: String(action.valueType || "none"),
+              value: action.value
+            });
+            if (!result?.sent) throw new Error("OSC message could not be sent.");
+          } else if (type === "cue.next" || type === "cue.previous") {
+            if (!playlist?.cues.length) continue;
+            const currentIndex = playlist.cues.findIndex((cue2) => cue2.id === liveCueId);
+            const targetIndex = type === "cue.next" ? Math.min(playlist.cues.length - 1, currentIndex + 1) : Math.max(0, (currentIndex < 0 ? 0 : currentIndex) - 1);
+            const cue = playlist.cues[targetIndex];
+            if (!cue) continue;
+            if (expectedLiveCueId != null && liveCueIdRef.current !== expectedLiveCueId) continue;
+            const scene = await presentationService.getSceneForCue(cue.id).catch(() => null) || await ensureCueSlideSet(cue).catch(() => null);
+            if (expectedLiveCueId != null && liveCueIdRef.current !== expectedLiveCueId) continue;
+            const slide = scene?.title || (typeof cue.content.text === "string" ? cue.content.text : cue.title);
+            setPreviewCueId(cue.id);
+            setLiveCueId(cue.id);
+            setPreviewScene(scene);
+            setLiveScene(scene);
+            setCurrentSlide(slide);
+            setLiveSlide(slide);
+            setIsOnAir(true);
+            sendLiveState(slide, scene, cue.id);
+          } else if (type.startsWith("media.")) {
+            const mediaAction = type.slice("media.".length);
+            const allowedMediaActions = ["play", "pause", "stop", "seek", "mute", "unmute"];
+            if (!allowedMediaActions.includes(mediaAction)) throw new Error(`Unsupported media action: ${mediaAction}`);
+            const seconds = type === "media.seek" ? Number(value) : void 0;
+            const result = await window?.worship?.outputs?.actions?.media?.(mediaAction, seconds);
+            if (!result?.outputCount) throw new Error("No output windows are open for media transport.");
+          } else if (type === "output.black") {
+            window?.worship?.outputs?.actions?.black?.();
+          } else if (type === "output.logo") {
+            window?.worship?.outputs?.actions?.logo?.();
+          } else if (type === "output.clear") {
+            window?.worship?.outputs?.actions?.clear?.();
+            sendLiveState(liveSlide, liveScene, liveCueId);
+          } else if (type === "stage.message") {
+            const message = String(value || "");
+            setStageMessage(message);
+            sendLiveState(liveSlide, liveScene, liveCueId, { message });
+          } else if (type === "timer.start") {
+            const seconds = Math.max(1, Math.min(86400, Number(value) || 300));
+            if (activeProjectId != null) await presentationService.stopTimers(activeProjectId);
+            const startedAt = Date.now();
+            const timer = { mode: "countdown", label: "COUNTDOWN", startedAt, expiresAt: startedAt + seconds * 1e3 };
+            setStageTimer(timer);
+            sendLiveState(liveSlide, liveScene, liveCueId, { timer });
+          } else if (type === "timer.stop") {
+            setStageTimer(null);
+            if (activeProjectId != null) await presentationService.stopTimers(activeProjectId);
+            sendLiveState(liveSlide, liveScene, liveCueId, { timer: null });
+          } else {
+            throw new Error(`Unsupported macro action: ${type || "(empty)"}`);
+          }
+        }
+        if (!silent) notify("Macro completed", macro.name, "success");
+      } catch (error) {
+        if (!silent) notify("Macro stopped", String(error), "warn");
+      }
+    };
+    runMacroRef.current = runMacro;
+    const liveCue = activePlaylist?.cues.find((cue) => cue.id === liveCueId);
+    const liveCueIndex = activePlaylist?.cues.findIndex((cue) => cue.id === liveCueId) ?? -1;
+    const liveCueAutoAdvanceSeconds = liveCue ? cueAutoAdvanceSeconds(liveCue) : 0;
+    autoAdvanceSecondsRef.current = liveCueAutoAdvanceSeconds;
+    const autoAdvanceProgressRef = import_react13.default.useRef(null);
+    import_react13.default.useEffect(() => {
+      if (isOutput || !isOnAir || presentationPaused || !liveCueId || liveCueAutoAdvanceSeconds < 1 || liveCueAutoAdvanceSeconds > 3600) return;
+      const cueCount = activePlaylist?.cues.length || 0;
+      if (liveCueIndex < 0 || liveCueIndex >= cueCount - 1) return;
+      const scheduledCueId = liveCueId;
+      const savedProgress = autoAdvanceProgressRef.current;
+      const remainingMs = savedProgress?.cueId === scheduledCueId && savedProgress.seconds === liveCueAutoAdvanceSeconds && savedProgress.remainingMs !== void 0 ? savedProgress.remainingMs : liveCueAutoAdvanceSeconds * 1e3;
+      const deadline = Date.now() + remainingMs;
+      autoAdvanceProgressRef.current = { cueId: scheduledCueId, seconds: liveCueAutoAdvanceSeconds, deadline };
+      const timer = window.setTimeout(() => {
+        if (liveCueIdRef.current !== scheduledCueId) return;
+        autoAdvanceProgressRef.current = null;
+        void runMacroRef.current({
+          id: -2,
+          projectId: activeProjectId || 1,
+          name: "Cue autoplay",
+          actions: [{ type: "cue.next" }],
+          createdAt: "",
+          updatedAt: ""
+        }, 0, true, scheduledCueId);
+      }, remainingMs);
+      return () => {
+        window.clearTimeout(timer);
+        if (presentationPausedRef.current && liveCueIdRef.current === scheduledCueId && autoAdvanceSecondsRef.current === liveCueAutoAdvanceSeconds) {
+          autoAdvanceProgressRef.current = { cueId: scheduledCueId, seconds: liveCueAutoAdvanceSeconds, deadline, remainingMs: Math.max(0, deadline - Date.now()) };
+        } else if (liveCueIdRef.current !== scheduledCueId || autoAdvanceSecondsRef.current !== liveCueAutoAdvanceSeconds) {
+          autoAdvanceProgressRef.current = null;
+        }
+      };
+    }, [isOutput, isOnAir, presentationPaused, liveCueId, liveCueAutoAdvanceSeconds, liveCueIndex, activePlaylist?.cues.length, activePlaylistId, activeProjectId]);
+    import_react13.default.useEffect(() => {
+      if (isOutput || !window.worship?.remote?.onAction) return;
+      return window.worship.remote.onAction((payload) => {
+        if (payload.role !== "operator") return;
+        void runMacro({
+          id: -1,
+          projectId: activeProjectId || 1,
+          name: "Remote action",
+          actions: [{ type: payload.action }],
+          createdAt: "",
+          updatedAt: ""
+        });
+      });
+    }, [isOutput, runMacro, activeProjectId]);
+    import_react13.default.useEffect(() => {
+      if (isOutput || !window.worship?.devices?.restoreOscInput) return;
+      void window.worship.devices.restoreOscInput().then(({ status: status2 }) => {
+        if (status2?.error) console.warn("Saved OSC input listener could not start:", status2.error);
+      }).catch((error) => console.warn("Saved OSC input configuration could not be loaded:", error));
+    }, [isOutput]);
+    const addCurrentPlaylistCue = async () => {
+      if (!activePlaylistId || !activeProjectId) return;
+      const activePlaylist2 = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId);
+      try {
+        if (activePlaylist2?.legacyScheduleId != null) {
+          await dbService.schedule.addItem("Song", "New Item", activePlaylist2.legacyScheduleId);
+        } else {
+          await presentationService.createCue({ playlistId: activePlaylistId, type: "other", title: "New Item", content: { text: "New Item" } });
+        }
+        await loadProjectWorkspace(activeProjectId, activePlaylistId);
+        notify("Service item added", "The playlist has been updated", "success");
+      } catch (error) {
+        notify("Service item could not be added", String(error), "warn");
+      }
+    };
+    const queueSelectedSong = async () => {
+      if (!selectedSong || !activePlaylistId || !activeProjectId) return;
+      const activePlaylist2 = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId);
+      const content = {
+        text: selectedSong.sections[0]?.text || selectedSong.title,
+        songId: selectedSong.id,
+        sectionIds: selectedSong.sections.map((section) => section.id),
+        sections: selectedSong.sections.map((section) => ({ id: section.id, type: section.type, text: section.text }))
+      };
+      try {
+        let cue;
+        if (activePlaylist2?.legacyScheduleId != null) {
+          const legacyItem = await dbService.schedule.addItem("song", selectedSong.title, activePlaylist2.legacyScheduleId);
+          const updatedWorkspace = await loadProjectWorkspace(activeProjectId, activePlaylistId);
+          cue = updatedWorkspace.playlists.find((playlist) => playlist.id === activePlaylistId)?.cues.find((item) => item.legacyScheduleItemId === legacyItem.id);
+        } else {
+          cue = await presentationService.createCue({ playlistId: activePlaylistId, type: "song", title: selectedSong.title, sourceId: selectedSong.id, content });
+        }
+        if (cue) await presentationService.updateCue({ id: cue.id, type: "song", title: selectedSong.title, sourceId: selectedSong.id, content });
+        if (cue && selectedSong.sections.length) {
+          try {
+            const generatedScenes = [];
+            const sectionSlideCounts = [];
+            selectedSong.sections.forEach((section, sectionIndex) => {
+              const slideTexts = splitPresentationText(section.text);
+              sectionSlideCounts.push(slideTexts.length);
+              slideTexts.forEach((text, slideIndex) => {
+                const label = `${section.type || `Section ${sectionIndex + 1}`}${slideTexts.length > 1 ? ` ${slideIndex + 1}` : ""}`;
+                generatedScenes.push(createGeneratedTextScene({
+                  projectId: activeProjectId,
+                  cueId: cue.id,
+                  title: `${selectedSong.title} \u2014 ${label}`,
+                  text,
+                  theme,
+                  order: generatedScenes.length + 1,
+                  kind: "song",
+                  sectionId: section.id,
+                  slideIndex: slideIndex + 1
+                }));
+              });
+            });
+            if (generatedScenes.length) {
+              const savedScenes = await presentationService.saveSceneSet(generatedScenes);
+              let sceneIndex = 0;
+              const generatedSections = content.sections.map((section, sectionIndex) => {
+                const count = sectionSlideCounts[sectionIndex] || 0;
+                const slides = savedScenes.slice(sceneIndex, sceneIndex + count).map((scene) => ({ id: scene.id, title: scene.title }));
+                sceneIndex += count;
+                return { ...section, slides };
+              });
+              await presentationService.updateCue({ id: cue.id, content: { ...content, sections: generatedSections } });
+            }
+          } catch (error) {
+            notify("Song queued without generated slides", String(error), "warn");
+          }
+        }
+        await loadProjectWorkspace(activeProjectId, activePlaylistId);
+        notify("Song queued", `${selectedSong.title} \xB7 ${selectedSong.sections.length} arrangement sections`, "success");
+      } catch (error) {
+        notify("Song could not be queued", String(error), "warn");
+      }
+    };
+    const queueMediaAsset = async (asset, playback) => {
+      if (!activePlaylistId || !activeProjectId) {
+        notify("Select a project playlist first", "Media can be queued after choosing a project", "warn");
+        return;
+      }
+      const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId);
+      const content = { text: asset.name || asset.path.split("\\").pop() || "Media", mediaPath: asset.path, mediaType: asset.type, assetId: asset.id, mediaPlayback: playback };
+      let cue;
+      if (playlist?.legacyScheduleId != null) {
+        const legacy = await dbService.schedule.addItem(asset.type, asset.name || asset.path, playlist.legacyScheduleId);
+        const updated = await loadProjectWorkspace(activeProjectId, activePlaylistId);
+        cue = updated.playlists.find((item) => item.id === activePlaylistId)?.cues.find((item) => item.legacyScheduleItemId === legacy.id);
+      } else {
+        cue = await presentationService.createCue({ playlistId: activePlaylistId, type: asset.type, title: asset.name || "Media", content });
+      }
+      if (cue) await presentationService.updateCue({ id: cue.id, type: asset.type, title: asset.name || "Media", content });
+      await loadProjectWorkspace(activeProjectId, activePlaylistId);
+    };
+    const queueScripture = async (cueInput) => {
+      if (!activePlaylistId || !activeProjectId) {
+        notify("Select a project playlist first", "Scripture can be queued after choosing a project", "warn");
+        return;
+      }
+      const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId);
+      const content = { text: cueInput.text, reference: cueInput.reference };
+      let cue;
+      if (playlist?.legacyScheduleId != null) {
+        const legacy = await dbService.schedule.addItem("scripture", cueInput.title, playlist.legacyScheduleId);
+        const updated = await loadProjectWorkspace(activeProjectId, activePlaylistId);
+        cue = updated.playlists.find((item) => item.id === activePlaylistId)?.cues.find((item) => item.legacyScheduleItemId === legacy.id);
+      } else {
+        cue = await presentationService.createCue({ playlistId: activePlaylistId, type: "scripture", title: cueInput.title, content });
+      }
+      if (cue) await presentationService.updateCue({ id: cue.id, type: "scripture", title: cueInput.title, content });
+      if (cue) {
+        try {
+          const escapedReference = cueInput.reference.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const bodyText = cueInput.text.replace(new RegExp(`^\\s*${escapedReference}\\s*(?:[-:]\\s*)?`, "i"), "");
+          const slideTexts = splitPresentationText(bodyText || cueInput.text);
+          const scenes = slideTexts.map((text, index) => createGeneratedTextScene({
+            projectId: activeProjectId,
+            cueId: cue.id,
+            title: `${cueInput.title}${slideTexts.length > 1 ? ` \xB7 ${index + 1}/${slideTexts.length}` : ""}`,
+            text,
+            theme,
+            order: index + 1,
+            kind: "scripture",
+            reference: cueInput.reference,
+            slideIndex: index + 1
+          }));
+          if (scenes.length) {
+            const savedScenes = await presentationService.saveSceneSet(scenes);
+            const scriptureSection = {
+              id: 0,
+              type: cueInput.reference,
+              text: cueInput.text,
+              slides: savedScenes.map((scene) => ({ id: scene.id, title: scene.title }))
+            };
+            await presentationService.updateCue({ id: cue.id, content: { ...content, sections: [scriptureSection] } });
+          }
+        } catch (error) {
+          notify("Scripture queued without generated slides", String(error), "warn");
+        }
+      }
+      await loadProjectWorkspace(activeProjectId, activePlaylistId);
+    };
+    const moveCurrentPlaylistCue = async (from, to) => {
+      if (!activePlaylistId || !activeProjectId || !projectWorkspace) return;
+      const activePlaylist2 = projectWorkspace.playlists.find((item) => item.id === activePlaylistId);
+      if (!activePlaylist2) return;
+      const cues = activePlaylist2.cues.slice();
+      const [moved] = cues.splice(from, 1);
+      if (!moved) return;
+      cues.splice(to, 0, moved);
+      try {
+        await presentationService.moveCues(activePlaylist2.id, cues.map((cue) => cue.id));
+        const legacyIds = cues.map((cue) => cue.legacyScheduleItemId);
+        if (activePlaylist2.legacyScheduleId != null && legacyIds.every((id) => typeof id === "number")) {
+          await dbService.schedule.moveItems(legacyIds, activePlaylist2.legacyScheduleId);
+        }
+        await loadProjectWorkspace(activeProjectId, activePlaylist2.id);
+        notify("Playlist reordered", "Cue order saved", "info");
+      } catch (error) {
+        notify("Playlist could not be reordered", String(error), "warn");
+      }
+    };
+    const setCueAutoAdvance = async (cueId, currentSeconds) => {
+      if (activeProjectId == null || !activePlaylistId || !projectWorkspace) return;
+      const playlist = projectWorkspace.playlists.find((item) => item.id === activePlaylistId);
+      const cue = playlist?.cues.find((item) => item.id === cueId);
+      if (!playlist || !cue) return;
+      const value = await showDialog({
+        type: "prompt",
+        title: `Auto-advance \xB7 ${cue.title}`,
+        message: "Enter seconds after this cue goes live before the next cue is taken live. Leave blank to turn autoplay off. Range: 1\u20133600 seconds.",
+        defaultValue: currentSeconds > 0 ? String(currentSeconds) : "",
+        confirmLabel: "Save"
+      });
+      if (typeof value !== "string") return;
+      const trimmed = value.trim();
+      const seconds = trimmed ? Number(trimmed) : 0;
+      if (trimmed && (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 3600)) {
+        notify("Invalid autoplay delay", "Enter a whole number from 1 to 3600 seconds, or leave it blank to disable.", "warn");
+        return;
+      }
+      const content = { ...cue.content };
+      if (seconds > 0) content.autoAdvanceSeconds = seconds;
+      else delete content.autoAdvanceSeconds;
+      try {
+        await presentationService.updateCue({ id: cue.id, content });
+        const updatedCue = { ...cue, content };
+        const updatedPlaylist = { ...playlist, cues: playlist.cues.map((item) => item.id === cue.id ? updatedCue : item) };
+        setProjectWorkspace((current) => current?.project.id === activeProjectId ? {
+          ...current,
+          playlists: current.playlists.map((item) => item.id === updatedPlaylist.id ? updatedPlaylist : item)
+        } : current);
+        if (activeProjectIdRef.current === activeProjectId && activePlaylistIdRef.current === updatedPlaylist.id) {
+          useStore2.setState({ schedule: updatedPlaylist.cues.map((item) => ({
+            id: item.id,
+            cueId: item.id,
+            type: item.type,
+            content: typeof item.content.text === "string" ? item.content.text : item.title,
+            autoAdvanceSeconds: cueAutoAdvanceSeconds(item)
+          })) });
+        }
+        notify(seconds > 0 ? "Autoplay delay saved" : "Autoplay disabled", seconds > 0 ? `Next cue goes live after ${seconds} seconds.` : cue.title, "success");
+      } catch (error) {
+        notify("Autoplay setting could not be saved", String(error), "warn");
+      }
+    };
+    const sendMediaToPreview = (asset, playback) => {
+      const title = asset.name || asset.path.split("\\").pop()?.split("/").pop() || "Media";
+      const scene = createMediaScene({
+        projectId: activeProjectId || 0,
+        title,
+        path: asset.path,
+        mediaType: asset.type,
+        theme,
+        playback
+      });
+      setPreviewScene(scene);
+      setPreviewCueId(null);
       setTheme({ ...theme, backgroundImage: asset.path });
-      setCurrentSlide("");
+      setCurrentSlide(scene.title);
       notify("Media to preview", asset.name || "Preview media changed", "info");
     };
     const sendMediaToLive = (asset, playback) => {
+      const title = asset.name || asset.path.split("\\").pop()?.split("/").pop() || "Media";
+      const scene = createMediaScene({
+        projectId: activeProjectId || 0,
+        title,
+        path: asset.path,
+        mediaType: asset.type,
+        theme,
+        playback
+      });
+      setPreviewScene(null);
+      setLiveScene(scene);
+      setLiveCueId(null);
       const updatedTheme = { ...theme, backgroundImage: asset.path };
       setTheme(updatedTheme);
-      setCurrentSlide("");
-      setLiveSlide("");
-      const targetOutputIds = activeOutputWindows.length ? activeOutputWindows.map((item) => Number(item.id)).filter(Boolean) : OUTPUT_IDS3;
-      targetOutputIds.forEach(
-        (id) => window?.worship?.outputs?.setState?.(id, {
-          slideTitle: "",
-          mediaPath: asset.path,
-          mediaType: asset.type,
-          mediaPlayback: playback,
-          theme: updatedTheme
-        })
-      );
+      setCurrentSlide(scene.title);
+      setLiveSlide(scene.title);
+      sendLiveState(scene.title, scene, null);
       setIsOnAir(true);
       notify("Media sent live", asset.name || "Live outputs updated", "success");
     };
@@ -17519,6 +23672,50 @@
       } catch {
       }
     };
+    const contentSearchCommands = [
+      ...(projectWorkspace?.playlists || []).flatMap((playlist) => playlist.cues.map((cue) => {
+        const cueText = String(cue.content.text || "");
+        const cueSections = Array.isArray(cue.content.sections) ? cue.content.sections.map((section) => typeof section === "string" ? section : String(section?.text || "")).join(" ") : "";
+        const searchText = [cue.title, cue.type, cue.notes, cueText, String(cue.content.reference || ""), cueSections].map(richTextToPlainText).join(" ");
+        return {
+          id: `search-cue-${cue.id}`,
+          label: `Preview ${cue.title}`,
+          description: `${playlist.name} \xB7 ${cue.type} \xB7 ${richTextToPlainText(cueText).slice(0, 100)}`,
+          category: "Show Cues",
+          keywords: [searchText],
+          searchOnly: true,
+          action: async () => {
+            if (activePlaylistId !== playlist.id) await changePlaylist(playlist.id);
+            setWorkspace("console");
+            await selectCueForPreview(cue, cueText || cue.title);
+          }
+        };
+      })),
+      ...songs.map((song) => ({
+        id: `search-song-${song.id}`,
+        label: `Song ${song.title}`,
+        description: `${song.artist || "Song library"} \xB7 ${song.sections?.length || 0} sections`,
+        category: "Songs",
+        keywords: [(song.sections || []).map((section) => richTextToPlainText(String(section.text || ""))).join(" ")],
+        searchOnly: true,
+        action: () => {
+          setSelectedSongId(song.id);
+          setWorkspace("editor");
+        }
+      })),
+      ...mediaAssets.map((asset) => ({
+        id: `search-media-${asset.id}`,
+        label: `Preview ${asset.name || asset.path.split("\\").pop()?.split("/").pop() || "Media"}`,
+        description: `${asset.type} \xB7 ${asset.path}`,
+        category: "Media",
+        keywords: [asset.path, ...Array.isArray(asset.tags) ? asset.tags : []],
+        searchOnly: true,
+        action: () => {
+          sendMediaToPreview(asset);
+          setWorkspace("console");
+        }
+      }))
+    ];
     const paletteCommands = [
       { id: "go-console", label: "Go to Console", icon: "\u{1F39B}", category: "Navigation", action: () => setWorkspace("console") },
       { id: "go-library", label: "Go to Library", icon: "\u{1F4DA}", category: "Navigation", action: () => setWorkspace("library") },
@@ -17527,6 +23724,7 @@
       { id: "go-media", label: "Go to Media", icon: "\u{1F5BC}", category: "Navigation", action: () => setWorkspace("media") },
       { id: "go-settings", label: "Go to Settings", icon: "\u2699\uFE0F", category: "Navigation", action: () => setWorkspace("settings") },
       { id: "go-live", label: "Send Live", description: "Push preview to all outputs", icon: "\u{1F534}", category: "Output", keywords: ["live", "push", "send"], action: goLive },
+      { id: "fade-black", label: "Fade to Black", description: "Fade outputs to black and hold until cleared", icon: "\u{1F311}", category: "Output", action: onFadeToBlack },
       { id: "black", label: "Black Screen", description: "Set all outputs to black", icon: "\u2B1B", category: "Output", action: onBlack },
       { id: "logo", label: "Logo Mode", description: "Show church logo on outputs", icon: "\u{1F3DB}", category: "Output", action: onLogo },
       { id: "clear", label: "Clear Override", description: "Restore normal output", icon: "\u2728", category: "Output", action: onClear },
@@ -17541,59 +23739,78 @@
       { id: "undo", label: "Undo", icon: "\u21A9", category: "Editor", keywords: ["undo", "back"], action: undo },
       { id: "redo", label: "Redo", icon: "\u21AA", category: "Editor", action: redo },
       { id: "toggle-ndi", label: ndiEnabled ? "Disable NDI" : "Enable NDI", icon: "\u{1F4E1}", category: "Settings", action: toggleNdi },
-      { id: "sync-connect", label: syncConnected ? "Disconnect Sync" : "Connect Sync", icon: "\u{1F517}", category: "Settings", action: syncConnected ? disconnectSync : connectSync }
+      { id: "sync-connect", label: syncConnected ? "Disconnect Sync" : "Connect Sync", icon: "\u{1F517}", category: "Settings", action: syncConnected ? disconnectSync : connectSync },
+      ...contentSearchCommands
     ];
-    const renderRibbon = () => /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("header", { className: "topbar ribbon", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "ribbon-row ribbon-main", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "topbar-context", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "topbar-eyebrow", children: "WORSHIP PRESENTER / WORKSPACE" }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "screen-title", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("strong", { children: PAGE_META[workspace].title }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("small", { children: PAGE_META[workspace].subtitle })
+    const renderRibbon = () => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("header", { className: "topbar ribbon", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "ribbon-row ribbon-main", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "topbar-context", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "topbar-eyebrow", children: "WORSHIP PRESENTER / WORKSPACE" }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "screen-title", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("strong", { children: PAGE_META[workspace].title }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: PAGE_META[workspace].subtitle })
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "topbar-center-status", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("span", { className: `topbar-live-state ${isOnAir ? "on-air" : ""}`, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "topbar-live-dot" }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "topbar-center-status", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("span", { className: `topbar-live-state ${isOnAir ? "on-air" : ""}`, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "topbar-live-dot" }),
             isOnAir ? "ON AIR" : "STANDBY"
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("span", { className: "topbar-output-summary", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: `connected-dot ${activeOutputWindows.length ? "" : "offline"}` }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("span", { className: "topbar-output-summary", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: `connected-dot ${activeOutputWindows.length ? "" : "offline"}` }),
             activeOutputWindows.length ? `${activeOutputWindows.length} output${activeOutputWindows.length === 1 ? "" : "s"} connected` : "No output windows"
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "topbar-actions", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("button", { className: "palette-trigger", onClick: () => setShowPalette(true), title: "Command Palette (Ctrl+K)", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: "Search" }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("kbd", { children: "Ctrl K" })
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "topbar-actions", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("button", { className: "palette-trigger", onClick: () => setShowPalette(true), title: "Command Palette (Ctrl+K)", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: "Search" }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("kbd", { children: "Ctrl K" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("button", { className: "action-button dark", onClick: onBlack, title: "Black screen", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(AppIcon, { name: "black", size: 14 }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("button", { className: "action-button dark", onClick: onBlack, title: "Black screen", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(AppIcon, { name: "black", size: 14 }),
             " BLACK"
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("button", { className: "action-button", onClick: onLogo, title: "Logo mode", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(AppIcon, { name: "logo", size: 14 }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("button", { className: "action-button", onClick: onLogo, title: "Logo mode", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(AppIcon, { name: "logo", size: 14 }),
             " LOGO"
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("button", { className: "action-button", onClick: onClear, title: "Clear output override", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(AppIcon, { name: "clear", size: 14 }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("button", { className: "action-button", onClick: onClear, title: "Clear output override", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(AppIcon, { name: "clear", size: 14 }),
             " CLEAR"
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("button", { className: "action-button live", onClick: goLive, title: "Send preview live", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(AppIcon, { name: "send", size: 14 }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("button", { className: "action-button live", onClick: goLive, title: "Send preview live", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(AppIcon, { name: "send", size: 14 }),
             " SEND LIVE"
           ] })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "ribbon-row ribbon-tools", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("span", { className: "command-bar-label", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(AppIcon, { name: "spark", size: 13 }),
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "ribbon-row ribbon-tools", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("span", { className: "command-bar-label", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(AppIcon, { name: "spark", size: 13 }),
           " Operator controls"
         ] }),
-        (workspace === "console" || workspace === "editor") && /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(import_jsx_runtime14.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("label", { className: "ribbon-control", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: "Left Pane" }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("label", { className: "ribbon-control project-select-control", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: "Project" }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("select", { value: activeProjectId ?? "", onChange: (event) => {
+            void changeProject(Number(event.target.value));
+          }, disabled: !showProjects.length, "aria-label": "Active project", children: showProjects.map((project) => /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("option", { value: project.id, children: project.name }, project.id)) })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("label", { className: "ribbon-control project-select-control", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: "Playlist" }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("select", { value: activePlaylistId ?? "", onChange: (event) => {
+            void changePlaylist(Number(event.target.value));
+          }, disabled: !projectWorkspace?.playlists.length, "aria-label": "Active playlist", children: (projectWorkspace?.playlists || []).map((playlist) => /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("option", { value: playlist.id, children: playlist.name }, playlist.id)) })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("button", { className: "soft-button project-create-button", onClick: () => {
+          void createShowProject();
+        }, children: "New Project" }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("button", { className: "soft-button project-create-button", onClick: () => {
+          void createShowPlaylist();
+        }, disabled: activeProjectId == null, children: "New Playlist" }),
+        (workspace === "console" || workspace === "editor") && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(import_jsx_runtime16.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("label", { className: "ribbon-control", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: "Left Pane" }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
               "input",
               {
                 type: "range",
@@ -17610,9 +23827,9 @@
               }
             )
           ] }),
-          workspace === "console" && /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("label", { className: "ribbon-control", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: "Output Area" }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+          workspace === "console" && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("label", { className: "ribbon-control", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: "Output Area" }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
               "input",
               {
                 type: "range",
@@ -17623,9 +23840,9 @@
               }
             )
           ] }),
-          workspace === "editor" && /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("label", { className: "ribbon-control", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: "Inspector Pane" }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+          workspace === "editor" && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("label", { className: "ribbon-control", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: "Inspector Pane" }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
               "input",
               {
                 type: "range",
@@ -17637,79 +23854,110 @@
             )
           ] })
         ] }),
-        workspace === "editor" && /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(import_jsx_runtime14.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("button", { className: "soft-button", onClick: () => selectedSong && addSongSection(selectedSong.id), children: "Add Section" }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("button", { className: "soft-button", onClick: saveSectionEdits, children: "Save Section" })
+        workspace === "editor" && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(import_jsx_runtime16.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("button", { className: "soft-button", onClick: () => selectedSong && addSongSection(selectedSong.id), children: "Add Section" }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("button", { className: "soft-button", onClick: saveSectionEdits, children: "Save Section" })
         ] }),
-        workspace === "media" && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "ribbon-note", children: "Tip: click asset for inspector, double-click to preview, then push live when ready." })
+        workspace === "scenes" && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(import_jsx_runtime16.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "ribbon-note", children: "Drag or resize elements. Save reusable layouts as templates." }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("button", { className: "soft-button", onClick: () => {
+            void exportActiveProject();
+          }, disabled: !activeProjectId, children: "Export Project Bundle" }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("button", { className: "soft-button", onClick: () => {
+            void exportActiveProjectText();
+          }, disabled: !activeProjectId, children: "Export Text Rundown" }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("button", { className: "soft-button", onClick: () => {
+            void exportActiveProjectPdf();
+          }, disabled: !activeProjectId, children: "Export PDF Rundown" }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("button", { className: "soft-button", onClick: () => {
+            void exportActiveProjectSlidesPdf();
+          }, disabled: !activeProjectId, children: "Export Slide PDF" }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("button", { className: "soft-button", onClick: () => {
+            void importProject();
+          }, children: "Import Project Bundle" })
+        ] }),
+        workspace === "automation" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "ribbon-note", children: "Macros run saved actions in order and are stored with the active project." }),
+        workspace === "media" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "ribbon-note", children: "Tip: click asset for inspector, double-click to preview, then push live when ready." })
       ] })
     ] });
-    return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "app-shell", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("aside", { className: "app-sidebar", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "brand-block", children: /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "brand-lockup", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "brand-mark", children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(AppIcon, { name: "spark", size: 18, strokeWidth: 2.2 }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("h1", { children: "Worship Presenter" }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("p", { children: [
+    return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "app-shell", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("aside", { className: "app-sidebar", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "brand-block", children: /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "brand-lockup", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "brand-mark", children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(AppIcon, { name: "spark", size: 18, strokeWidth: 2.2 }) }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("h1", { children: "Worship Presenter" }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("p", { children: [
               "Present ",
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: "\u2022" }),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: "\u2022" }),
               " Worship ",
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: "\u2022" }),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: "\u2022" }),
               " Inspire"
             ] })
           ] })
         ] }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "sidebar-section-label", children: "WORKSPACE" }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("nav", { className: "sidebar-nav", "aria-label": "Primary navigation", children: NAV_ITEMS.map((item) => /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("button", { className: `nav-button ${workspace === item.id ? "active" : ""}`, onClick: () => setWorkspace(item.id), "aria-current": workspace === item.id ? "page" : void 0, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "nav-icon", children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(AppIcon, { name: item.icon, size: 17 }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: item.label })
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "sidebar-section-label", children: "WORKSPACE" }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("nav", { className: "sidebar-nav", "aria-label": "Primary navigation", children: NAV_ITEMS.map((item) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("button", { className: `nav-button ${workspace === item.id ? "active" : ""}`, onClick: () => setWorkspace(item.id), "aria-current": workspace === item.id ? "page" : void 0, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "nav-icon", children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(AppIcon, { name: item.icon, size: 17 }) }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: item.label })
         ] }, item.id)) }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "sidebar-footer", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "sidebar-section-label", children: "SUPPORT" }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("button", { className: `nav-button ${workspace === "help" ? "active" : ""}`, onClick: () => setWorkspace("help"), "aria-current": workspace === "help" ? "page" : void 0, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "nav-icon", children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(AppIcon, { name: "help", size: 17 }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: "Help & shortcuts" })
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "sidebar-footer", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "sidebar-section-label", children: "SUPPORT" }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("button", { className: `nav-button ${workspace === "help" ? "active" : ""}`, onClick: () => setWorkspace("help"), "aria-current": workspace === "help" ? "page" : void 0, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "nav-icon", children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(AppIcon, { name: "help", size: 17 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: "Help & shortcuts" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "sidebar-operator-card", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "operator-avatar", children: "WP" }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("span", { className: "operator-copy", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("strong", { children: "Operator" }),
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("small", { children: isOnAir ? "Live session" : "Ready to present" })
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "sidebar-operator-card", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "operator-avatar", children: "WP" }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("span", { className: "operator-copy", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("strong", { children: "Operator" }),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: isOnAir ? "Live session" : "Ready to present" })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: `operator-status ${isOnAir ? "live" : ""}` })
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: `operator-status ${isOnAir ? "live" : ""}` })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("button", { className: "live-button sidebar-go-live", onClick: goLive, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(AppIcon, { name: "send", size: 15 }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("button", { className: "live-button sidebar-go-live", onClick: goLive, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(AppIcon, { name: "send", size: 15 }),
             " Go Live"
           ] })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "app-main", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "app-main", children: [
         renderRibbon(),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("main", { className: "workspace", children: [
-          workspace === "console" && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("main", { className: "workspace", children: [
+          workspace === "console" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
             ConsoleWorkspace,
             {
               schedule,
               theme,
               currentSlide,
               liveSlide,
+              previewScene,
+              liveScene,
+              arrangement,
               outputConfigs,
               paneSizes,
               outputStates,
+              lockedOutputIds,
+              looks,
+              activeOutputWindows,
+              videoPreloadByCue,
               dragIndex,
               onDragStart: setDragIndex,
               onDrop: (idx) => {
-                moveSchedule(dragIndex, idx);
+                if (dragIndex != null) void moveCurrentPlaylistCue(dragIndex, idx);
                 setDragIndex(null);
-                notify("Schedule updated", "Order changed", "info");
               },
-              onScheduleItemClick: (content) => {
-                setCurrentSlide(content);
+              onScheduleItemClick: (content, cueId) => {
+                void selectScheduleCue(content, cueId);
               },
+              onSetCueAutoAdvance: (cueId, seconds) => {
+                void setCueAutoAdvance(cueId, seconds);
+              },
+              onArrangementSectionSelect: selectArrangementSection,
               onAddScheduleItem: () => {
-                addScheduleItem();
-                notify("Schedule updated", "New service item added", "success");
+                void addCurrentPlaylistCue();
+              },
+              onQueueSong: () => {
+                void queueSelectedSong();
               },
               onGoToEditor: () => setWorkspace("editor"),
               isOnAir,
@@ -17718,11 +23966,25 @@
               onClear,
               onLogo,
               onBlack,
+              onFadeToBlack,
               onTogglePause: togglePresentationPause,
-              onEndLive: endLive
+              onEndLive: endLive,
+              onStageMessage: () => {
+                void sendStageMessage();
+              },
+              onStartStageTimer: () => {
+                void startStageTimer();
+              },
+              onStopStageTimer: stopStageTimer,
+              onToggleOutputLock: toggleOutputLock,
+              productionOverlays,
+              mediaAssets,
+              onPublishOverlay: updateProductionOverlay,
+              onClearProductionOverlays: clearProductionOverlays,
+              onQuickEdit: applyQuickEdit
             }
           ),
-          workspace === "library" && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+          workspace === "library" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
             LibraryWorkspace,
             {
               songs,
@@ -17768,7 +24030,7 @@
               }
             }
           ),
-          workspace === "editor" && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+          workspace === "editor" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
             EditorWorkspace,
             {
               selectedSong,
@@ -17829,25 +24091,54 @@
               onNotify: notify
             }
           ),
-          workspace === "scripture" && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(BiblePicker, {}),
-          workspace === "media" && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+          workspace === "scenes" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+            SceneDesigner,
+            {
+              projectId: activeProjectId,
+              cues: projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId)?.cues || []
+            }
+          ),
+          workspace === "automation" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+            AutomationWorkspace,
+            {
+              projectId: activeProjectId,
+              cues: projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId)?.cues || [],
+              onRun: runMacro,
+              onTimerChange: onSavedTimerChange
+            }
+          ),
+          workspace === "scripture" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(BiblePicker, { onQueueScripture: queueScripture }),
+          workspace === "media" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
             MediaLibrary,
             {
               mediaType,
               onMediaSelect: () => void 0,
               onSendToPreview: sendMediaToPreview,
               onSendToLive: sendMediaToLive,
+              onQueueAsset: queueMediaAsset,
               onMediaAssetsChanged: refreshMediaAssets,
               onNotify: notify
             }
           ),
-          workspace === "settings" && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+          workspace === "settings" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
             SettingsWorkspace,
             {
               theme,
               outputConfigs,
               looks,
+              stageLayout: stageLayouts[3] || DEFAULT_STAGE_LAYOUT,
+              onUpdateStageLayout: updateStageLayout,
+              remoteStatus,
+              onEnableRemote: (args) => {
+                void enableRemote(args);
+              },
+              onDisableRemote: () => {
+                void disableRemote();
+              },
+              sceneLayerNames: Array.from(new Set([...previewScene?.layers || [], ...liveScene?.layers || []].map((layer) => layer.name))),
               ndiEnabled,
+              ndiAvailable,
+              ndiReason,
               syncConnected,
               syncUrl,
               aspectRatio,
@@ -17860,6 +24151,26 @@
               displays,
               appVersion,
               activeOutputWindows,
+              shortcutProfileState,
+              onSetActiveShortcutProfile: setActiveShortcutProfile,
+              onCreateShortcutProfile: createShortcutProfile,
+              onRenameActiveShortcutProfile: renameActiveShortcutProfile,
+              onDeleteActiveShortcutProfile: deleteActiveShortcutProfile,
+              onResetActiveShortcutProfile: resetActiveShortcutProfile,
+              onUpdateShortcutBinding: updateShortcutBinding,
+              onRefreshSharedData: async () => {
+                const [songs2, configs] = await Promise.all([dbService.songs.getAll(), dbService.outputs.getConfigs()]);
+                useStore2.setState({
+                  songs: songs2,
+                  outputConfigs: configs.map((config) => ({
+                    ...config,
+                    role: config.role === "stage" ? "stage" : config.role === "key-fill" ? "key-fill" : config.role === "stream" || config.role === "extended" ? "extended" : "primary"
+                  }))
+                });
+                setSelectedSongId((current) => songs2.some((song) => song.id === current) ? current : songs2[0]?.id || 0);
+                const activeConfig2 = configs.find((config) => config.id === activeOutputId);
+                if (activeConfig2?.resolution) setOutputResolution(activeConfig2.resolution);
+              },
               onSyncUrlChange: setSyncUrl,
               onConnectSync: connectSync,
               onDisconnectSync: disconnectSync,
@@ -17892,7 +24203,7 @@
               }
             }
           ),
-          workspace === "help" && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+          workspace === "help" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
             HelpWorkspace,
             {
               appVersion,
@@ -17901,20 +24212,20 @@
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Notifications, { items: toasts, onDismiss: (id) => setToasts((prev) => prev.filter((item) => item.id !== id)) })
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Notifications, { items: toasts, onDismiss: (id) => setToasts((prev) => prev.filter((item) => item.id !== id)) })
       ] }),
-      appLoading && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "app-loader-overlay", children: /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "app-loader-card", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("strong", { children: "Loading WorshipPresenter" }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: "Preparing songs, media, Bibles, and displays..." }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "app-loader-bar", children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", {}) })
+      appLoading && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "app-loader-overlay", children: /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "app-loader-card", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("strong", { children: "Loading WorshipPresenter" }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: "Preparing songs, media, Bibles, and displays..." }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "app-loader-bar", children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", {}) })
       ] }) }),
-      showPalette && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(CommandPalette, { commands: paletteCommands, onClose: () => setShowPalette(false) })
+      showPalette && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(CommandPalette, { commands: paletteCommands, onClose: () => setShowPalette(false) })
     ] });
   };
-  var App = () => /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(DialogProvider, { children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(AppInner, {}) });
+  var App = () => /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(DialogProvider, { children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(AppInner, {}) });
   var mountPoint = document.getElementById("root");
   var root = mountPoint ? (0, import_client.createRoot)(mountPoint) : null;
-  if (root) root.render(/* @__PURE__ */ (0, import_jsx_runtime14.jsx)(App, {}));
+  if (root) root.render(/* @__PURE__ */ (0, import_jsx_runtime16.jsx)(App, {}));
 })();
 /*! Bundled license information:
 

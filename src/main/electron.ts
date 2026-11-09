@@ -1,9 +1,9 @@
-import { app, BrowserWindow, screen } from 'electron'
+import { app, BrowserWindow, dialog, screen, session } from 'electron'
 import path from 'path'
-import { startSyncServer } from '../main/sync'
 import { initDB } from './db'
-import { registerOutputWindows, setupIPC } from './ipc'
-import { createOutputWindow, getOutputWindowsArray, getDisplayInfo, createOrShowOutputOnDisplay } from './windowManager'
+import { registerOperatorWindow, registerOutputWindows, setupIPC } from './ipc'
+import { createOutputWindow, getOutputWindowsArray, getDisplayInfo, createOrShowOutputOnDisplay, recoverDisconnectedOutputs } from './windowManager'
+import { stopOscInput } from './osc'
 
 let mainWindow: BrowserWindow | null = null
 let splashWindow: BrowserWindow | null = null
@@ -56,6 +56,26 @@ function createSplashWindow() {
   splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
 }
 
+function configureCameraPermissions() {
+  session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+    const localOperatorWindow = webContents === mainWindow?.webContents && requestingOrigin.startsWith('file://')
+    if (permission === 'midi') return localOperatorWindow
+    return permission === 'media' && localOperatorWindow && details.mediaType === 'video'
+  })
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const localOperatorRequest = webContents === mainWindow?.webContents
+      && details.isMainFrame
+      && details.requestingUrl.startsWith('file://')
+    if (permission === 'midi') {
+      callback(localOperatorRequest)
+      return
+    }
+    const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined
+    const videoOnlyRequest = Array.isArray(mediaTypes) && mediaTypes.includes('video') && !mediaTypes.includes('audio')
+    callback(permission === 'media' && videoOnlyRequest && localOperatorRequest)
+  })
+}
+
 async function createWindows() {
   createSplashWindow()
   mainWindow = new BrowserWindow({
@@ -74,6 +94,7 @@ async function createWindows() {
   })
 
   mainWindow.loadFile(rendererEntryPath)
+  registerOperatorWindow(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
     mainWindow?.show()
@@ -104,7 +125,16 @@ async function createWindows() {
 }
 
 app.whenReady().then(async () => {
-  await initDB()
+  try {
+    await initDB()
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    console.error('Database initialization failed:', error)
+    dialog.showErrorBox('WorshipPresenter could not open its database', detail)
+    app.quit()
+    return
+  }
+  configureCameraPermissions()
   createWindows()
   setupIPC()
 
@@ -117,18 +147,21 @@ app.whenReady().then(async () => {
     mainWindow?.webContents.send('displays-changed', getDisplayInfo())
   })
   screen.on('display-removed', () => {
+    const recovered = recoverDisconnectedOutputs()
+    if (recovered.length) console.log(`Recovered output windows after display removal: ${recovered.join(', ')}`)
     mainWindow?.webContents.send('displays-changed', getDisplayInfo())
   })
   screen.on('display-metrics-changed', () => {
     mainWindow?.webContents.send('displays-changed', getDisplayInfo())
   })
 
-  startSyncServer(9090)
 })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
+
+app.on('before-quit', () => { void stopOscInput() })
 
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) {

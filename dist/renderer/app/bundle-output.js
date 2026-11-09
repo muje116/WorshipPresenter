@@ -12806,6 +12806,16 @@
         if (typeof window === "undefined" || !window.worship?.songs?.getAll) return [];
         return window.worship.songs.getAll();
       },
+      async importMany(songs) {
+        if (typeof window === "undefined" || !window.worship?.songs?.importMany) {
+          return songs.map((song, index) => ({
+            ...song,
+            id: Date.now() + index,
+            sections: song.sections.map((section, sectionIndex) => ({ ...section, id: Date.now() + index * 1e3 + sectionIndex }))
+          }));
+        }
+        return window.worship.songs.importMany({ songs });
+      },
       async create(title, artist, tempo, key) {
         if (typeof window === "undefined" || !window.worship?.songs?.create) {
           return { id: Date.now(), title, artist, sections: [{ id: 1, type: "Verse", text: "[C]Verse text" }] };
@@ -12849,11 +12859,11 @@
           content: item.content
         }));
       },
-      async addItem(type, content) {
+      async addItem(type, content, scheduleId = 1) {
         if (typeof window === "undefined" || !window.worship?.schedule?.addItem) {
           return { id: Date.now(), type, content };
         }
-        const item = await window.worship.schedule.addItem({ scheduleId: 1, type, content });
+        const item = await window.worship.schedule.addItem({ scheduleId, type, content });
         return {
           id: item.id,
           type: item.item_type,
@@ -12868,9 +12878,9 @@
         if (typeof window === "undefined" || !window.worship?.schedule?.deleteItem) return;
         return window.worship.schedule.deleteItem({ id });
       },
-      async moveItems(itemIds) {
+      async moveItems(itemIds, scheduleId = 1) {
         if (typeof window === "undefined" || !window.worship?.schedule?.moveItems) return;
-        return window.worship.schedule.moveItems({ scheduleId: 1, itemIds });
+        return window.worship.schedule.moveItems({ scheduleId, itemIds });
       }
     },
     themes: {
@@ -12897,6 +12907,34 @@
         });
       }
     },
+    outputs: {
+      async getConfigs() {
+        if (typeof window === "undefined" || !window.worship?.outputs?.getConfigs) return [];
+        return window.worship.outputs.getConfigs();
+      },
+      async saveConfig(config) {
+        if (typeof window === "undefined" || !window.worship?.outputs?.saveConfig) return;
+        await window.worship.outputs.saveConfig(config);
+      },
+      async getLooks(projectId = 1) {
+        if (typeof window === "undefined" || !window.worship?.looks?.getAll) return {};
+        return window.worship.looks.getAll(projectId);
+      },
+      async saveLook(outputId, look, projectId = 1) {
+        if (typeof window === "undefined" || !window.worship?.looks?.save) return;
+        await window.worship.looks.save(outputId, look, projectId);
+      }
+    },
+    stageLayouts: {
+      async getAll(projectId) {
+        if (typeof window === "undefined" || !window.worship?.stageLayouts?.getAll) return {};
+        return window.worship.stageLayouts.getAll(projectId);
+      },
+      async save(projectId, outputId, layout) {
+        if (typeof window === "undefined" || !window.worship?.stageLayouts?.save) return { showCurrent: true, showChords: false, showNext: true, showNotes: true, showMessage: true, showClock: true, showTimer: true, fontScale: 1 };
+        return window.worship.stageLayouts.save(projectId, outputId, layout);
+      }
+    },
     media: {
       async getFolders() {
         if (typeof window === "undefined" || !window.worship?.media?.getFolders) return [];
@@ -12910,9 +12948,25 @@
         if (typeof window === "undefined" || !window.worship?.media?.getAssets) return [];
         return window.worship.media.getAssets({ folderId, type });
       },
-      async createAsset(path, type, name, duration, folderId, thumbnail) {
+      async createAsset(path, type, name, duration, folderId, thumbnail, tags) {
         if (typeof window === "undefined" || !window.worship?.media?.createAsset) return;
-        return window.worship.media.createAsset({ path, type, name, duration, folderId, thumbnail });
+        return window.worship.media.createAsset({ path, type, name, duration, folderId, thumbnail, tags });
+      },
+      async createAssets(assets) {
+        if (typeof window === "undefined" || !window.worship?.media?.createAssets) {
+          const imported = [];
+          for (const asset of assets) imported.push(await dbService.media.createAsset(asset.path, asset.type, asset.name, asset.duration, asset.folderId, asset.thumbnail, asset.tags));
+          return imported;
+        }
+        return window.worship.media.createAssets({ assets });
+      },
+      async updateAsset(args) {
+        if (typeof window === "undefined" || !window.worship?.media?.updateAsset) return;
+        return window.worship.media.updateAsset(args);
+      },
+      async getAssetInfo(filePath) {
+        if (typeof window === "undefined" || !window.worship?.media?.getAssetInfo) return { exists: true, size: 0, modifiedAt: null };
+        return window.worship.media.getAssetInfo(filePath);
       },
       async deleteAsset(id) {
         if (typeof window === "undefined" || !window.worship?.media?.deleteAsset) return;
@@ -13040,7 +13094,17 @@
       });
     },
     looks: {},
-    setLook: (outId, look) => set((state) => ({ looks: { ...state.looks, [outId]: look } })),
+    setLook: (outId, look) => {
+      set((state) => ({ looks: { ...state.looks, [outId]: look } }));
+      let projectId = 1;
+      try {
+        projectId = Number(window.localStorage.getItem("worship-active-project-id") || 1) || 1;
+      } catch {
+      }
+      dbService.outputs.saveLook(outId, look, projectId).catch((err) => {
+        console.error("Failed to persist output look:", err);
+      });
+    },
     outputConfigs: (() => {
       try {
         if (typeof window !== "undefined") {
@@ -13058,12 +13122,8 @@
     updateOutputConfig: (id, patch) => set((state) => ({
       outputConfigs: (() => {
         const next = state.outputConfigs.map((item) => item.id === id ? { ...item, ...patch } : item);
-        try {
-          if (typeof window !== "undefined") {
-            window.localStorage.setItem("worship-output-configs", JSON.stringify(next));
-          }
-        } catch {
-        }
+        const updated = next.find((item) => item.id === id);
+        if (updated) dbService.outputs.saveConfig(updated).catch((err) => console.error("Failed to persist output configuration:", err));
         return next;
       })()
     })),
@@ -13311,6 +13371,145 @@
     );
   };
 
+  // src/shared/presentation.ts
+  var PRESENTATION_MASKS = {
+    none: void 0,
+    circle: "circle(50% at 50% 50%)",
+    ellipse: "ellipse(50% 42% at 50% 50%)",
+    diamond: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)",
+    hexagon: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)",
+    rounded: "inset(0 round 12%)"
+  };
+  var boundedEffect = (value, minimum, maximum, fallback) => {
+    if (value === void 0 || value === null || value === "") return fallback;
+    const numericValue = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(numericValue) ? Math.max(minimum, Math.min(maximum, numericValue)) : fallback;
+  };
+  function presentationMaskClipPath(value, settings = {}) {
+    if (value === "custom-polygon") {
+      const sides = Math.round(boundedEffect(settings.maskSides, 3, 12, 6));
+      const rotation = boundedEffect(settings.maskRotation, -180, 180, 0) * Math.PI / 180 - Math.PI / 2;
+      const radius = 50 - boundedEffect(settings.maskInset, 0, 45, 0);
+      const points = Array.from({ length: sides }, (_, index) => {
+        const angle = rotation + index * Math.PI * 2 / sides;
+        const x = (50 + Math.cos(angle) * radius).toFixed(2);
+        const y = (50 + Math.sin(angle) * radius).toFixed(2);
+        return `${x}% ${y}%`;
+      });
+      return `polygon(${points.join(", ")})`;
+    }
+    if (typeof value !== "string" || !Object.prototype.hasOwnProperty.call(PRESENTATION_MASKS, value)) return void 0;
+    return PRESENTATION_MASKS[value];
+  }
+  function presentationElementFilter(content) {
+    const brightness = boundedEffect(content.brightness, 0, 200, 100);
+    const contrast = boundedEffect(content.contrast, 0, 200, 100);
+    const saturation = boundedEffect(content.saturation, 0, 200, 100);
+    const hue = boundedEffect(content.hue, 0, 360, 0);
+    const blur = boundedEffect(content.blur, 0, 20, 0);
+    const filters = [
+      brightness !== 100 ? `brightness(${brightness}%)` : "",
+      contrast !== 100 ? `contrast(${contrast}%)` : "",
+      saturation !== 100 ? `saturate(${saturation}%)` : "",
+      hue !== 0 ? `hue-rotate(${hue}deg)` : "",
+      blur !== 0 ? `blur(${blur}px)` : ""
+    ].filter(Boolean);
+    return filters.length ? filters.join(" ") : void 0;
+  }
+  var fillHex = (value, fallback) => typeof value === "string" && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value) ? value : fallback;
+  function presentationGradientStops(content) {
+    const rawStops = Array.isArray(content.fillStops) ? content.fillStops : [];
+    const stops = rawStops.slice(0, 8).flatMap((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+      const stop = entry;
+      if (typeof stop.color !== "string" || !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(stop.color)) return [];
+      return [{ color: stop.color, position: boundedEffect(stop.position, 0, 100, 0) }];
+    }).sort((left, right) => left.position - right.position);
+    if (stops.length >= 2) return stops;
+    return [
+      { color: fillHex(content.fillColor, fillHex(content.fill, "#536dfe")), position: 0 },
+      { color: fillHex(content.fillEndColor, "#101a2b"), position: 100 }
+    ];
+  }
+  function presentationAssetUrl(input) {
+    if (typeof input !== "string" || !input.trim()) return void 0;
+    if (/^(https?:|file:)/i.test(input)) return input;
+    const normalized = input.replace(/\\/g, "/");
+    const absolutePath = normalized.startsWith("/") ? normalized : `/${normalized}`;
+    return encodeURI(`file://${absolutePath}`);
+  }
+  function presentationElementFill(content) {
+    const mode = content.fillType;
+    const first = fillHex(content.fillColor, fillHex(content.fill, "#536dfe"));
+    if (mode === "solid") return first;
+    if (mode === "linear") {
+      const angle = boundedEffect(content.fillAngle, 0, 360, 135);
+      return `linear-gradient(${angle}deg, ${presentationGradientStops(content).map((stop) => `${stop.color} ${stop.position}%`).join(", ")})`;
+    }
+    if (mode === "radial") return `radial-gradient(circle, ${presentationGradientStops(content).map((stop) => `${stop.color} ${stop.position}%`).join(", ")})`;
+    return typeof content.fill === "string" && content.fill ? content.fill : "#536dfe";
+  }
+  function presentationFillAnimation(content) {
+    return content.fillAnimation === "drift" || content.fillAnimation === "pulse" || content.fillAnimation === "hue" ? content.fillAnimation : "none";
+  }
+  function presentationFillAnimationDuration(content) {
+    return boundedEffect(content.fillAnimationDuration, 2, 60, 12);
+  }
+  var FILL_BLEND_MODES = ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light"];
+  function presentationFillLayers(content) {
+    if (!Array.isArray(content.fillLayers)) return [];
+    return content.fillLayers.slice(0, 4).flatMap((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+      const layer = entry;
+      const kind = layer.kind === "linear" || layer.kind === "radial" ? layer.kind : "solid";
+      const blendMode = typeof layer.blendMode === "string" && FILL_BLEND_MODES.includes(layer.blendMode) ? layer.blendMode : "normal";
+      return [{
+        kind,
+        color: fillHex(layer.color, "#ffffff"),
+        secondColor: fillHex(layer.secondColor, "#536dfe"),
+        angle: boundedEffect(layer.angle, 0, 360, 135),
+        opacity: boundedEffect(layer.opacity, 0, 1, 0.35),
+        blendMode
+      }];
+    });
+  }
+  function presentationFillLayerBackground(layer) {
+    if (layer.kind === "linear") return `linear-gradient(${layer.angle}deg, ${layer.color}, ${layer.secondColor})`;
+    if (layer.kind === "radial") return `radial-gradient(circle, ${layer.color}, ${layer.secondColor})`;
+    return layer.color;
+  }
+  function presentationElementFillStyle(content) {
+    if (content.fillType !== "image") return { background: presentationElementFill(content) };
+    const imageUrl = presentationAssetUrl(content.fillImagePath);
+    if (!imageUrl) return { background: fillHex(content.fillColor, "#536dfe") };
+    const fit = content.fillImageFit === "contain" || content.fillImageFit === "tile" ? content.fillImageFit : "cover";
+    return {
+      backgroundColor: fillHex(content.fillColor, "#101a2b"),
+      backgroundImage: `url(${JSON.stringify(imageUrl)})`,
+      backgroundPosition: "center",
+      backgroundSize: fit === "tile" ? "auto" : fit,
+      backgroundRepeat: fit === "tile" ? "repeat" : "no-repeat"
+    };
+  }
+  var AUDIO_BUSES = ["program", "music", "voice", "effects"];
+  function formatPlaybackTime(totalSeconds) {
+    const seconds = Number.isFinite(totalSeconds) ? Math.max(0, Math.ceil(totalSeconds)) : 0;
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor(seconds % 3600 / 60);
+    const remainder = seconds % 60;
+    return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}` : `${minutes}:${String(remainder).padStart(2, "0")}`;
+  }
+  var DEFAULT_STAGE_LAYOUT = {
+    showCurrent: true,
+    showChords: false,
+    showNext: true,
+    showNotes: true,
+    showMessage: true,
+    showClock: true,
+    showTimer: true,
+    fontScale: 1
+  };
+
   // src/renderer/app/components/OutputView.tsx
   var import_jsx_runtime2 = __toESM(require_jsx_runtime());
   var toFileUrl = (input) => {
@@ -13320,14 +13519,565 @@
     const absolutePath = normalized.startsWith("/") ? normalized : `/${normalized}`;
     return encodeURI(`file://${absolutePath}`);
   };
-  var OutputView = ({ outId, logoImage }) => {
-    const perOutLook = useStore2((state2) => state2.looks?.[outId]) || {};
-    const [state, setState] = import_react3.default.useState({ slideTitle: "Idle" });
+  var elementText = (element) => String(element.content.text ?? "");
+  var elementString = (element, name, fallback = "") => String(element.content[name] ?? fallback);
+  var elementNumber = (element, name, fallback) => Number(element.content[name] ?? fallback);
+  var normalizeAudioGain = (value, fallback = 1) => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback;
+  var outputAudioGain = (mix, bus) => {
+    const busName = typeof bus === "string" && AUDIO_BUSES.includes(bus) ? bus : "program";
+    return (mix?.enabled === false ? 0 : normalizeAudioGain(mix?.masterVolume)) * normalizeAudioGain(mix?.buses?.[busName]);
+  };
+  var DynamicText = ({ value }) => {
+    const needsRefresh = /\{\{\s*(clock|date|datetime)\s*\}\}/i.test(value);
+    const [now, setNow] = import_react3.default.useState(() => Date.now());
+    import_react3.default.useEffect(() => {
+      if (!needsRefresh) return;
+      const interval = window.setInterval(() => setNow(Date.now()), 1e3);
+      return () => window.clearInterval(interval);
+    }, [needsRefresh]);
+    const date = new Date(now);
+    const rendered = value.replace(/\{\{\s*(clock|date|datetime)\s*\}\}/gi, (_match, token) => {
+      if (token.toLowerCase() === "clock") return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      if (token.toLowerCase() === "date") return date.toLocaleDateString();
+      return date.toLocaleString();
+    });
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_jsx_runtime2.Fragment, { children: rendered });
+  };
+  var SceneVideoElement = ({ element, style, audioGain = 1 }) => {
     const videoRef = import_react3.default.useRef(null);
+    const source = elementString(element, "src");
+    const configuredStart = elementNumber(element, "startAtSeconds", 0);
+    const configuredEnd = elementNumber(element, "endAtSeconds", 0);
+    const configuredRate = elementNumber(element, "playbackRate", 1);
+    const configuredVolume = elementNumber(element, "volume", 1);
+    const configuredFadeIn = elementNumber(element, "fadeInMs", 0);
+    const configuredFadeOut = elementNumber(element, "fadeOutMs", 0);
+    const countdownMode = elementString(element, "countdownMode", "off");
+    const countdownPosition = elementString(element, "countdownPosition", "bottom-right");
+    const startAt = Number.isFinite(configuredStart) ? Math.max(0, configuredStart) : 0;
+    const endAt = Number.isFinite(configuredEnd) ? Math.max(0, configuredEnd) : 0;
+    const playbackRate = Number.isFinite(configuredRate) ? Math.max(0.25, Math.min(4, configuredRate)) : 1;
+    const volume = Number.isFinite(configuredVolume) ? Math.max(0, Math.min(1, configuredVolume)) : 1;
+    const mixedVolume = volume * normalizeAudioGain(audioGain);
+    const fadeInMs = Number.isFinite(configuredFadeIn) ? Math.max(0, Math.min(3e4, configuredFadeIn)) : 0;
+    const fadeOutMs = Number.isFinite(configuredFadeOut) ? Math.max(0, Math.min(3e4, configuredFadeOut)) : 0;
+    const loop = element.content.loop !== false;
+    const muted = element.content.muted !== false;
+    const hasMarkers = startAt > 0 || endAt > 0;
+    const fadeFrameRef = import_react3.default.useRef(null);
+    const fadeTargetRef = import_react3.default.useRef(null);
+    const fadeOutTriggeredRef = import_react3.default.useRef(false);
+    const fadeStartedRef = import_react3.default.useRef(false);
+    const [remainingSeconds, setRemainingSeconds] = import_react3.default.useState(null);
+    const updateRemainingTime = (video) => {
+      if (countdownMode !== "remaining" || !Number.isFinite(video.duration)) {
+        setRemainingSeconds(null);
+        return;
+      }
+      const markedEnd = endAt > startAt ? Math.min(endAt, video.duration) : video.duration;
+      if (markedEnd <= startAt) {
+        setRemainingSeconds(0);
+        return;
+      }
+      const mediaSeconds = Math.max(0, markedEnd - Math.max(startAt, video.currentTime));
+      setRemainingSeconds(Math.ceil(mediaSeconds / playbackRate));
+    };
+    const fadeVolumeTo = (video, target, durationMs) => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+      if (durationMs <= 0) {
+        video.volume = target;
+        fadeFrameRef.current = null;
+        fadeTargetRef.current = null;
+        return;
+      }
+      fadeTargetRef.current = target;
+      const startVolume = video.volume;
+      const startedAt = performance.now();
+      const animate = (now) => {
+        const progress = Math.min(1, Math.max(0, (now - startedAt) / durationMs));
+        video.volume = startVolume + (target - startVolume) * progress;
+        if (progress < 1) fadeFrameRef.current = window.requestAnimationFrame(animate);
+        else {
+          fadeFrameRef.current = null;
+          fadeTargetRef.current = null;
+        }
+      };
+      fadeFrameRef.current = window.requestAnimationFrame(animate);
+    };
+    const seekToStart = (video, fade = false) => {
+      const duration = Number.isFinite(video.duration) ? video.duration : startAt;
+      video.currentTime = Math.min(startAt, Math.max(0, duration - 0.05));
+      video.playbackRate = playbackRate;
+      fadeStartedRef.current = true;
+      fadeOutTriggeredRef.current = false;
+      video.volume = fadeInMs > 0 && fade ? 0 : mixedVolume;
+      if (fadeInMs > 0 && fade) fadeVolumeTo(video, mixedVolume, fadeInMs);
+    };
+    import_react3.default.useEffect(() => {
+      const video = videoRef.current;
+      if (!video) return;
+      video.playbackRate = playbackRate;
+    }, [playbackRate]);
+    import_react3.default.useLayoutEffect(() => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+      fadeFrameRef.current = null;
+      fadeTargetRef.current = null;
+      fadeStartedRef.current = false;
+      if (videoRef.current) videoRef.current.volume = fadeInMs > 0 ? 0 : mixedVolume;
+    }, [source]);
+    import_react3.default.useLayoutEffect(() => {
+      const video = videoRef.current;
+      if (!video) return;
+      if (fadeFrameRef.current !== null && fadeTargetRef.current !== null) {
+        fadeVolumeTo(video, fadeTargetRef.current === 0 ? 0 : mixedVolume, 180);
+        return;
+      }
+      video.volume = fadeInMs > 0 && !fadeStartedRef.current ? 0 : mixedVolume;
+    }, [mixedVolume, fadeInMs]);
+    import_react3.default.useEffect(() => {
+      const video = videoRef.current;
+      if (video && video.readyState >= 1) {
+        seekToStart(video, true);
+        updateRemainingTime(video);
+      }
+    }, [source, startAt]);
+    import_react3.default.useEffect(() => {
+      if (videoRef.current) updateRemainingTime(videoRef.current);
+    }, [countdownMode, startAt, endAt, playbackRate]);
+    import_react3.default.useEffect(() => () => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+    }, []);
+    const handleTimeUpdate = () => {
+      const video = videoRef.current;
+      if (!video) return;
+      updateRemainingTime(video);
+      if (!Number.isFinite(video.duration)) return;
+      const markedEnd = endAt > startAt ? Math.min(endAt, video.duration) : video.duration;
+      const fadeOutEligible = fadeOutMs > 0 && (!loop || hasMarkers);
+      if (fadeOutEligible && !fadeOutTriggeredRef.current && video.currentTime >= markedEnd - fadeOutMs / 1e3) {
+        fadeOutTriggeredRef.current = true;
+        fadeVolumeTo(video, 0, fadeOutMs);
+      }
+      if (!hasMarkers || markedEnd <= startAt || video.currentTime + 0.05 < markedEnd) return;
+      if (!loop) {
+        video.pause();
+        return;
+      }
+      seekToStart(video, true);
+      void video.play().catch(() => void 0);
+    };
+    const countdownAnchor = {
+      ...countdownPosition.startsWith("top") ? { top: "4%" } : { bottom: "4%" },
+      ...countdownPosition.endsWith("left") ? { left: "4%" } : { right: "4%" }
+    };
+    const { filter: mediaFilter, ...wrapperStyle } = style;
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { ...wrapperStyle, position: style.position === "absolute" ? "absolute" : "relative" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+        "video",
+        {
+          ref: videoRef,
+          src: toFileUrl(source) || source,
+          autoPlay: true,
+          loop: loop && !hasMarkers && fadeOutMs === 0,
+          muted,
+          playsInline: true,
+          onLoadedMetadata: (event) => {
+            seekToStart(event.currentTarget, true);
+            updateRemainingTime(event.currentTarget);
+          },
+          onTimeUpdate: handleTimeUpdate,
+          onSeeked: (event) => updateRemainingTime(event.currentTarget),
+          onEnded: (event) => {
+            updateRemainingTime(event.currentTarget);
+            if (loop && !hasMarkers && fadeOutMs > 0) {
+              seekToStart(event.currentTarget, true);
+              void event.currentTarget.play().catch(() => void 0);
+            }
+          },
+          style: { position: "absolute", inset: 0, width: "100%", height: "100%", filter: mediaFilter, objectFit: elementString(element, "fit", "cover") }
+        },
+        source
+      ),
+      countdownMode === "remaining" && remainingSeconds !== null && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+        "div",
+        {
+          "aria-label": `Video time remaining ${formatPlaybackTime(remainingSeconds)}`,
+          style: { position: "absolute", zIndex: 2, ...countdownAnchor, padding: "0.3em 0.55em", borderRadius: "0.25em", color: "#fff", background: "rgba(0,0,0,0.72)", fontFamily: "Manrope, sans-serif", fontSize: "clamp(12px, 3vmin, 36px)", lineHeight: 1.15, fontWeight: 700, fontVariantNumeric: "tabular-nums", textShadow: "0 1px 3px rgba(0,0,0,.8)", pointerEvents: "none" },
+          children: formatPlaybackTime(remainingSeconds)
+        }
+      )
+    ] });
+  };
+  var SceneFillLayerOverlays = ({ content }) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_jsx_runtime2.Fragment, { children: presentationFillLayers(content).map((layer, index) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+    "div",
+    {
+      "aria-hidden": "true",
+      style: { position: "absolute", inset: 0, background: presentationFillLayerBackground(layer), opacity: layer.opacity, mixBlendMode: layer.blendMode, pointerEvents: "none" }
+    },
+    `fill-layer-${index}`
+  )) });
+  var SceneShapeFill = ({ content }) => {
+    const animation = presentationFillAnimation(content);
+    const duration = presentationFillAnimationDuration(content);
+    const animationName = animation === "pulse" ? "presentationFillPulse" : animation === "hue" ? "presentationFillHue" : void 0;
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+      "div",
+      {
+        className: `scene-fill-stack scene-fill-stack-${animation}`,
+        "aria-hidden": "true",
+        style: { position: "absolute", inset: 0, isolation: "isolate", pointerEvents: "none", ...presentationElementFillStyle(content), animation: animationName ? `${animationName} ${duration}s ease-in-out infinite` : void 0 },
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneFillLayerOverlays, { content }),
+          animation === "drift" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "scene-fill-drift", style: { animationDuration: `${duration}s` } })
+        ]
+      }
+    );
+  };
+  var ProductionOverlayLayers = ({ state, look }) => {
+    const visibleLayers = new Set(look?.layers || ["background", "media", "slide_content"]);
+    const announcement = visibleLayers.has("announcements") ? state.announcementText?.trim() : "";
+    const announcementImage = visibleLayers.has("announcements") ? state.announcementImagePath?.trim() : "";
+    const props = visibleLayers.has("props_overlays") ? state.propsText?.trim() : "";
+    const propsImage = visibleLayers.has("props_overlays") ? state.propsImagePath?.trim() : "";
+    const lowerThird = visibleLayers.has("lower_thirds") ? state.lowerThirdText?.trim() : "";
+    const lowerThirdImage = visibleLayers.has("lower_thirds") ? state.lowerThirdImagePath?.trim() : "";
+    const alert = visibleLayers.has("alerts") ? state.alertText?.trim() : "";
+    const alertImage = visibleLayers.has("alerts") ? state.alertImagePath?.trim() : "";
+    if (state.mode === "black" || state.mode === "logo" || !(announcement || announcementImage || props || propsImage || lowerThird || lowerThirdImage || alert || alertImage)) return null;
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { "aria-label": "Production overlays", style: { position: "absolute", inset: 0, zIndex: 12, pointerEvents: "none", fontFamily: "Manrope, sans-serif", color: "#fff" }, children: [
+      (announcement || announcementImage) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { role: "status", style: { position: "absolute", top: "3%", left: "50%", transform: "translateX(-50%)", maxWidth: "88%", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.65em", padding: "0.55em 1.2em", borderRadius: 999, background: "rgba(12,18,32,.9)", border: "1px solid rgba(187,195,255,.34)", boxShadow: "0 6px 24px rgba(0,0,0,.3)", textAlign: "center", fontSize: "clamp(14px, 2.5vw, 34px)", fontWeight: 700, lineHeight: 1.25, whiteSpace: "pre-wrap" }, children: [
+        announcementImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(announcementImage) || announcementImage, alt: "", style: { width: "clamp(24px, 4vw, 58px)", height: "clamp(24px, 4vw, 58px)", flexShrink: 0, objectFit: "contain" } }),
+        announcement && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: announcement })
+      ] }),
+      props && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { role: "note", style: { position: "absolute", top: announcement ? "12%" : "4%", left: "2%", maxWidth: "38%", padding: "0.65em 0.9em", borderRadius: 9, background: "rgba(19,27,46,.9)", border: "1px solid rgba(187,195,255,.24)", boxShadow: "0 8px 24px rgba(0,0,0,.3)", fontSize: "clamp(13px, 1.8vw, 25px)", lineHeight: 1.35, whiteSpace: "pre-wrap" }, children: props }),
+      propsImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "aria-label": "Props image", style: { position: "absolute", right: "4%", bottom: lowerThird ? "22%" : "5%", width: "min(30vw, 520px)", height: "min(28vh, 300px)", padding: 8, borderRadius: 10, background: "rgba(8,14,24,.82)", border: "1px solid rgba(255,255,255,.18)", boxShadow: "0 10px 30px rgba(0,0,0,.38)" }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(propsImage) || propsImage, alt: "", style: { width: "100%", height: "100%", objectFit: "contain" } }) }),
+      (lowerThird || lowerThirdImage) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", left: "4%", right: "4%", bottom: "5%", display: "flex", alignItems: "center", gap: "clamp(10px, 1.5vw, 24px)", padding: "0.6em 1em", borderRadius: 8, background: "linear-gradient(90deg, rgba(7,12,22,.94), rgba(7,12,22,.68))", borderLeft: "5px solid #9aaaff", boxShadow: "0 8px 24px rgba(0,0,0,.34)", fontSize: "clamp(17px, 3vw, 42px)", fontWeight: 700, lineHeight: 1.25, whiteSpace: "pre-wrap" }, children: [
+        lowerThirdImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(lowerThirdImage) || lowerThirdImage, alt: "", style: { width: "clamp(42px, 6vw, 96px)", aspectRatio: "1", flexShrink: 0, borderRadius: 8, objectFit: "cover", background: "rgba(255,255,255,.08)" } }),
+        lowerThird && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: lowerThird })
+      ] }),
+      (alert || alertImage) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { role: "alert", style: { position: "absolute", top: "3%", right: "3%", maxWidth: "38%", display: "flex", alignItems: "center", gap: "0.65em", padding: "0.75em 1em", borderRadius: 9, background: "linear-gradient(180deg, rgba(229,72,77,.97), rgba(170,26,32,.97))", boxShadow: "0 10px 28px rgba(0,0,0,.38)", border: "1px solid rgba(255,255,255,.2)", fontSize: "clamp(15px, 2.4vw, 34px)", fontWeight: 800, lineHeight: 1.3, whiteSpace: "pre-wrap" }, children: [
+        alertImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(alertImage) || alertImage, alt: "", style: { width: "clamp(30px, 4.5vw, 64px)", height: "clamp(30px, 4.5vw, 64px)", flexShrink: 0, objectFit: "contain" } }),
+        alert && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: alert })
+      ] })
+    ] });
+  };
+  var SceneAudioElement = ({ element, style, audioGain = 1 }) => {
+    const audioRef = import_react3.default.useRef(null);
+    const fadeFrameRef = import_react3.default.useRef(null);
+    const fadeTargetRef = import_react3.default.useRef(null);
+    const fadeOutTriggeredRef = import_react3.default.useRef(false);
+    const fadeStartedRef = import_react3.default.useRef(false);
+    const source = elementString(element, "src");
+    const configuredVolume = elementNumber(element, "volume", 1);
+    const configuredFadeIn = elementNumber(element, "fadeInMs", 0);
+    const configuredFadeOut = elementNumber(element, "fadeOutMs", 0);
+    const volume = Number.isFinite(configuredVolume) ? Math.max(0, Math.min(1, configuredVolume)) : 1;
+    const mixedVolume = volume * normalizeAudioGain(audioGain);
+    const fadeInMs = Number.isFinite(configuredFadeIn) ? Math.max(0, Math.min(3e4, configuredFadeIn)) : 0;
+    const fadeOutMs = Number.isFinite(configuredFadeOut) ? Math.max(0, Math.min(3e4, configuredFadeOut)) : 0;
+    const loop = element.content.loop === true;
+    const muted = element.content.muted === true;
+    const fadeVolumeTo = (audio, target, durationMs) => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+      if (durationMs <= 0) {
+        audio.volume = target;
+        fadeFrameRef.current = null;
+        fadeTargetRef.current = null;
+        return;
+      }
+      fadeTargetRef.current = target;
+      const startVolume = audio.volume;
+      const startedAt = performance.now();
+      const animate = (now) => {
+        const progress = Math.min(1, Math.max(0, (now - startedAt) / durationMs));
+        audio.volume = startVolume + (target - startVolume) * progress;
+        if (progress < 1) fadeFrameRef.current = window.requestAnimationFrame(animate);
+        else {
+          fadeFrameRef.current = null;
+          fadeTargetRef.current = null;
+        }
+      };
+      fadeFrameRef.current = window.requestAnimationFrame(animate);
+    };
+    const startTrack = (audio) => {
+      fadeStartedRef.current = true;
+      fadeOutTriggeredRef.current = false;
+      audio.currentTime = 0;
+      audio.volume = fadeInMs > 0 ? 0 : mixedVolume;
+      if (fadeInMs > 0) fadeVolumeTo(audio, mixedVolume, fadeInMs);
+    };
+    import_react3.default.useLayoutEffect(() => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+      fadeFrameRef.current = null;
+      fadeTargetRef.current = null;
+      fadeStartedRef.current = false;
+      if (audioRef.current) audioRef.current.volume = fadeInMs > 0 ? 0 : mixedVolume;
+    }, [source]);
+    import_react3.default.useLayoutEffect(() => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      if (fadeFrameRef.current !== null && fadeTargetRef.current !== null) {
+        fadeVolumeTo(audio, fadeTargetRef.current === 0 ? 0 : mixedVolume, 180);
+        return;
+      }
+      audio.volume = fadeInMs > 0 && !fadeStartedRef.current ? 0 : mixedVolume;
+    }, [mixedVolume, fadeInMs]);
+    import_react3.default.useEffect(() => () => {
+      if (fadeFrameRef.current !== null) window.cancelAnimationFrame(fadeFrameRef.current);
+    }, []);
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+      "audio",
+      {
+        ref: audioRef,
+        src: toFileUrl(source) || source,
+        autoPlay: true,
+        loop: loop && fadeOutMs === 0,
+        muted,
+        controls: element.content.controls === true,
+        onLoadedMetadata: (event) => startTrack(event.currentTarget),
+        onTimeUpdate: (event) => {
+          const audio = event.currentTarget;
+          if (loop || fadeOutMs <= 0 || !Number.isFinite(audio.duration) || fadeOutTriggeredRef.current) return;
+          if (audio.currentTime >= audio.duration - fadeOutMs / 1e3) {
+            fadeOutTriggeredRef.current = true;
+            fadeVolumeTo(audio, 0, fadeOutMs);
+          }
+        },
+        onEnded: (event) => {
+          if (loop && fadeOutMs > 0) {
+            startTrack(event.currentTarget);
+            void event.currentTarget.play().catch(() => void 0);
+          }
+        },
+        style
+      },
+      source
+    );
+  };
+  var LiveTimerElement = ({ element }) => {
+    const startedAt = import_react3.default.useRef(Date.now());
+    const [now, setNow] = import_react3.default.useState(Date.now());
+    import_react3.default.useEffect(() => {
+      const timer = window.setInterval(() => setNow(Date.now()), 500);
+      return () => window.clearInterval(timer);
+    }, []);
+    const mode = elementString(element, "mode", "countdown");
+    const seconds = mode === "clock" ? null : mode === "elapsed" ? Math.max(0, Math.floor((now - startedAt.current) / 1e3)) : Math.max(0, Math.ceil(elementNumber(element, "durationSeconds", 300) - (now - startedAt.current) / 1e3));
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_jsx_runtime2.Fragment, { children: seconds == null ? new Date(now).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` });
+  };
+  var SceneCanvas = ({ scene, look, background, backgroundImage, style, scaleX = 1, scaleY = 1, playAudio = false, audioMix }) => {
+    const canvas = scene.canvas || { width: 1920, height: 1080 };
+    const layerNames = /* @__PURE__ */ new Set(["background", "media", "slide_content", "props_overlays", "announcements", "lower_thirds", "live_video", "alerts"]);
+    const elementCategory = (layerName, type) => {
+      const normalizedName = layerName.trim().toLowerCase().replace(/[\s-]+/g, "_");
+      if (layerNames.has(normalizedName)) return normalizedName;
+      if (type === "image" || type === "video" || type === "audio") return "media";
+      if (type === "overlay") return "props_overlays";
+      return "slide_content";
+    };
+    const showBackgroundImage = !look?.layers || look.layers.includes("background");
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { ...style, background }, children: [
+      showBackgroundImage && backgroundImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: backgroundImage, alt: "", style: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" } }),
+      scene.layers.map((layer, layerIndex) => layer.visible && (!look?.sceneLayers || look.sceneLayers.includes(layer.name)) ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", inset: 0, opacity: layer.opacity, mixBlendMode: layer.blendMode }, children: layer.elements.map((element, elementIndex) => {
+        if (!element.visible || element.type === "audio" && !playAudio || look?.layers && !look.layers.includes(elementCategory(layer.name, element.type))) return null;
+        const elementAudioGain = playAudio ? outputAudioGain(audioMix, element.content.audioBus) : 0;
+        const base = {
+          position: "absolute",
+          left: `${element.x / canvas.width * 100}%`,
+          top: `${element.y / canvas.height * 100}%`,
+          width: `${element.width / canvas.width * 100}%`,
+          height: `${element.height / canvas.height * 100}%`,
+          transform: `rotate(${element.rotation}deg)`,
+          opacity: element.opacity,
+          overflow: "hidden",
+          clipPath: presentationMaskClipPath(element.content.mask, element.content),
+          filter: presentationElementFilter(element.content),
+          boxSizing: "border-box"
+        };
+        const source = toFileUrl(elementString(element, "src"));
+        const fit = elementString(element, "fit", "cover");
+        const fontSize = elementNumber(element, "fontSize", element.type === "timer" ? 112 : 64);
+        const mappedFontSize = `min(${fontSize / canvas.height * 100 * scaleY}vh, ${fontSize / canvas.width * 100 * scaleX}vw)`;
+        if (element.type === "timer") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { ...base, display: "grid", placeItems: "center", color: elementString(element, "color", "#fff"), fontFamily: elementString(element, "fontFamily", "Manrope"), fontSize: mappedFontSize, fontWeight: elementNumber(element, "fontWeight", 700), fontVariantNumeric: "tabular-nums", textShadow: "0 2px 8px rgba(0,0,0,.55)" }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(LiveTimerElement, { element }) }, element.id ?? elementIndex);
+        if (element.type === "image" && source) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: source, alt: elementString(element, "alt"), style: { ...base, objectFit: fit } }, element.id ?? elementIndex);
+        if (element.type === "video" && source) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneVideoElement, { element, style: base, audioGain: elementAudioGain }, element.id ?? elementIndex);
+        if (element.type === "audio" && source) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneAudioElement, { element, style: base, audioGain: elementAudioGain }, element.id ?? elementIndex);
+        if (element.type === "shape") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { ...base, borderRadius: elementNumber(element, "borderRadius", 0) }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneShapeFill, { content: element.content }) }, element.id ?? elementIndex);
+        return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { ...base, display: "flex", alignItems: "center", justifyContent: elementString(element, "align", "center") === "left" ? "flex-start" : elementString(element, "align", "center") === "right" ? "flex-end" : "center", color: elementString(element, "color", "#fff"), fontFamily: elementString(element, "fontFamily", "Manrope"), fontSize: mappedFontSize, fontWeight: elementNumber(element, "fontWeight", 700), textAlign: elementString(element, "align", "center"), lineHeight: 1.18, textShadow: "0 2px 8px rgba(0,0,0,.55)", whiteSpace: "pre-wrap" }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(DynamicText, { value: elementText(element) }) }, element.id ?? elementIndex);
+      }) }, layer.id ?? layerIndex) : null)
+    ] });
+  };
+  var normalizeSliceRect = (rect) => {
+    const x = Number.isFinite(rect?.x) ? Math.max(0, Math.min(99, rect.x)) : 0;
+    const y = Number.isFinite(rect?.y) ? Math.max(0, Math.min(99, rect.y)) : 0;
+    const maxWidth = 100 - x;
+    const maxHeight = 100 - y;
+    const width = Number.isFinite(rect?.width) ? Math.max(1, Math.min(maxWidth, rect.width)) : maxWidth;
+    const height = Number.isFinite(rect?.height) ? Math.max(1, Math.min(maxHeight, rect.height)) : maxHeight;
+    return { x, y, width, height };
+  };
+  var normalizeOutputSlice = (slice, index) => ({
+    id: slice && typeof slice.id === "string" && slice.id ? slice.id : `slice-${index + 1}`,
+    sourceRect: normalizeSliceRect(slice.sourceRect),
+    targetRect: normalizeSliceRect(slice.targetRect)
+  });
+  var SceneRenderer = ({ scene, mode, logoImage, look, showSafeAreaGuide = false, playAudio = false, keyFill = false }) => {
+    if (mode === "black") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "data-testid": "black-mode", style: { position: "absolute", inset: 0, zIndex: 20, background: "#000", color: "#fff", display: "grid", placeItems: "center", fontSize: 72, fontWeight: 700 }, children: "BLACK" });
+    if (mode === "logo") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", inset: 0, zIndex: 20, background: "#000", display: "grid", placeItems: "center" }, children: logoImage ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: "60%", maxHeight: "60%", objectFit: "contain" } }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { color: "#fff", fontSize: 72, fontWeight: 700 }, children: "Church Logo" }) });
+    const bg = keyFill ? "transparent" : look?.background || (typeof scene.theme?.bg === "string" ? scene.theme.bg : "#000");
+    const backgroundImage = !keyFill && typeof scene.theme?.backgroundImage === "string" ? toFileUrl(scene.theme.backgroundImage) : null;
+    const sceneLook = keyFill && look?.layers ? { ...look, layers: look.layers.filter((layer) => layer !== "background") } : look;
+    const transition = scene.transition?.type;
+    const transitionMs = Math.max(50, Math.min(5e3, scene.transition?.durationMs || 350));
+    const entranceAnimation = transition === "cut" || !transition ? void 0 : transition === "slide" ? `sceneSlideIn ${transitionMs}ms ease-out both` : `sceneFadeIn ${transitionMs}ms ease-out both`;
+    const clamp = (value, min, max, fallback) => Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+    const crop = look?.crop || {};
+    const safeArea = look?.safeArea || {};
+    const edgeBlend = look?.edgeBlend || {};
+    const transform = look?.transform || {};
+    const cropTop = clamp(crop.top, 0, 40, 0);
+    const cropRight = clamp(crop.right, 0, 40, 0);
+    const cropBottom = clamp(crop.bottom, 0, 40, 0);
+    const cropLeft = clamp(crop.left, 0, 40, 0);
+    const safeTop = clamp(safeArea.top, 0, 20, 5);
+    const safeRight = clamp(safeArea.right, 0, 20, 5);
+    const safeBottom = clamp(safeArea.bottom, 0, 20, 5);
+    const safeLeft = clamp(safeArea.left, 0, 20, 5);
+    const blendTop = clamp(edgeBlend.top, 0, 30, 0);
+    const blendRight = clamp(edgeBlend.right, 0, 30, 0);
+    const blendBottom = clamp(edgeBlend.bottom, 0, 30, 0);
+    const blendLeft = clamp(edgeBlend.left, 0, 30, 0);
+    const scale = clamp(transform.scale, 50, 200, 100) / 100;
+    const offsetX = clamp(transform.offsetX, -50, 50, 0);
+    const offsetY = clamp(transform.offsetY, -50, 50, 0);
+    const rotation = [0, 90, 180, 270].includes(transform.rotation ?? 0) ? transform.rotation ?? 0 : 0;
+    const mappedViewport = {
+      position: "absolute",
+      left: `${-cropLeft}%`,
+      top: `${-cropTop}%`,
+      width: `${100 + cropLeft + cropRight}%`,
+      height: `${100 + cropTop + cropBottom}%`,
+      transform: `translate(${offsetX}%, ${offsetY}%) scale(${scale}) rotate(${rotation}deg)`,
+      transformOrigin: "center center"
+    };
+    const blendGradients = [
+      blendLeft > 0 ? `linear-gradient(to right, #000 0%, transparent ${blendLeft}%)` : "",
+      blendRight > 0 ? `linear-gradient(to left, #000 0%, transparent ${blendRight}%)` : "",
+      blendTop > 0 ? `linear-gradient(to bottom, #000 0%, transparent ${blendTop}%)` : "",
+      blendBottom > 0 ? `linear-gradient(to top, #000 0%, transparent ${blendBottom}%)` : ""
+    ].filter(Boolean).join(", ");
+    const slices = Array.isArray(look?.slices) ? look.slices.filter((slice) => Boolean(slice && typeof slice === "object")).slice(0, 16).map(normalizeOutputSlice) : [];
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { "data-testid": "scene-output", style: { position: "absolute", inset: 0, overflow: "hidden", background: bg, animation: entranceAnimation }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: mappedViewport, children: slices.length ? slices.map((slice, index) => {
+        const source = slice.sourceRect;
+        const target = slice.targetRect;
+        return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", left: `${target.x}%`, top: `${target.y}%`, width: `${target.width}%`, height: `${target.height}%`, overflow: "hidden" }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+          SceneCanvas,
+          {
+            scene,
+            look: sceneLook,
+            background: bg,
+            backgroundImage,
+            scaleX: 100 / source.width,
+            scaleY: 100 / source.height,
+            playAudio: playAudio && index === 0,
+            audioMix: look?.audio,
+            style: { position: "absolute", left: `${-source.x / source.width * 100}%`, top: `${-source.y / source.height * 100}%`, width: `${100 / source.width * 100}%`, height: `${100 / source.height * 100}%` }
+          }
+        ) }, `${slice.id}-${index}`);
+      }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneCanvas, { scene, look: sceneLook, background: bg, backgroundImage, playAudio, audioMix: look?.audio, style: { position: "absolute", inset: 0 } }) }),
+      blendGradients && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "aria-hidden": "true", style: { position: "absolute", zIndex: 5, inset: 0, backgroundImage: blendGradients, pointerEvents: "none" } }),
+      showSafeAreaGuide && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "aria-hidden": "true", style: { position: "absolute", zIndex: 10, left: `${safeLeft}%`, right: `${safeRight}%`, top: `${safeTop}%`, bottom: `${safeBottom}%`, border: "1px dashed rgba(255, 224, 130, 0.88)", boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.3) inset", pointerEvents: "none" } })
+    ] });
+  };
+  var StageOutput = ({ state, outId, logoImage }) => {
+    const [now, setNow] = import_react3.default.useState(Date.now());
+    import_react3.default.useEffect(() => {
+      const timer = window.setInterval(() => setNow(Date.now()), 1e3);
+      return () => window.clearInterval(timer);
+    }, []);
+    if (state.mode === "black") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "fixed", inset: 0, background: "#000" } });
+    if (state.mode === "logo") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "fixed", inset: 0, background: "#05080e", display: "grid", placeItems: "center" }, children: logoImage ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: "45%", maxHeight: "45%", objectFit: "contain" } }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { style: { color: "#fff", fontSize: "6vh" }, children: "Church Logo" }) });
+    const layout = state.stageLayout || DEFAULT_STAGE_LAYOUT;
+    const scale = layout.fontScale || 1;
+    const currentText = state.stage?.currentText || state.slideTitle || "Waiting for current cue";
+    const stageChords = layout.showChords ? state.stage?.chords : void 0;
+    const showCurrentPanel = layout.showCurrent || Boolean(stageChords);
+    const stageTimer = state.stage?.timer;
+    const timerSeconds = stageTimer?.mode === "elapsed" && stageTimer.startedAt ? Math.max(0, Math.floor((now - stageTimer.startedAt) / 1e3)) : stageTimer?.expiresAt ? Math.max(0, Math.ceil((stageTimer.expiresAt - now) / 1e3)) : null;
+    const timerPrefix = stageTimer?.mode === "elapsed" ? "ELAPSED" : stageTimer?.label || "TIMER";
+    const clock = new Date(now).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { "data-testid": "stage-output", style: { position: "fixed", inset: 0, display: "grid", gridTemplateRows: "auto minmax(0,1fr) auto", gap: "1.5vh", padding: "2vh 2vw", background: "#101827", color: "#f1f5fb", fontFamily: "Manrope, sans-serif", overflow: "hidden" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("header", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid rgba(255,255,255,.16)", paddingBottom: "1vh" }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { style: { fontSize: `${2.2 * scale}vh`, letterSpacing: ".12em" }, children: "STAGE DISPLAY" }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { style: { marginLeft: 18, color: "#aebbd0", fontSize: `${1.7 * scale}vh` }, children: [
+            "Output ",
+            outId,
+            " ",
+            state.stage?.progress ? `\xB7 Cue ${state.stage.progress.current} of ${state.stage.progress.total}` : ""
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { display: "flex", gap: "2vw", alignItems: "center", color: "#b9c7da", fontSize: `${2 * scale}vh` }, children: [
+          layout.showClock && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: clock }),
+          layout.showTimer && timerSeconds !== null && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("strong", { style: { color: timerPrefix === "ELAPSED" ? "#9aaaff" : timerSeconds <= 60 ? "#ffcf70" : "#9aaaff", fontVariantNumeric: "tabular-nums" }, children: [
+            timerPrefix,
+            " \xB7 ",
+            Math.floor(timerSeconds / 60),
+            ":",
+            String(timerSeconds % 60).padStart(2, "0")
+          ] })
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("main", { style: { display: "grid", minHeight: 0, gridTemplateColumns: showCurrentPanel && (layout.showNext || layout.showNotes) ? "minmax(0, 2fr) minmax(280px, 1fr)" : "minmax(0, 1fr)", gap: "1.5vw" }, children: [
+        showCurrentPanel && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { style: { display: "grid", gridTemplateRows: stageChords ? layout.showCurrent ? "auto auto minmax(0,1fr)" : "auto" : "auto minmax(0,1fr)", minHeight: 0, padding: "2vh 2vw", borderRadius: 12, background: "#172338", overflow: "hidden" }, children: [
+          layout.showCurrent && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { style: { color: "#91a9ce", fontSize: `${1.5 * scale}vh`, letterSpacing: ".14em" }, children: [
+            "CURRENT \xB7 ",
+            state.slideTitle || "LIVE"
+          ] }),
+          stageChords && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { "aria-label": "Song chords", style: { display: "flex", alignItems: "baseline", gap: "1vw", padding: "1vh 0", color: "#c9d3ff", fontSize: `${2.6 * scale}vh`, fontWeight: 700, letterSpacing: ".035em", whiteSpace: "pre-wrap" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { color: "#879ad1", fontSize: `${1.3 * scale}vh`, letterSpacing: ".12em" }, children: "CHORDS" }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { children: stageChords })
+          ] }),
+          layout.showCurrent && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "relative", minHeight: 0, display: "grid", placeItems: "center", overflow: "hidden", fontSize: `${5 * scale}vh`, fontWeight: 700, lineHeight: 1.28, textAlign: "center", whiteSpace: "pre-wrap" }, children: state.scene ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneRenderer, { scene: state.scene }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: currentText }) })
+        ] }),
+        (layout.showNext || layout.showNotes) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { style: { display: "grid", gridTemplateRows: `${layout.showNext && layout.showNotes ? "1fr 1fr" : "1fr"}`, gap: "1.5vh", minHeight: 0 }, children: [
+          layout.showNext && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { padding: "2vh 1.5vw", borderRadius: 12, background: "#1d2b41", overflow: "hidden" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { color: "#91a9ce", fontSize: `${1.5 * scale}vh`, letterSpacing: ".14em" }, children: "NEXT" }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { marginTop: "2vh", fontSize: `${3.2 * scale}vh`, fontWeight: 650, lineHeight: 1.25 }, children: state.stage?.nextText || "No next cue" })
+          ] }),
+          layout.showNotes && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { padding: "2vh 1.5vw", borderRadius: 12, background: "#1d2b41", overflow: "hidden" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { color: "#91a9ce", fontSize: `${1.5 * scale}vh`, letterSpacing: ".14em" }, children: "NOTES" }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { marginTop: "1.4vh", fontSize: `${2.4 * scale}vh`, lineHeight: 1.3, whiteSpace: "pre-wrap" }, children: state.stage?.notes || "No stage notes" }),
+            layout.showMessage && state.stage?.message && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { marginTop: "1.5vh", padding: "1vh 1vw", borderRadius: 8, background: "rgba(255,190,65,.18)", color: "#ffcf70", fontSize: `${2.2 * scale}vh`, fontWeight: 700 }, children: [
+              "STAGE MESSAGE \xB7 ",
+              state.stage.message
+            ] })
+          ] })
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("footer", { style: { display: "flex", justifyContent: "space-between", color: "#91a9ce", fontSize: "1.6vh" }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: state.stage?.progress ? `${Math.round(state.stage.progress.current / Math.max(1, state.stage.progress.total) * 100)}% through service` : "Service progress" }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: "Stage only \xB7 Not sent to audience" })
+      ] }),
+      state.mode === "fade-to-black" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "aria-hidden": "true", className: "output-fade-to-black" })
+    ] });
+  };
+  var OutputView = ({ outId, logoImage }) => {
+    const storedLook = useStore2((state2) => state2.looks?.[outId]) || {};
+    const [state, setState] = import_react3.default.useState({ slideTitle: "Idle" });
+    const [mediaActionVersion, setMediaActionVersion] = import_react3.default.useState(0);
+    const pendingMediaActions = import_react3.default.useRef([]);
+    const videoRef = import_react3.default.useRef(null);
+    const stateSentAtRef = import_react3.default.useRef(null);
+    const stateReceivedAtRef = import_react3.default.useRef(null);
+    const renderedLatencyRef = import_react3.default.useRef(null);
     import_react3.default.useEffect(() => {
       if (window.worship?.outputs?.onOutputState) {
         window.worship.outputs.onOutputState((payload) => {
           if (payload?.outputId === outId && payload?.state) {
+            stateSentAtRef.current = Number.isFinite(Number(payload.sentAt)) ? Number(payload.sentAt) : Date.now();
+            stateReceivedAtRef.current = performance.now();
             setState(payload.state);
           }
         });
@@ -13338,6 +14088,8 @@
           if (!action) return;
           if (action === "BLACK") {
             setState((prev) => ({ ...prev, mode: "black" }));
+          } else if (action === "FADE_TO_BLACK") {
+            setState((prev) => ({ ...prev, mode: "fade-to-black" }));
           } else if (action === "LOGO") {
             setState((prev) => ({ ...prev, mode: "logo" }));
           } else if (action === "CLEAR") {
@@ -13345,17 +14097,93 @@
           }
         });
       }
+      if (window.worship?.outputs?.onOutputMediaAction) {
+        window.worship.outputs.onOutputMediaAction((payload) => {
+          pendingMediaActions.current.push(payload);
+          setMediaActionVersion((version) => version + 1);
+        });
+      }
       if (window.worship?.outputs?.setState) {
         window.worship.outputs.setState(outId, { slideTitle: "Idle" });
       }
     }, [outId]);
+    import_react3.default.useLayoutEffect(() => {
+      const sentAt = stateSentAtRef.current;
+      const receivedAt = stateReceivedAtRef.current;
+      if (sentAt === null || receivedAt === null) return;
+      renderedLatencyRef.current = Math.max(0, Date.now() - sentAt + performance.now() - receivedAt);
+      stateSentAtRef.current = null;
+      stateReceivedAtRef.current = null;
+    }, [state]);
+    import_react3.default.useEffect(() => {
+      const reportPerformance = window.worship?.outputs?.reportPerformance;
+      if (typeof reportPerformance !== "function") return;
+      let frameCount = 0;
+      let sampleStartedAt = performance.now();
+      let animationFrameId = 0;
+      const sampleFrame = (now) => {
+        frameCount += 1;
+        const elapsed = now - sampleStartedAt;
+        if (elapsed >= 1e3) {
+          reportPerformance({
+            framesPerSecond: frameCount * 1e3 / elapsed,
+            renderLatencyMs: renderedLatencyRef.current,
+            measuredAt: Date.now()
+          });
+          frameCount = 0;
+          sampleStartedAt = now;
+        }
+        animationFrameId = window.requestAnimationFrame(sampleFrame);
+      };
+      animationFrameId = window.requestAnimationFrame(sampleFrame);
+      return () => window.cancelAnimationFrame(animationFrameId);
+    }, [outId]);
+    import_react3.default.useEffect(() => {
+      if (!mediaActionVersion) return;
+      const actions = pendingMediaActions.current.splice(0);
+      if (!actions.length) return;
+      window.requestAnimationFrame(() => {
+        const mediaElements = Array.from(document.querySelectorAll("video, audio"));
+        const seekWhenReady = (media, seconds) => {
+          const seek = () => {
+            try {
+              media.currentTime = Number.isFinite(media.duration) ? Math.min(seconds, media.duration) : seconds;
+            } catch {
+            }
+          };
+          if (media.readyState === 0) media.addEventListener("loadedmetadata", seek, { once: true });
+          else seek();
+        };
+        for (const { action, seconds } of actions) {
+          for (const media of mediaElements) {
+            if (action === "play") void media.play().catch(() => void 0);
+            else if (action === "pause") media.pause();
+            else if (action === "stop") {
+              if (media.readyState === 0) media.addEventListener("loadedmetadata", () => {
+                media.pause();
+                seekWhenReady(media, 0);
+              }, { once: true });
+              else {
+                media.pause();
+                seekWhenReady(media, 0);
+              }
+            } else if (action === "seek" && Number.isFinite(seconds) && Number(seconds) >= 0) seekWhenReady(media, Number(seconds));
+            else if (action === "mute") media.muted = true;
+            else if (action === "unmute") media.muted = false;
+          }
+        }
+      });
+    }, [mediaActionVersion, state.scene, state.mediaPath, state.mode]);
     const mode = state?.mode;
+    if (state.role === "stage") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(StageOutput, { state, outId, logoImage });
+    const keyFill = state.role === "key-fill";
+    const perOutLook = state.look || storedLook;
     const slide = state?.slideTitle ?? "Idle";
     const slideContent = state?.slideHtml ?? slide;
     const theme = state?.theme;
     const lookBg = perOutLook.background;
-    const bgImage = state?.mediaPath || theme?.backgroundImage;
-    const bgColor = lookBg ?? theme?.bg ?? (mode === "black" ? "#000" : "#111");
+    const bgImage = state?.mediaPath || (!keyFill ? theme?.backgroundImage : void 0);
+    const bgColor = keyFill ? "transparent" : lookBg ?? theme?.bg ?? (mode === "black" ? "#000" : "#111");
     const textColor = theme?.color ?? "#fff";
     const fontSize = theme?.fontSize ?? 48;
     const fontFamily = theme?.fontFamily ?? "Manrope";
@@ -13365,20 +14193,20 @@
     const textBoxWidth = theme?.textBoxWidth ?? 90;
     const textBoxHeight = theme?.textBoxHeight ?? 70;
     const mediaPlayback = state?.mediaPlayback || {};
-    const propsText = state?.propsText || slide;
-    const announcementText = state?.announcementText || slide;
-    const alertText = state?.alertText || slide;
+    const fallbackAudioGain = outputAudioGain(perOutLook.audio, mediaPlayback.audioBus) * normalizeAudioGain(mediaPlayback.volume);
     const liveVideoLabel = state?.liveVideoLabel || "Live Camera";
     import_react3.default.useEffect(() => {
       if (videoRef.current) {
         videoRef.current.playbackRate = mediaPlayback.playbackRate || 1;
+        videoRef.current.volume = fallbackAudioGain;
       }
-    }, [mediaPlayback.playbackRate, state?.mediaPath]);
+    }, [mediaPlayback.playbackRate, state?.mediaPath, fallbackAudioGain]);
     const inferredType = state?.mediaType || bgImage && (bgImage.endsWith(".mp4") || bgImage.endsWith(".mov") || bgImage.endsWith(".webm") || bgImage.endsWith(".mkv") || bgImage.endsWith(".avi") ? "video" : "image");
     const isVideo = inferredType === "video";
     const bgImageUrl = toFileUrl(bgImage);
     const layers = perOutLook.layers || ["background", "media", "slide_content"];
     const has = (layer) => layers.includes(layer);
+    const hasVisibleProductionOverlay = has("announcements") && Boolean(state.announcementText?.trim()) || has("announcements") && Boolean(state.announcementImagePath?.trim()) || has("props_overlays") && Boolean(state.propsText?.trim()) || has("props_overlays") && Boolean(state.propsImagePath?.trim()) || has("lower_thirds") && Boolean(state.lowerThirdText?.trim()) || has("lower_thirds") && Boolean(state.lowerThirdImagePath?.trim()) || has("alerts") && Boolean(state.alertText?.trim()) || has("alerts") && Boolean(state.alertImagePath?.trim());
     return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
       "div",
       {
@@ -13395,180 +14223,129 @@
           overflow: "hidden"
         },
         children: [
-          has("background") && bgImageUrl && !isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-            "img",
-            {
-              src: bgImageUrl,
-              alt: "",
-              style: {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                zIndex: 0
-              },
-              onError: (e) => {
-                e.currentTarget.style.display = "none";
-              }
-            }
-          ),
-          has("media") && bgImageUrl && isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-            "video",
-            {
-              ref: videoRef,
-              src: bgImageUrl,
-              autoPlay: true,
-              loop: mediaPlayback.loop !== false,
-              muted: mediaPlayback.muted !== false,
-              playsInline: true,
-              style: {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                zIndex: 0
-              },
-              onError: (e) => {
-                e.currentTarget.style.display = "none";
-              }
-            }
-          ),
-          (has("announcements") || has("props_overlays") || has("slide_content")) && (bgImageUrl || mode === "black") && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-            "div",
-            {
-              style: {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: "100%",
-                background: mode === "black" ? "linear-gradient(180deg, rgba(0,0,0,0.92), rgba(0,0,0,0.7))" : "linear-gradient(180deg, rgba(12,18,32,0.35), rgba(0,0,0,0.55))",
-                zIndex: 1
-              }
-            }
-          ),
-          has("announcements") && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-            "div",
-            {
-              style: {
-                position: "absolute",
-                top: 18,
-                left: "50%",
-                transform: "translateX(-50%)",
-                zIndex: 5,
-                padding: "8px 16px",
-                borderRadius: 999,
-                background: "rgba(12, 18, 32, 0.82)",
-                border: "1px solid rgba(187, 195, 255, 0.25)",
-                color: "#fff",
-                fontSize: 13,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase"
-              },
-              children: [
-                "Announcements: ",
-                announcementText
-              ]
-            }
-          ),
-          has("slide_content") && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-            "div",
-            {
-              style: {
-                position: "absolute",
-                inset: 0,
-                zIndex: 2,
-                textAlign: "center",
-                display: "flex",
-                alignItems: verticalAlign === "top" ? "flex-start" : verticalAlign === "bottom" ? "flex-end" : "center",
-                justifyContent: "center",
-                padding: "40px 60px",
-                maxWidth: "100%",
-                textShadow: "2px 2px 8px rgba(0,0,0,0.8)"
-              },
-              children: mode === "black" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "data-testid": "black-mode", style: { fontSize: 72, fontWeight: 700 }, children: "BLACK" }) : mode === "logo" ? logoImage ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-                "img",
-                {
-                  src: toFileUrl(logoImage) || logoImage,
-                  alt: "Church logo",
-                  style: { maxWidth: "60%", maxHeight: "60%", objectFit: "contain", filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.35))" }
+          state.scene ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneRenderer, { scene: state.scene, mode, logoImage, look: perOutLook, playAudio: true, keyFill }, `${state.scene.id ?? "scene"}-${state.scene.cueId ?? state.scene.title}`) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+            has("background") && bgImageUrl && !isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "img",
+              {
+                src: bgImageUrl,
+                alt: "",
+                style: {
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  zIndex: 0
+                },
+                onError: (e) => {
+                  e.currentTarget.style.display = "none";
                 }
-              ) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 72, fontWeight: 700 }, children: "Church Logo" }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-                FitText,
-                {
-                  value: slideContent,
-                  className: "output-fit",
-                  baseFontSize: fontSize,
-                  minFontSize: 12,
-                  lineHeight: 1.22,
-                  fontFamily,
-                  fontWeight,
-                  textAlign,
-                  verticalAlign,
-                  textBoxWidth,
-                  textBoxHeight,
-                  style: { color: textColor },
-                  "aria-label": `Output ${outId} slide content`
-                }
-              )
-            }
-          ),
-          has("lower_thirds") && mode !== "black" && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-            "div",
-            {
-              style: {
-                position: "absolute",
-                left: 32,
-                right: 32,
-                bottom: 24,
-                zIndex: 4,
-                background: "rgba(0,0,0,0.55)",
-                border: "1px solid rgba(255,255,255,0.15)",
-                borderRadius: 8,
-                padding: "8px 12px",
-                fontSize: 18,
-                color: "#fff"
-              },
-              children: [
-                "Lower Third: ",
-                propsText
-              ]
-            }
-          ),
-          has("props_overlays") && mode !== "black" && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", left: 18, top: 58, zIndex: 5, minWidth: 160, maxWidth: "42%", padding: "8px 12px", borderRadius: 8, background: "rgba(19, 27, 46, 0.85)", border: "1px solid rgba(187, 195, 255, 0.18)", color: "#fff", fontSize: 12, lineHeight: 1.35, boxShadow: "0 8px 18px rgba(0,0,0,0.22)" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: "#aeb8df", marginBottom: 4 }, children: "Props" }),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { children: propsText })
-          ] }),
-          has("live_video") && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", right: 18, bottom: 18, zIndex: 5, width: 250, height: 140, borderRadius: 12, border: "1px solid rgba(255,255,255,0.18)", background: "rgba(5,8,15,0.72)", overflow: "hidden", boxShadow: "0 10px 24px rgba(0,0,0,0.28)" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", inset: 0, background: bgImageUrl && isVideo ? "rgba(0,0,0,0.18)" : "linear-gradient(135deg, rgba(63,81,181,0.22), rgba(0,0,0,0.45))" } }),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: 12, color: "#fff" }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: "#c8d0f0" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: "Live Feed" }),
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { padding: "3px 7px", borderRadius: 999, background: "rgba(255,255,255,0.12)" }, children: "On Air" })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 18, fontWeight: 800, lineHeight: 1.1 }, children: liveVideoLabel }),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 11, color: "#c6cde8" }, children: bgImageUrl ? "Media feed ready" : "Camera input placeholder" })
-            ] }),
-            bgImageUrl && isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              }
+            ),
+            has("media") && bgImageUrl && isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
               "video",
               {
+                ref: videoRef,
                 src: bgImageUrl,
                 autoPlay: true,
                 loop: mediaPlayback.loop !== false,
                 muted: mediaPlayback.muted !== false,
                 playsInline: true,
-                style: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.35 }
+                style: {
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  zIndex: 0
+                },
+                onError: (e) => {
+                  e.currentTarget.style.display = "none";
+                }
               }
-            )
+            ),
+            (has("slide_content") || hasVisibleProductionOverlay) && (bgImageUrl || mode === "black") && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "div",
+              {
+                style: {
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  height: "100%",
+                  background: mode === "black" ? "linear-gradient(180deg, rgba(0,0,0,0.92), rgba(0,0,0,0.7))" : "linear-gradient(180deg, rgba(12,18,32,0.35), rgba(0,0,0,0.55))",
+                  zIndex: 1
+                }
+              }
+            ),
+            has("slide_content") && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "div",
+              {
+                style: {
+                  position: "absolute",
+                  inset: 0,
+                  zIndex: 2,
+                  textAlign: "center",
+                  display: "flex",
+                  alignItems: verticalAlign === "top" ? "flex-start" : verticalAlign === "bottom" ? "flex-end" : "center",
+                  justifyContent: "center",
+                  padding: "40px 60px",
+                  maxWidth: "100%",
+                  textShadow: "2px 2px 8px rgba(0,0,0,0.8)"
+                },
+                children: mode === "black" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "data-testid": "black-mode", style: { fontSize: 72, fontWeight: 700 }, children: "BLACK" }) : mode === "logo" ? logoImage ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "img",
+                  {
+                    src: toFileUrl(logoImage) || logoImage,
+                    alt: "Church logo",
+                    style: { maxWidth: "60%", maxHeight: "60%", objectFit: "contain", filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.35))" }
+                  }
+                ) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 72, fontWeight: 700 }, children: "Church Logo" }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  FitText,
+                  {
+                    value: slideContent,
+                    className: "output-fit",
+                    baseFontSize: fontSize,
+                    minFontSize: 12,
+                    lineHeight: 1.22,
+                    fontFamily,
+                    fontWeight,
+                    textAlign,
+                    verticalAlign,
+                    textBoxWidth,
+                    textBoxHeight,
+                    style: { color: textColor },
+                    "aria-label": `Output ${outId} slide content`
+                  }
+                )
+              }
+            ),
+            has("live_video") && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", right: 18, bottom: 18, zIndex: 5, width: 250, height: 140, borderRadius: 12, border: "1px solid rgba(255,255,255,0.18)", background: "rgba(5,8,15,0.72)", overflow: "hidden", boxShadow: "0 10px 24px rgba(0,0,0,0.28)" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", inset: 0, background: bgImageUrl && isVideo ? "rgba(0,0,0,0.18)" : "linear-gradient(135deg, rgba(63,81,181,0.22), rgba(0,0,0,0.45))" } }),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: 12, color: "#fff" }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: "#c8d0f0" }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: "Live Feed" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { padding: "3px 7px", borderRadius: 999, background: "rgba(255,255,255,0.12)" }, children: "On Air" })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 18, fontWeight: 800, lineHeight: 1.1 }, children: liveVideoLabel }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 11, color: "#c6cde8" }, children: bgImageUrl ? "Media feed ready" : "Camera input placeholder" })
+              ] }),
+              bgImageUrl && isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                "video",
+                {
+                  src: bgImageUrl,
+                  autoPlay: true,
+                  loop: mediaPlayback.loop !== false,
+                  muted: mediaPlayback.muted !== false,
+                  playsInline: true,
+                  style: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.35 }
+                }
+              )
+            ] })
           ] }),
-          has("alerts") && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { position: "absolute", top: 16, right: 16, zIndex: 6, minWidth: 180, maxWidth: "42%", background: "linear-gradient(180deg, rgba(229,72,77,0.96), rgba(170,26,32,0.96))", color: "#fff", padding: "8px 10px", borderRadius: 8, fontSize: 12, boxShadow: "0 10px 20px rgba(0,0,0,0.22)", border: "1px solid rgba(255,255,255,0.12)" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", opacity: 0.9, marginBottom: 4 }, children: "Alert" }),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { fontSize: 13, fontWeight: 700, lineHeight: 1.35 }, children: alertText })
-          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(ProductionOverlayLayers, { state, look: perOutLook }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
             "div",
             {
@@ -13588,7 +14365,8 @@
                 mode ? `| ${mode.toUpperCase()}` : ""
               ]
             }
-          )
+          ),
+          mode === "fade-to-black" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "aria-hidden": "true", className: "output-fade-to-black" })
         ]
       }
     );

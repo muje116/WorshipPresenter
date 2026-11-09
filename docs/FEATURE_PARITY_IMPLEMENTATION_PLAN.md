@@ -1,0 +1,278 @@
+# WorshipPresenter Feature-Parity Implementation Plan
+
+## Goal
+
+Evolve WorshipPresenter from a song/scripture presenter into an offline-first live-production platform: ProPresenter-style worship workflows, FreeShow-style accessibility and remote collaboration, plus selected Resolume-style visual/output capabilities.
+
+The implementation preserves the Electron + React + SQLite architecture, but replaces its string-based live-slide state with a durable presentation scene model.
+
+## Implementation Progress
+
+This section tracks code already landed against the roadmap. “Partial” means the first usable slice is implemented while the phase's remaining deliverables are still open.
+
+| Phase | Status | Implemented so far | Remaining work |
+|---|---|---|---|
+| 1. Core show engine | Partial | SQLite projects, playlists, cues, scenes/layers/elements, output configs/Looks, persisted project themes, stage layouts, macros and named timers, legacy schedule migration, scene undo/redo, durable project-wide undo/redo for playlists, cues, slides, themes, templates, macros, timer definitions, Looks, and stage layouts, bounded shared history for songs/sections, media assets/folders, themes and global output configuration, batch media-import undo, versioned pre-migration database backups, atomic column upgrades, and startup restoration from a pre-migration snapshot when schema initialization fails. | Runtime acceptance review of migration and undo/redo across representative projects and shared-library sizes. |
+| 2. Slides, media, worship workflow | Partial | Canvas editing with drag/resize, multi-select, alignment, grouping, duplicate, layer controls, text/media styling, rich-text editing with automatic text fitting, chord display and semitone transposition, configurable stage-only chord guidance, solid fills, editable multi-stop linear/radial gradients, custom CSS fills, cover/contain/tiled image fills, up to four solid/gradient fill overlays with opacity and blend modes, selectable drift/pulse/hue fill animations with adjustable cycle duration and reduced-motion handling, preset and configurable regular-polygon masks in editor/preview/output, brightness/contrast/saturation/hue/blur render filters shared by the editor and output compositor, transitions, reusable templates with linked-slide tracking and selective layout/style propagation, song cue arrangements, automatic lyric and scripture slide sets with line wrapping and section preview, dual-translation scripture cues, named persistent scripture collections with verse/chapter capture, dual-translation snapshots, rename/delete, and collection queueing, live dynamic date/time text, video segment start/end markers, playback speed/loop/audio controls, video and audio scene volume/fade-in/fade-out controls, per-element Program/Music/Voice/Effects audio bus assignment, configurable remaining-time video countdown overlays with selectable position across editor preview, Media Library preview, live and queued media, look-ahead video preloading with per-cue readiness/progress/error status, file-size and decoded-dimension media guidance with estimated average video bitrate and optimization recommendations, console publishing for audience announcements and alerts paired with Media Library images, props text/images, image-backed lower thirds, and per-output Look visibility, plain-text quick editing of any selected text, scripture, or overlay element in the preview scene, manual and cue-level bulk Scene Designer auto-labeling from visible text/media while preserving custom titles, command-palette search across songs/lyrics, cues in all project playlists, and media paths/tags, direct and queued media rendered as scene elements with playback settings, text/JSON/ChordPro/OpenSong/OpenLyrics XML and CCLI SongSelect USR import, media tags and missing-file repair, stage countdown and elapsed timers. | Broader quick-edit coverage, richer multi-element overlay composition, and additional import formats. |
+| 3. Outputs and stage display | Partial | Canonical scene preview/live path for slides and media, per-output scene-layer Looks and persistent audio routing/mix controls (output mute, master level, and per-bus levels), per-output session lock that holds the displayed state and media transport while allowing global black/logo/clear override, animated fade-to-black with timed black hold, independently persisted output crop, scale, horizontal/vertical offset and 90° rotation, configurable black edge feathering, adjustable title-safe guides in preview, editable rectangular source-to-target slices with 2×1/2×2 presets, per-output-look preview/program monitors, rendered audience output tiles, stage/timer multiview tile, operator-started multiview for up to four local cameras, output-window loading/ready/unresponsive/crash/load-error status, last state-send time, approximate renderer FPS and latest IPC-to-render latency, scene transitions, editable persistent stage layout, stage-only cue notes/messages, next-cue context, service progress/countdown, display reconnect recovery, paired read-only browser audience/stage output for one selected output, role-filtered live state, live referenced media delivery with byte-range streaming, browser play/pause/seek transport, and selectable transparent alpha/key-fill rendering for browser and desktop output windows. | Camera routing into program outputs, mesh warping, browser screen capture/recording, native key/fill signal routing. |
+| 4. Automation and remote control | Partial | Persistent ordered macros with nested execution capped at eight levels, saved countdown/elapsed timers, cue/output/stage/timer/delay and media play/pause/stop/seek/mute/unmute actions, cue-specific timed auto-advance with pause/resume and playlist-end stopping, validated OSC UDP macro sends with string/integer/float/boolean arguments, configurable OSC input address mappings for approved cue/output/timer/macro actions, default loopback binding with explicit LAN opt-in, persisted listener settings, press-only triggers and rate limiting, configurable OSC feedback for output title/mode/role/cue changes with a test packet and duplicate-state suppression, named shortcut profiles with editable key bindings and conflict checks, paired web remote with separate operator/stage/monitor tokens, operator-token REST `/api/v1` for state/macros/control/runtime output health, and authenticated WebSocket controls. | MIDI, DMX, Stream Deck, timecode/Ableton Link, calendar scheduling, and full multi-action timelines. |
+| 5. Production integrations | Partial | Removed the false NDI stub; status and UI now report NDI unavailable until a native adapter is present. The console can preview up to four locally attached cameras after an operator starts each feed; microphone capture and output routing are not enabled by this preview. | Native NDI sender/receiver, routable camera/input providers, SDI/Syphon/Spout, OBS/RTMP, recording, effects, and physical hardware verification. |
+| 6. Imports and collaboration | Partial | Folder-based portable project bundle import/export with project theme and named timer definitions, copied local media, folder hierarchy and missing-file manifest; ordered plain-text and printable PDF rundowns with cue notes, slide text, scripture references, and media filenames; designed-slide PDF export through the canonical scene renderer; text, JSON, ChordPro, CCLI SongSelect USR, OpenSong, and OpenLyrics XML lyric import. | PDF/PowerPoint and broader third-party format import, rendered-video export, sync revisions/conflict handling, localization, and licensed service integrations. |
+
+Hardware SDKs, account credentials, API approvals, and licensing requirements remain explicit integration dependencies; unsupported capabilities report their unavailable state instead of claiming they are active. The current NDI control is intentionally disabled because this workspace has no NDI SDK adapter or validated receiver path.
+
+## Reference Feature Inventory
+
+### ProPresenter
+
+- Slide/song arrangements, playlists/templates, themes, quick search/edit, and reflow editing.
+- Object-based slide design: text, shapes, images, videos, masks, effects, fills, props, and slide actions.
+- Timers, clocks, dynamic text, media markers, timeline playback, calendar scheduling, and macros.
+- Audience, stage, operator, announcement, stream, and lobby outputs; per-output Looks and live previews.
+- Stage layouts, current/next text, and stage messages.
+- Multi-screen, edge blending, alpha/key-fill, SDI, NDI, Syphon, and video inputs.
+- MIDI, DMX, timecode, Stream Deck, API, and Network Link redundancy.
+- Planning Center, MultiTracks, SongSelect/CCLI reporting, Resi streaming, and a content library.
+
+### Resolume
+
+- Clip decks, layers, groups, compositions, autopilot, notes, and keyboard shortcuts.
+- Video, stills, live/camera inputs, generated sources, transforms, effects, blend modes, and LUTs.
+- Parameter animation, envelopes, BPM/audio-reactive behavior, and Ableton Link.
+- Advanced output: multiple screens, slices, routing, input maps, output transforms, edge blending, LED/pixel workflows, and 10-bit color.
+- NDI input/output with alpha, Syphon/Spout, recording, rendering, and streaming/OBS workflows.
+- MIDI, DMX, OSC, SMPTE/timecode, REST/WebSocket API, and device/DJ sync.
+
+### FreeShow
+
+- Projects, shows, groups, song arrangements, templates, rich-text editing, chords, and Bible lookup.
+- Timers/countdowns, autoplay, transitions, animations, overlays, output-layer control, and output locking.
+- Images, video, audio, microphones, YouTube/Vimeo, camera/screen capture, and recording.
+- Multiple outputs, NDI, livestream support, stage display, web output, and mobile remote control.
+- MIDI actions, calendar, cloud sync, CCLI reporting, and localization.
+- Import from text, ChordPro, PDF, PowerPoint, ProPresenter, EasyWorship, VideoPsalm, OpenLP, OpenSong, and similar formats; export to text, PDF, and project formats.
+
+## Current-State Assessment
+
+Already present:
+
+- Durable show projects, playlists, cues, scene/layer/element persistence, legacy schedule migration, saved stage timers, and portable project bundles.
+- Bundle export remaps only known media path fields, writes to a temporary directory before an atomic rename, and validates a bounded manifest schema while rejecting symlinked or escaping asset paths on import.
+- Existing SQLite databases receive a consistent pre-migration backup before schema upgrades; column additions run in one transaction, and failed startup migrations restore from the named backup, validate it with SQLite `quick_check`, and stop startup with a recovery error. Newer-than-supported schema versions are left untouched.
+- Upgrade snapshots are named `worshipresenter.pre-migration-vN-to-v6-<timestamp>.db` beside the active database in Electron's user-data folder.
+- Project history stores bounded before/after snapshots in SQLite and commits each tracked edit with its history entry. Scene Designer exposes separate saved-project undo/redo controls; they are disabled when the open saved slide has unsaved edits. Undo restores project-owned data while preserving the live runtime state of timers. A separate bounded shared-history journal tracks song and section edits, media asset edits/imports, folder creation, theme creation, and global output configuration. Media-file imports are one history action, and song files import in batches of up to 100 as one undo action per batch. Settings provides shared undo/redo controls and refreshes the song and output state after restoration. The before and after snapshots for each shared-history action are each limited to 20 MiB; the journal retains up to 30 actions / 60 MiB. Project Looks and stage layouts remain in project history. An output configuration cannot be removed by undo once a project Look or stage layout references it.
+- Shared history uses dedicated SQLite tables added in schema version 6, so existing databases receive the app's pre-migration backup before the new history tables are created.
+- Project text rundown export follows playlist and cue order, includes notes and text/scripture content from saved slide layers, labels image/video/audio by filename, and writes to the chosen path using a temporary sibling file followed by an atomic rename.
+- PDF rundown export prints the same escaped, plain-text rundown through a hidden sandboxed Electron window with A4 layout, then atomically replaces the selected output path. Designed slides use the separate slide PDF export.
+- Slide PDF export renders up to 200 saved scenes in playlist/cue/slide order through the existing SceneRenderer as 16:9 pages. Images, backgrounds, shapes, and text use their slide styling; video/audio elements use a poster image when present or a filename placeholder. The export waits for local image decoding, enforces a 100 MB scene-data ceiling, and writes through an atomic rename.
+- A canvas slide editor with reusable templates, undo/redo, song arrangements, Bible lookup, and chord-aware text/ChordPro/OpenSong/OpenLyrics XML import.
+- The legacy song editor supports rich-text formatting, automatic font fitting, chord visibility, and semitone transposition. Scripture collections are stored in SQLite and retain verse text and translation labels even if an imported Bible pack later changes.
+- Song import supports text, JSON, ChordPro, CCLI SongSelect USR, OpenSong XML and namespace-qualified OpenLyrics XML files. XML import reads grouped titles/authors, verse codes, line breaks, and inline chord markers; a malformed file no longer prevents other selected files from importing.
+- Stage Looks can independently show a transposed chord sequence from the active song section; chord guidance is delivered only to the stage display and can be enabled in the stage layout settings.
+- Song and scripture cues generate ordered, editable slide scenes; lyric slides preserve arrangement sections, scripture slides show the reference separately, and older queued cues generate slides the first time they are previewed.
+- Generated lyric and scripture slide scenes receive labels from their cue and section names; Scene Designer can also derive manual or cue-level bulk slide titles from visible text or media filenames, preserving existing custom titles.
+- Direct media preview/live and queued media cues use canonical image/video/audio scene elements, so per-output crop, slices, transforms, and layer Looks apply to media too.
+- Per-output compositor toggles now route canonical scene backgrounds, media, slide text, and overlay elements using their semantic output layers; initial Looks retain background/media/slide-content visibility.
+- Multiple output windows, per-output Looks, stage display layout, cue notes/messages, timer/macro actions, and display recovery.
+- Per-output image mapping supports independent crop, scale, horizontal/vertical offset and quarter-turn rotation, saved with each output Look.
+- The console's preview/program monitors use their matching output Looks; the output matrix renders the latest scene for each audience output and reports whether its window is connected.
+- Title-safe guide margins are configurable per output and appear in the console preview without contaminating the live audience image.
+- Per-output edge feather controls apply a configurable black gradient on each edge for basic projector overlap blending.
+- The output matrix includes a compact stage display monitor with current/next content, notes, messages, clock, and live timer value when a stage output is configured.
+- The output matrix includes a local camera preview tile. Camera enumeration is read-only; video access starts only after the operator clicks Start preview, captures video without audio, and stops when the operator stops it or closes Console. The preview is not routed to output windows.
+- Operators can lock each output from the output matrix; content and media transport updates wait in the cached output state until unlock. Global black, logo, and clear controls remain available, and the lock is session-only.
+- Fade to Black animates over 800 ms on audience and stage outputs, then holds black until the operator clears the override.
+- Output windows report renderer load failures, process crashes, and unresponsive states; the matrix shows the age of the last state update, approximate renderer FPS, and IPC-to-React-render latency. FPS is sampled from `requestAnimationFrame`, so it describes renderer cadence rather than confirmed physical display scanout.
+- Per-output slice mapping routes configurable source rectangles into target rectangles; 2×1 and 2×2 layouts can be edited or cleared without changing the scene itself.
+- Paired operator/stage/monitor web remotes, a token-protected local API v1, and named shortcut profiles with recordable key bindings.
+- The operator-token REST API exposes runtime output window status, display assignments, and renderer performance at `/api/v1/outputs` (also `/api/v1/outputs/health`).
+- Saved macros can control HTML media on output windows with play, pause, stop, seek, mute, and unmute actions; seek input is bounded to 24 hours.
+- Macro actions can send one OSC 1.0 UDP message to a configured host and port with an OSC address and optional string, 32-bit integer, float, or boolean argument. The operator window validates destinations and reports send/validation failures; UDP send completion does not confirm receiver processing.
+- Optional OSC feedback sends `/output/<id>/title` (string), `/mode` (string: `live`, `black`, `logo`, or `fade-to-black`), `/role` (string), and `/cue` (integer, zero when no cue is active) beneath a configurable address prefix. It sends on output-state changes, deduplicates unchanged status, and provides a `/test` message; it is disabled by default.
+- Cue autoplay stores an optional 1–3600 second delay in the existing cue content JSON. It starts only after a cue is live, preserves remaining time while presentation is paused, takes the next cue live, and stops at the playlist end. It remains off for existing and newly created cues unless configured.
+- Named countdown/elapsed timers saved per project, restored when reopening the project, shown on stage outputs, and included in project bundles.
+- Media tags, missing-file detection/relinking, and image/video slide playback.
+- Media Library playback guidance uses file size, decoded image/video dimensions, and a rough video average-bitrate estimate to flag oversized assets and suggest resolution/encoding choices while retaining the source master.
+- Console production controls publish announcement banners, props text or an image from the Media Library, image-backed lower thirds, and alerts to audience outputs. Per-output Looks control which overlay layers appear, and overlay updates preserve the active scene and media state; stage outputs remain isolated.
+- Announcement and alert banners can each pair their text with an image selected from the Media Library; each image follows the matching per-output Look visibility setting and can be cleared independently.
+- The console can quick-edit any text, scripture, or overlay element in the selected preview scene and save the change while retaining that element's existing styling. Media-only previews stay out of the text editor.
+- Ctrl+K searches commands plus songs and lyrics, cues across the project's playlists, and media names, paths, and tags; selecting a result opens it in the appropriate editor, preview, or media workflow.
+- Scene and shape backgrounds accept CSS gradients; slide objects support circle, ellipse, diamond, hexagon, rounded, and regular-polygon masks in both editor preview and output rendering. Polygon side count, rotation, and inset are clamped and saved with the scene.
+- Shape fills include solid colors, editable multi-stop linear/radial gradients with adjustable stop positions and linear angle, cover/contain/tiled image fills, and custom CSS. Add up to four solid or gradient overlay layers with individual opacity and blend modes, plus drift, pulse, or hue-cycle animation with an adjustable 2–60 second duration. Reduced-motion preferences suppress animated fills. Legacy fill strings remain supported, and missing image fills show a configurable fallback color.
+- Visual scene elements support bounded brightness, contrast, saturation, hue rotation, and blur filters, rendered through the same filter builder in the slide editor and audience compositor.
+- Text scene elements update `{{clock}}`, `{{date}}` and `{{datetime}}` tokens live in editor preview and outputs.
+- BiblePicker dual-translation selections are retained when scripture is queued, so both translations appear in the generated scripture slide set.
+- Video elements can seek to saved start/end markers, loop only that range, set playback speed/volume, fade in and out, mute/unmute, route embedded audio to a mixer bus, and display the remaining playback time in a selectable corner. The countdown accounts for clip markers and playback speed; settings carry through Media Library preview, live, and queued playback.
+- Audio scene elements can loop or play once, set volume and mute, and fade in/out in the scene renderer; audio elements remain independently addressable by output media transport macros.
+- Scene audio can be assigned to Program, Music, Voice, or Effects buses. Each output Look persists an audio enable toggle, master level, and per-bus levels; operator monitors and stage views stay silent while output windows apply their own mix.
+- Template-linked scenes store their template association in scene metadata; operators can review linked slides and selectively apply layout/style updates while retaining per-slide text and media. Project bundle import remaps template links to the imported project's template IDs.
+- The operator preloads up to four upcoming video sources across the next four playlist cues and shows each video cue's buffered percentage, ready state, or load error in the service list.
+
+Missing or incomplete:
+
+- Broader quick-edit coverage, richer multi-element overlay composition, and additional import formats.
+- Native NDI and routable camera/SDI/Syphon/Spout providers, physical or multichannel audio-device routing, recording/streaming, advanced effect chains and parameter animation, LED mapping, and physical hardware output health.
+- MIDI, DMX, Stream Deck, timecode/Ableton Link, calendar scheduling, full multi-action timelines, and API expansion beyond the supported local endpoints.
+- PDF/PowerPoint and third-party show imports, rendered-video export, cloud revisions/conflict resolution, localization, and licensed service integrations.
+- Multiple routed input-source multiview.
+
+> Note: NDI is reported unavailable because no native SDK adapter is present; no NDI output is claimed as functional.
+
+> Compatibility note: Scenes created before template dependency tracking have no recorded template association. Reapply the template to those scenes to enroll them for future selective updates.
+
+## Phase 1 — Core Show Engine
+
+### Deliverables
+
+- Introduce persisted `Project`, `Playlist`, `Cue`, `Slide`, `Layer`, `Element`, `Theme`, `Look`, `Output`, `StageLayout`, `Timer`, `Macro`, and `Action` entities.
+- Replace `currentSlide` / `liveSlide` string state with a scene snapshot containing ordered layers and typed elements.
+- Support text, scripture, image, video, shape, timer, audio, and overlay elements.
+- Support song groups and arrangements: verse, chorus, bridge, tag, and intro; allow repeated/reordered sections per playlist cue.
+- Turn the existing schedule into reusable playlists/show templates with notes, cue labels, progress, and current/next state.
+- Add undo/redo for complete scene edits, not only slide-title changes.
+- Store output configuration, Looks, themes, and project state in SQLite rather than only Zustand/local storage.
+
+### Public interfaces
+
+- Versioned `PresentationScene` payload sent to every output.
+- Versioned project-bundle format containing project JSON, media manifest, theme assets, and compatibility metadata.
+- A migration path from existing songs, schedules, themes, and media assets.
+
+### Acceptance criteria
+
+- Existing local data migrates without losing songs, Bible references, schedules, or media paths.
+- A saved project can be reopened with its playlist, cues, theme, and output configuration intact.
+- Every output receives the same canonical scene and applies its own Look locally.
+
+## Phase 2 — Slides, Media, and Worship Workflow
+
+### Deliverables
+
+- Create a canvas-based slide editor with drag, resize, align, lock, group, reorder, duplicate, and hide operations.
+- Add foreground/background media, custom text styling, gradients, fills, masks, opacity, crop, transforms, and transitions.
+- Add reusable slide/theme templates, props/overlays, announcements, lower thirds, alerts, and logo/black/clear controls.
+- Add quick edit, global search, reflow text editing, auto-labeling, Bible formatting, scripture collections, and dual-language scripture slides.
+- Add chord parsing/display, chord transposition, stage-only chord visibility, and lyric arrangements.
+- Implement countdown, elapsed, clock, video countdown, and dynamic-text timers.
+- Add audio tracks and slide-linked audio actions with volume, loop, fade, transport, and basic routing.
+- Add media metadata, thumbnails, tags, folders, missing-file repair, preload status, and optimized-media warnings.
+
+### Acceptance criteria
+
+- A user can create song, scripture, announcement, and sermon content, arrange it in one playlist, preview it, and take it live without recreating slides.
+- Template updates can be selectively applied to dependent slides.
+- The renderer keeps video and text synchronized during normal cue changes.
+
+## Phase 3 — Outputs, Stage Display, and Live-Production Rendering
+
+### Deliverables
+
+- Build a centralized output compositor driven by the canonical scene model.
+- Define output types: audience, stage, livestream, lobby/announcement, confidence, alpha/key-fill, and browser/remote output.
+- Add per-output Looks controlling visible layers, background treatment, theme overrides, crop, safe areas, resolution, and aspect ratio.
+- Add a configurable stage-display editor with current/next cue, lyric/chord view, clock/timers, notes, service progress, and stage messages.
+- Add true multiview: preview, program, stage, input, timer, and output-health tiles.
+- Add output locking, panic black, clear, logo, fade-to-black, output disable/enable, and recovery after display reconnects.
+- Add output mapping: display assignment, slices, crop, warp, edge blend, and routed layers for projector/LED-wall use.
+- Add browser-compatible live output and selected-output screen capture/recording.
+
+### Acceptance criteria
+
+- One project can run audience, stage, stream, and lobby outputs simultaneously with distinct Looks and layer visibility.
+- Stage-only messages and chord information never appear on audience output.
+- A disconnected display recovers without restarting the operator app.
+
+## Phase 4 — Automation, Remote Control, and Device Protocols
+
+### Deliverables
+
+- Add slide actions, cue actions, media markers, autoplay, playback markers, timelines, calendar scheduling, and reusable macros.
+- Define a macro action catalog: cue navigation, layer visibility, output action, media transport, timer control, stage message, device command, and nested macro execution.
+- Replace generic WebSocket mirroring with authenticated, versioned control sessions and role-based permissions.
+- Build responsive web remotes:
+  - Operator remote: preview/live, next/previous, playlist navigation, and output actions.
+  - Stage remote: notes, current/next, timers, and messages.
+  - Read-only monitor: multiview and output health.
+- Add configurable keyboard shortcuts and mapping profiles.
+- Implement OSC UDP output for macro actions, then MIDI input/output, Stream Deck, DMX, LTC/SMPTE timecode, and Ableton Link.
+- Receive exact-address OSC button messages through an opt-in UDP listener and map them to approved cue, output, timer, or saved-macro actions.
+- Expose documented local REST and WebSocket APIs for cue control, state queries, macros, timers, and output health.
+
+### Security defaults
+
+- Remote control is disabled by default.
+- Operator, stage, and monitor clients receive separate pairing tokens; REST control accepts only the operator token.
+- The server binds to localhost unless the operator explicitly enables LAN access.
+- Role permissions prevent stage or monitor clients from taking content live.
+- OSC input is disabled by default and binds to loopback unless the operator explicitly enables LAN input; UDP messages have no authentication, so only configured addresses trigger actions.
+- OSC feedback is disabled by default and sends only to the explicitly configured receiver host and port.
+- LAN remote currently uses unencrypted HTTP/WebSocket and is labeled for trusted networks only.
+
+### Acceptance criteria
+
+- A paired operator remote can safely control preview, program, cue navigation, and approved output actions.
+- Unauthenticated or read-only clients cannot take content live.
+- A macro can coordinate slide, timer, media, and device actions in deterministic order.
+- OSC input only triggers actions for explicitly configured addresses, binds to loopback by default, and ignores button-release values.
+- OSC feedback sends current output state using the documented address suffixes and sends no packets while disabled.
+- Cue autoplay advances after its configured delay, preserves the remaining delay across presentation pause/resume, cancels when the live cue changes, and stops at the end of the playlist.
+
+## Phase 5 — Production Integrations and Connectivity
+
+### Deliverables
+
+- Replace the current NDI stub with a native NDI sender/receiver adapter providing discovery, named outputs, alpha where available, sender health, frame-rate monitoring, and fallback errors.
+- Add video/camera inputs through a source-provider interface; initially support local cameras, window/screen capture, NDI, and compatible capture hardware.
+- Add platform adapters for SDI/Blackmagic and Syphon/Spout where supported.
+- Add streaming output profiles for OBS and RTMP/Resi-style destinations.
+- Add recording and rendered-video export jobs.
+- Add color/LUT support, blend modes, parameter animation, BPM/audio-reactive animation, and effect chains.
+- Add advanced Resolume-style output transformations only after the core output compositor is stable.
+
+### Acceptance criteria
+
+- NDI is verified with a real external receiver, not merely a UI toggle.
+- Unavailable native hardware is reported clearly and does not interrupt local display output.
+- A selected input can be combined with slide graphics and routed independently to stream and audience outputs.
+
+## Phase 6 — Imports, Collaboration, and Service Integrations
+
+### Deliverables
+
+- Implement import/export in this order:
+  1. Plain text and ChordPro.
+  2. PDF and PowerPoint-as-slide-images.
+  3. FreeShow project/show formats.
+  4. ProPresenter and EasyWorship migration where format support and licensing permit.
+  5. OpenLP, OpenSong, and VideoPsalm.
+- Export projects as portable bundles, PDF, text, and rendered media.
+- Add opt-in cloud sync with local-first storage, revision history, conflict handling, backups, and media-manifest synchronization.
+- Add language/localization infrastructure and translation-ready song/Bible presentation.
+- Add integrations behind adapters: Planning Center, SongSelect/CCLI reporting, MultiTracks, and media/content providers. Ship only after API access and licensing are approved.
+
+### Acceptance criteria
+
+- Import reports unsupported content explicitly rather than silently discarding it.
+- A portable project bundle can be opened on another offline machine with its included media.
+- Conflicting cloud edits preserve both versions until an operator resolves the conflict.
+
+## Cross-Cutting Quality Requirements
+
+- Keep presenting functional without internet access.
+- Preload upcoming media and surface performance warnings before a cue becomes live.
+- Use database migrations with backups and rollback-safe schema changes.
+- Test scene serialization, data migrations, action execution, timer accuracy, playlist sequencing, output routing, permission enforcement, and missing-media recovery.
+- Add end-to-end tests for a full service: remote pairing, song arrangement, scripture, timer, stage message, media cue, multiview, and panic black.
+- Test real hardware integrations with capability detection and mocks in automated tests.
+
+## Delivery Order
+
+1. Core show engine and persistent project model.
+2. Slide editor, playlists, arrangements, themes, timers, and props.
+3. Multi-output compositor, Looks, stage display, and multiview.
+4. Actions, macros, remote control, REST/WebSocket API, and MIDI.
+5. Real NDI, inputs, recording, and stream integrations.
+6. Advanced mapping, effects, DMX, and timecode.
+7. Imports, cloud sync, Planning Center, SongSelect, and MultiTracks.
+
+This sequencing makes the first releases useful for weekly worship services while retaining stable interfaces for high-risk native hardware and commercial integrations.

@@ -12,7 +12,9 @@ async function build() {
     const buildOpts = {
       entryPoints: {
         'bundle': path.resolve(__dirname, '../src/renderer/app/index.tsx'),
-        'bundle-output': path.resolve(__dirname, '../src/renderer/app/output.tsx')
+        'bundle-output': path.resolve(__dirname, '../src/renderer/app/output.tsx'),
+        'bundle-print': path.resolve(__dirname, '../src/renderer/app/print.tsx'),
+        'bundle-browser-output': path.resolve(__dirname, '../src/renderer/app/browser-output.tsx')
       },
       bundle: true,
       outdir: outDir,
@@ -50,6 +52,16 @@ async function build() {
       outputHtml = outputHtml.replace('</head>', '    <link rel="stylesheet" href="./bundle-output.css" />\n  </head>')
     }
     fs.writeFileSync(targetOutputHtmlPath, outputHtml, 'utf8')
+
+    // Process print.html
+    const sourcePrintHtmlPath = path.resolve(__dirname, '../src/renderer/app/print.html')
+    const targetPrintHtmlPath = path.resolve(__dirname, '../dist/renderer/app/print.html')
+    fs.copyFileSync(sourcePrintHtmlPath, targetPrintHtmlPath)
+
+    // Process browser-output.html
+    const sourceBrowserOutputHtmlPath = path.resolve(__dirname, '../src/renderer/app/browser-output.html')
+    const targetBrowserOutputHtmlPath = path.resolve(outDir, 'browser-output.html')
+    fs.copyFileSync(sourceBrowserOutputHtmlPath, targetBrowserOutputHtmlPath)
 
     console.log('Renderer bundles processed successfully.')
   } catch (e) {

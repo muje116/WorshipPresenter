@@ -2,6 +2,10 @@ import { BrowserWindow, screen, app } from 'electron'
 import path from 'path'
 
 const outputWindows: Map<number, BrowserWindow> = new Map()
+type OutputHealthStatus = 'loading' | 'ready' | 'unresponsive' | 'crashed' | 'load-error'
+type OutputPerformance = { framesPerSecond: number; renderLatencyMs: number | null; measuredAt: number }
+type OutputHealth = { status: OutputHealthStatus; lastStateUpdateAt: number | null; lastError?: string; performance?: OutputPerformance }
+const outputHealth = new Map<number, OutputHealth>()
 let nextOutputId = 1
 
 const outputPreloadPath = path.join(__dirname, '../preload-output.js')
@@ -32,6 +36,7 @@ export function getDisplayInfo() {
 
 export function createOutputWindow(displayId?: number | null, options: CreateOutputOptions = {}): number {
   const outId = nextOutputId++
+  outputHealth.set(outId, { status: 'loading', lastStateUpdateAt: null })
   let targetDisplay = displayId
     ? screen.getAllDisplays().find(d => d.id === displayId)
     : undefined
@@ -52,7 +57,8 @@ export function createOutputWindow(displayId?: number | null, options: CreateOut
     minimizable: true,
     maximizable: true,
     closable: true,
-    backgroundColor: '#000000',
+    transparent: true,
+    backgroundColor: '#00000000',
     webPreferences: {
       preload: outputPreloadPath,
       contextIsolation: true,
@@ -60,7 +66,31 @@ export function createOutputWindow(displayId?: number | null, options: CreateOut
     },
     show: options.show ?? true,
   })
-  w.loadFile(rendererOutputEntryPath, { query: { out: String(outId) } })
+  void w.loadFile(rendererOutputEntryPath, { query: { out: String(outId) } }).catch((error) => {
+    const current = outputHealth.get(outId)
+    if (current) outputHealth.set(outId, { ...current, status: 'load-error', lastError: String(error) })
+  })
+  w.webContents.once('did-finish-load', () => {
+    const current = outputHealth.get(outId)
+    if (current && current.status === 'loading') outputHealth.set(outId, { ...current, status: 'ready', lastError: undefined })
+  })
+  w.webContents.on('did-fail-load', (_event, errorCode, errorDescription, _validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return
+    const current = outputHealth.get(outId)
+    if (current) outputHealth.set(outId, { ...current, status: 'load-error', lastError: `${errorDescription} (${errorCode})` })
+  })
+  w.webContents.on('render-process-gone', (_event, details) => {
+    const current = outputHealth.get(outId)
+    if (current) outputHealth.set(outId, { ...current, status: 'crashed', lastError: details.reason })
+  })
+  w.on('unresponsive', () => {
+    const current = outputHealth.get(outId)
+    if (current && current.status !== 'crashed') outputHealth.set(outId, { ...current, status: 'unresponsive' })
+  })
+  w.on('responsive', () => {
+    const current = outputHealth.get(outId)
+    if (current && (current.status === 'unresponsive' || current.status === 'loading')) outputHealth.set(outId, { ...current, status: 'ready', lastError: undefined })
+  })
   if (options.fullScreen) {
     w.once('ready-to-show', () => {
       w.setBounds(bounds)
@@ -72,6 +102,7 @@ export function createOutputWindow(displayId?: number | null, options: CreateOut
 
   w.on('closed', () => {
     outputWindows.delete(outId)
+    outputHealth.delete(outId)
   })
 
   return outId
@@ -82,7 +113,33 @@ export function destroyOutputWindow(outId: number): boolean {
   if (!w || w.isDestroyed()) return false
   w.close()
   outputWindows.delete(outId)
+  outputHealth.delete(outId)
   return true
+}
+
+export function markOutputStateSent(outId: number): void {
+  const current = outputHealth.get(outId)
+  if (current) outputHealth.set(outId, { ...current, lastStateUpdateAt: Date.now() })
+}
+
+export function updateOutputPerformance(outId: number, value: unknown): void {
+  const current = outputHealth.get(outId)
+  if (!current || !value || typeof value !== 'object') return
+  const candidate = value as Record<string, unknown>
+  const framesPerSecond = Number(candidate.framesPerSecond)
+  const rawLatency = candidate.renderLatencyMs
+  const renderLatencyMs = rawLatency == null ? null : Number(rawLatency)
+  if (!Number.isFinite(framesPerSecond) || framesPerSecond < 0 || framesPerSecond > 240) return
+  if (renderLatencyMs !== null && (!Number.isFinite(renderLatencyMs) || renderLatencyMs < 0 || renderLatencyMs > 10_000)) return
+  const measuredAt = Number(candidate.measuredAt)
+  outputHealth.set(outId, {
+    ...current,
+    performance: {
+      framesPerSecond: Math.round(framesPerSecond),
+      renderLatencyMs: renderLatencyMs === null ? null : Math.round(renderLatencyMs * 10) / 10,
+      measuredAt: Number.isFinite(measuredAt) && Math.abs(Date.now() - measuredAt) < 60_000 ? measuredAt : Date.now(),
+    },
+  })
 }
 
 export function getOutputWindows(): Map<number, BrowserWindow> {
@@ -101,6 +158,29 @@ export function assignOutputToDisplay(outId: number, displayId: number): boolean
   if (!target) return false
   w.setBounds(target.workArea)
   return true
+}
+
+export function recoverDisconnectedOutputs(): number[] {
+  const displays = screen.getAllDisplays()
+  const primary = screen.getPrimaryDisplay()
+  const recovered: number[] = []
+  for (const [outId, win] of outputWindows.entries()) {
+    if (!win || win.isDestroyed()) continue
+    const bounds = win.getBounds()
+    const visible = displays.some((display) => {
+      const overlapWidth = Math.max(0, Math.min(bounds.x + bounds.width, display.workArea.x + display.workArea.width) - Math.max(bounds.x, display.workArea.x))
+      const overlapHeight = Math.max(0, Math.min(bounds.y + bounds.height, display.workArea.y + display.workArea.height) - Math.max(bounds.y, display.workArea.y))
+      return overlapWidth > 80 && overlapHeight > 80
+    })
+    if (visible) continue
+    const wasFullscreen = win.isFullScreen()
+    win.setFullScreen(false)
+    win.setBounds(primary.workArea)
+    if (wasFullscreen) win.setFullScreen(true)
+    win.show()
+    recovered.push(outId)
+  }
+  return recovered
 }
 
 export function createOrShowOutputOnDisplay(displayId: number, fullScreen = true): number {
@@ -130,7 +210,8 @@ export function getOutputWindowList(): any[] {
       bounds,
       isFullScreen,
       displayId: display.id,
-      displayLabel: display.label || `Display ${display.id}`
+      displayLabel: display.label || `Display ${display.id}`,
+      health: outputHealth.get(id) || { status: w.webContents.isLoading() ? 'loading' : 'ready', lastStateUpdateAt: null }
     }
   }).filter(Boolean)
 }

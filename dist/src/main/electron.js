@@ -6,10 +6,10 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.getMainWindow = getMainWindow;
 const electron_1 = require("electron");
 const path_1 = __importDefault(require("path"));
-const sync_1 = require("../main/sync");
 const db_1 = require("./db");
 const ipc_1 = require("./ipc");
 const windowManager_1 = require("./windowManager");
+const osc_1 = require("./osc");
 let mainWindow = null;
 let splashWindow = null;
 const operatorPreloadPath = path_1.default.join(__dirname, '../preload.js');
@@ -55,6 +55,26 @@ function createSplashWindow() {
     </html>`;
     splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 }
+function configureCameraPermissions() {
+    electron_1.session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+        const localOperatorWindow = webContents === mainWindow?.webContents && requestingOrigin.startsWith('file://');
+        if (permission === 'midi')
+            return localOperatorWindow;
+        return permission === 'media' && localOperatorWindow && details.mediaType === 'video';
+    });
+    electron_1.session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+        const localOperatorRequest = webContents === mainWindow?.webContents
+            && details.isMainFrame
+            && details.requestingUrl.startsWith('file://');
+        if (permission === 'midi') {
+            callback(localOperatorRequest);
+            return;
+        }
+        const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined;
+        const videoOnlyRequest = Array.isArray(mediaTypes) && mediaTypes.includes('video') && !mediaTypes.includes('audio');
+        callback(permission === 'media' && videoOnlyRequest && localOperatorRequest);
+    });
+}
 async function createWindows() {
     createSplashWindow();
     mainWindow = new electron_1.BrowserWindow({
@@ -72,6 +92,7 @@ async function createWindows() {
         titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     });
     mainWindow.loadFile(rendererEntryPath);
+    (0, ipc_1.registerOperatorWindow)(mainWindow);
     mainWindow.on('ready-to-show', () => {
         mainWindow?.show();
         splashWindow?.close();
@@ -98,7 +119,17 @@ async function createWindows() {
     (0, ipc_1.registerOutputWindows)((0, windowManager_1.getOutputWindowsArray)());
 }
 electron_1.app.whenReady().then(async () => {
-    await (0, db_1.initDB)();
+    try {
+        await (0, db_1.initDB)();
+    }
+    catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        console.error('Database initialization failed:', error);
+        electron_1.dialog.showErrorBox('WorshipPresenter could not open its database', detail);
+        electron_1.app.quit();
+        return;
+    }
+    configureCameraPermissions();
     createWindows();
     (0, ipc_1.setupIPC)();
     // Listen for display changes
@@ -110,17 +141,20 @@ electron_1.app.whenReady().then(async () => {
         mainWindow?.webContents.send('displays-changed', (0, windowManager_1.getDisplayInfo)());
     });
     electron_1.screen.on('display-removed', () => {
+        const recovered = (0, windowManager_1.recoverDisconnectedOutputs)();
+        if (recovered.length)
+            console.log(`Recovered output windows after display removal: ${recovered.join(', ')}`);
         mainWindow?.webContents.send('displays-changed', (0, windowManager_1.getDisplayInfo)());
     });
     electron_1.screen.on('display-metrics-changed', () => {
         mainWindow?.webContents.send('displays-changed', (0, windowManager_1.getDisplayInfo)());
     });
-    (0, sync_1.startSyncServer)(9090);
 });
 electron_1.app.on('window-all-closed', () => {
     if (process.platform !== 'darwin')
         electron_1.app.quit();
 });
+electron_1.app.on('before-quit', () => { void (0, osc_1.stopOscInput)(); });
 electron_1.app.on('activate', () => {
     if (electron_1.BrowserWindow.getAllWindows().length === 0) {
         createWindows();

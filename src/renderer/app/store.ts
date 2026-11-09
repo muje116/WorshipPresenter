@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import { dbService } from './services/db'
+import { OutputLook } from '../../shared/presentation'
 
 export type Section = { id: number; type: string; text: string }
 export type Song = { id: number; title: string; artist?: string; sections: Section[] }
-export type ScheduleItem = { id: number; type: string; content: string }
+export type ScheduleItem = { id: number; type: string; content: string; cueId?: number; autoAdvanceSeconds?: number }
 export type Theme = {
   bg: string
   color: string
@@ -20,7 +21,7 @@ export type Theme = {
   textBoxWidth?: number
   textBoxHeight?: number
 }
-export type OutputRole = 'primary' | 'extended' | 'stage'
+export type OutputRole = 'primary' | 'extended' | 'stage' | 'key-fill'
 export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean }
 
 export type DisplayInfo = {
@@ -75,8 +76,8 @@ type Store = {
   setTheme: (t: Theme) => void
   applyPreset: (preset: Theme) => void
   saveTemplate: (name: string) => void
-  looks: Record<number, { background?: string; template?: string; layers?: string[] }>
-  setLook: (outId: number, look: { background?: string; template?: string; layers?: string[] }) => void
+  looks: Record<number, OutputLook>
+  setLook: (outId: number, look: OutputLook) => void
   outputConfigs: OutputConfig[]
   updateOutputConfig: (id: number, patch: Partial<OutputConfig>) => void
   displays: DisplayInfo[]
@@ -209,7 +210,14 @@ export const useStore = create<Store>((set, get) => ({
     })
   },
   looks: {},
-  setLook: (outId: number, look: { background?: string; template?: string; layers?: string[] }) => set((state) => ({ looks: { ...state.looks, [outId]: look } })),
+  setLook: (outId: number, look: OutputLook) => {
+    set((state) => ({ looks: { ...state.looks, [outId]: look } }))
+    let projectId = 1
+    try { projectId = Number(window.localStorage.getItem('worship-active-project-id') || 1) || 1 } catch { /* browser storage can be unavailable */ }
+    dbService.outputs.saveLook(outId, look, projectId).catch((err) => {
+      console.error('Failed to persist output look:', err)
+    })
+  },
   outputConfigs: (() => {
     try {
       if (typeof window !== 'undefined') {
@@ -228,13 +236,8 @@ export const useStore = create<Store>((set, get) => ({
   updateOutputConfig: (id, patch) => set((state) => ({
     outputConfigs: (() => {
       const next = state.outputConfigs.map((item) => (item.id === id ? { ...item, ...patch } : item))
-      try {
-        if (typeof window !== 'undefined') {
-          window.localStorage.setItem('worship-output-configs', JSON.stringify(next))
-        }
-      } catch {
-        // ignore localStorage write issues
-      }
+      const updated = next.find((item) => item.id === id)
+      if (updated) dbService.outputs.saveConfig(updated).catch((err) => console.error('Failed to persist output configuration:', err))
       return next
     })()
   })),

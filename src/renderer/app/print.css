@@ -1,0 +1,67 @@
+@page {
+  size: 13.333in 7.5in;
+  margin: 0;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  background: #000;
+}
+
+.print-document {
+  display: block;
+  width: 13.333in;
+  margin: 0;
+  padding: 0;
+}
+
+.print-slide {
+  position: relative;
+  width: 13.333in;
+  height: 7.5in;
+  overflow: hidden;
+  break-after: page;
+  page-break-after: always;
+  background: #000;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.print-slide:last-child {
+  break-after: auto;
+  page-break-after: auto;
+}
+
+.print-slide * {
+  animation: none !important;
+  transition: none !important;
+}
+
+.print-export-status {
+  padding: 24px;
+  color: #fff;
+  font: 16px/1.5 Arial, sans-serif;
+}
+
+.print-export-error {
+  color: #ffb8bb;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    width: 13.333in;
+    height: auto;
+    min-height: 0;
+    overflow: visible !important;
+  }
+}

@@ -1,5 +1,7 @@
 import React from 'react'
 import { AppIcon } from './ui'
+import { AUDIO_BUSES, AudioBus, OutputAudioMix, OutputLook, OutputSlice, OutputSliceRect, StageDisplayLayout } from '../../../shared/presentation'
+import { ShortcutAction, ShortcutProfileState, SHORTCUT_ACTIONS, shortcutDisplayName, shortcutFromKeyboardEvent } from '../../../shared/shortcuts'
 
 declare const window: any
 
@@ -16,10 +18,11 @@ const LAYER_META: Record<string, { icon: string; label: string }> = {
   alerts: { icon: '!', label: 'alerts' }
 }
 
-export type OutputRole = 'primary' | 'extended' | 'stage'
+export type OutputRole = 'primary' | 'extended' | 'stage' | 'key-fill'
 export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean }
 
-type Look = { background?: string; template?: string; layers?: string[] }
+type Look = OutputLook
+type RemoteStatus = { enabled: boolean; lanEnabled: boolean; port: number; token: string; roleTokens: { operator: string; stage: string; monitor: string }; addresses: string[] }
 type Theme = {
   bg: string; color: string; backgroundImage?: string; fontSize: number
   opacity?: number; blur?: number; gradient?: string; fontFamily?: string
@@ -27,6 +30,22 @@ type Theme = {
   verticalAlign?: 'top' | 'center' | 'bottom'
 }
 type ThemePreset = Theme & { name?: string }
+
+const createSliceGrid = (columns: number, rows: number): OutputSlice[] => Array.from({ length: columns * rows }, (_, index) => {
+  const column = index % columns
+  const row = Math.floor(index / columns)
+  const rect = { x: column * 100 / columns, y: row * 100 / rows, width: 100 / columns, height: 100 / rows }
+  return { id: `slice-${Date.now()}-${index}`, sourceRect: { ...rect }, targetRect: { ...rect } }
+})
+
+const fullFrameSlice = (): OutputSlice => ({
+  id: `slice-${Date.now()}`,
+  sourceRect: { x: 0, y: 0, width: 100, height: 100 },
+  targetRect: { x: 0, y: 0, width: 100, height: 100 },
+})
+
+const audioLevelPercent = (value: number | undefined) => Math.round((Number.isFinite(value) ? Math.max(0, Math.min(1, value as number)) : 1) * 100)
+
 type DisplayInfo = {
   id: number; label: string; isPrimary: boolean; internal: boolean
   size: { width: number; height: number }
@@ -38,7 +57,12 @@ type Props = {
   theme: Theme
   outputConfigs: OutputConfig[]
   looks: Record<number, Look>
+  sceneLayerNames?: string[]
+  stageLayout: StageDisplayLayout
+  remoteStatus: RemoteStatus
   ndiEnabled: boolean
+  ndiAvailable: boolean
+  ndiReason: string
   syncConnected: boolean
   syncUrl: string
   aspectRatio: '16:9' | '4:3' | '21:9' | 'FREE'
@@ -51,6 +75,7 @@ type Props = {
   displays: DisplayInfo[]
   appVersion: string
   activeOutputWindows: any[]
+  shortcutProfileState: ShortcutProfileState
   onSyncUrlChange: (url: string) => void
   onConnectSync: () => void
   onDisconnectSync: () => void
@@ -60,6 +85,9 @@ type Props = {
   onSetActiveOutputId: (id: number) => void
   onUpdateOutputConfig: (id: number, patch: Partial<OutputConfig>) => void
   onUpdateLook: (outId: number, patch: Partial<Look>) => void
+  onUpdateStageLayout: (patch: Partial<StageDisplayLayout>) => void
+  onEnableRemote: (args: { port: number; lanEnabled: boolean }) => void
+  onDisableRemote: () => void
   onToggleNdi: () => void
   onApplyPreset: (preset: ThemePreset) => void
   onResetDisplay: () => void
@@ -68,6 +96,13 @@ type Props = {
   onPickLogoFile: () => void
   onNotify: (title: string, detail?: string, tone?: 'info' | 'success' | 'warn') => void
   onRefreshOutputWindows: () => void
+  onSetActiveShortcutProfile: (id: string) => void
+  onCreateShortcutProfile: () => void
+  onRenameActiveShortcutProfile: (name: string) => void
+  onDeleteActiveShortcutProfile: () => void
+  onResetActiveShortcutProfile: () => void
+  onUpdateShortcutBinding: (action: ShortcutAction, binding: string) => void
+  onRefreshSharedData: () => Promise<void>
 }
 
 const OUTPUT_IDS = [1, 2]
@@ -76,7 +111,12 @@ export const SettingsWorkspace: React.FC<Props> = ({
   theme,
   outputConfigs,
   looks,
+  sceneLayerNames = [],
+  stageLayout,
+  remoteStatus,
   ndiEnabled,
+  ndiAvailable,
+  ndiReason,
   syncConnected,
   syncUrl,
   aspectRatio,
@@ -89,6 +129,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
   displays,
   appVersion,
   activeOutputWindows,
+  shortcutProfileState,
   onSyncUrlChange,
   onConnectSync,
   onDisconnectSync,
@@ -98,6 +139,9 @@ export const SettingsWorkspace: React.FC<Props> = ({
   onSetActiveOutputId,
   onUpdateOutputConfig,
   onUpdateLook,
+  onUpdateStageLayout,
+  onEnableRemote,
+  onDisableRemote,
   onToggleNdi,
   onApplyPreset,
   onResetDisplay,
@@ -106,8 +150,85 @@ export const SettingsWorkspace: React.FC<Props> = ({
   onPickLogoFile,
   onNotify,
   onRefreshOutputWindows,
+  onSetActiveShortcutProfile,
+  onCreateShortcutProfile,
+  onRenameActiveShortcutProfile,
+  onDeleteActiveShortcutProfile,
+  onResetActiveShortcutProfile,
+  onUpdateShortcutBinding,
+  onRefreshSharedData,
 }) => {
   const [activeSettingsSection, setActiveSettingsSection] = React.useState('display')
+  const [remotePort, setRemotePort] = React.useState(remoteStatus.port || 9090)
+  const [remoteLanEnabled, setRemoteLanEnabled] = React.useState(remoteStatus.lanEnabled)
+  const [recordingShortcut, setRecordingShortcut] = React.useState<ShortcutAction | null>(null)
+  const [shortcutError, setShortcutError] = React.useState('')
+  const [sharedHistory, setSharedHistory] = React.useState<{ canUndo: boolean; canRedo: boolean; undoLabel: string | null; redoLabel: string | null }>({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null })
+  const [sharedHistoryBusy, setSharedHistoryBusy] = React.useState(false)
+  const refreshSharedHistory = React.useCallback(async () => {
+    try {
+      const status = await window.worship?.sharedHistory?.getStatus?.()
+      if (status) setSharedHistory(status)
+    } catch (error) {
+      onNotify('Could not load edit history', String(error), 'warn')
+    }
+  }, [onNotify])
+  React.useEffect(() => { void refreshSharedHistory() }, [refreshSharedHistory])
+
+  const applySharedHistory = async (direction: 'undo' | 'redo') => {
+    setSharedHistoryBusy(true)
+    try {
+      const next = await window.worship?.sharedHistory?.[direction]?.()
+      if (!next) throw new Error('Shared history controls are unavailable in this session.')
+      setSharedHistory(next)
+      try {
+        await onRefreshSharedData()
+      } catch (error) {
+        onNotify('Shared edit restored; view refresh failed', String(error), 'warn')
+        return
+      }
+      onNotify(direction === 'undo' ? 'Shared edit undone' : 'Shared edit restored', 'Songs, media, themes, and output settings have been refreshed.', 'success')
+    } catch (error) {
+      await refreshSharedHistory()
+      onNotify(direction === 'undo' ? 'Could not undo shared edit' : 'Could not redo shared edit', String(error), 'warn')
+    } finally {
+      setSharedHistoryBusy(false)
+    }
+  }
+  React.useEffect(() => {
+    setRemotePort(remoteStatus.port || 9090)
+    setRemoteLanEnabled(remoteStatus.lanEnabled)
+  }, [remoteStatus.port, remoteStatus.lanEnabled, remoteStatus.enabled])
+
+  const activeShortcutProfile = shortcutProfileState.profiles.find((profile) => profile.id === shortcutProfileState.activeProfileId) || shortcutProfileState.profiles[0]
+  const shortcutLabels: Record<ShortcutAction, string> = {
+    livePreview: 'Send current preview live',
+    previousCue: 'Previous playlist cue in preview',
+    nextCue: 'Next playlist cue in preview',
+    commandPalette: 'Open command palette',
+    liveSongSlide: 'Send current song slide live',
+  }
+
+  const recordShortcut = (action: ShortcutAction, event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (!recordingShortcut) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.key === 'Escape') {
+      setRecordingShortcut(null)
+      setShortcutError('')
+      return
+    }
+    const binding = shortcutFromKeyboardEvent(event.nativeEvent)
+    if (!binding) return
+    const conflict = SHORTCUT_ACTIONS.find((candidate) => candidate !== action && activeShortcutProfile?.bindings[candidate] === binding)
+    if (conflict) {
+      setShortcutError(`${shortcutDisplayName(binding)} is already assigned to ${shortcutLabels[conflict]}.`)
+      return
+    }
+    onUpdateShortcutBinding(action, binding)
+    setRecordingShortcut(null)
+    setShortcutError('')
+  }
 
   const handleCreateOutput = async (displayId?: number, fullScreen = false) => {
     if (window.worship?.outputs?.createWindow) {
@@ -152,6 +273,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
     { id: 'appearance', label: 'Appearance', icon: 'palette' as const },
     { id: 'hotkeys', label: 'Hotkeys', icon: 'console' as const },
     { id: 'general', label: 'General', icon: 'settings' as const },
+    { id: 'history', label: 'Library History', icon: 'console' as const },
     { id: 'about', label: 'About', icon: 'info' as const },
   ]
 
@@ -229,6 +351,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
               <option value="primary">Primary</option>
               <option value="extended">Extended</option>
               <option value="stage">Stage</option>
+              <option value="key-fill">Alpha / Key Fill</option>
             </select>
             <div className="toolbar-inline settings-window-actions">
               {['minimize', 'maximize', 'restore'].map((action) => (
@@ -442,7 +565,29 @@ export const SettingsWorkspace: React.FC<Props> = ({
         <div className="panel-header"><h3>Per-Output Looks</h3><small>8-layer compositor</small></div>
         <div className="settings-looks-grid">
           {OUTPUT_IDS.map((id) => {
-            const look = looks[id] || { background: '#111111', template: 'default', layers: ['slide_content'] }
+            const look = looks[id] || { background: '#111111', template: 'default', layers: ['background', 'media', 'slide_content'] }
+            const crop = look.crop || {}
+            const safeArea = look.safeArea || {}
+            const edgeBlend = look.edgeBlend || {}
+            const transform = look.transform || {}
+            const slices = look.slices || []
+            const audioMix = look.audio || {}
+            const busVolumes = audioMix.buses || {}
+            const updateAudioMix = (patch: Partial<OutputAudioMix>) => onUpdateLook(id, { audio: { ...audioMix, ...patch } })
+            const updateSliceRect = (sliceIndex: number, rectName: 'sourceRect' | 'targetRect', field: keyof OutputSliceRect, value: number) => {
+              const next = slices.map((slice, index) => {
+                if (index !== sliceIndex) return slice
+                const rect = slice[rectName]
+                const minimum = field === 'width' || field === 'height' ? 1 : 0
+                const maximum = field === 'x' ? 100 - rect.width
+                  : field === 'y' ? 100 - rect.height
+                    : field === 'width' ? 100 - rect.x
+                      : 100 - rect.y
+                const boundedValue = Math.round(Number.isFinite(value) ? Math.max(minimum, Math.min(maximum, value)) : minimum)
+                return { ...slice, [rectName]: { ...rect, [field]: boundedValue } }
+              })
+              onUpdateLook(id, { slices: next })
+            }
             return (
               <div key={id} className="settings-look-card">
                 <div className="output-route-heading settings-look-heading">
@@ -470,6 +615,126 @@ export const SettingsWorkspace: React.FC<Props> = ({
                     <option value="full">Full</option>
                   </select>
                 </div>
+                <div className="settings-look-layer-caption">Output mapping</div>
+                <div className="settings-output-map-grid">
+                  {(['left', 'right', 'top', 'bottom'] as const).map((edge) => {
+                    const value = crop[edge] ?? 0
+                    return <label key={edge} className="settings-output-map-control">
+                      <span>Crop {edge} <b>{value}%</b></span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={40}
+                        value={value}
+                        onChange={(event) => onUpdateLook(id, { crop: { ...crop, [edge]: Number(event.target.value) } })}
+                      />
+                    </label>
+                  })}
+                  <label className="settings-output-map-control">
+                    <span>Scale <b>{transform.scale ?? 100}%</b></span>
+                    <input type="range" min={50} max={200} value={transform.scale ?? 100} onChange={(event) => onUpdateLook(id, { transform: { ...transform, scale: Number(event.target.value) } })} />
+                  </label>
+                  <label className="settings-output-map-control">
+                    <span>Horizontal offset <b>{transform.offsetX ?? 0}%</b></span>
+                    <input type="range" min={-50} max={50} value={transform.offsetX ?? 0} onChange={(event) => onUpdateLook(id, { transform: { ...transform, offsetX: Number(event.target.value) } })} />
+                  </label>
+                  <label className="settings-output-map-control">
+                    <span>Vertical offset <b>{transform.offsetY ?? 0}%</b></span>
+                    <input type="range" min={-50} max={50} value={transform.offsetY ?? 0} onChange={(event) => onUpdateLook(id, { transform: { ...transform, offsetY: Number(event.target.value) } })} />
+                  </label>
+                  <label className="settings-output-map-control">
+                    <span>Rotation</span>
+                    <select
+                      className="input"
+                      value={transform.rotation ?? 0}
+                      onChange={(event) => onUpdateLook(id, { transform: { ...transform, rotation: Number(event.target.value) as 0 | 90 | 180 | 270 } })}
+                    >
+                      <option value={0}>0°</option>
+                      <option value={90}>90°</option>
+                      <option value={180}>180°</option>
+                      <option value={270}>270°</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="settings-look-layer-caption">Title-safe guide · preview only</div>
+                <div className="settings-output-map-grid">
+                  {(['left', 'right', 'top', 'bottom'] as const).map((edge) => {
+                    const value = safeArea[edge] ?? 5
+                    return <label key={edge} className="settings-output-map-control">
+                      <span>Safe {edge} <b>{value}%</b></span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={20}
+                        value={value}
+                        onChange={(event) => onUpdateLook(id, { safeArea: { ...safeArea, [edge]: Number(event.target.value) } })}
+                      />
+                    </label>
+                  })}
+                </div>
+                <div className="settings-look-layer-caption">Projector edge feather · black blend</div>
+                <div className="settings-output-map-grid">
+                  {(['left', 'right', 'top', 'bottom'] as const).map((edge) => {
+                    const value = edgeBlend[edge] ?? 0
+                    return <label key={edge} className="settings-output-map-control">
+                      <span>Blend {edge} <b>{value}%</b></span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={30}
+                        value={value}
+                        onChange={(event) => onUpdateLook(id, { edgeBlend: { ...edgeBlend, [edge]: Number(event.target.value) } })}
+                      />
+                    </label>
+                  })}
+                </div>
+                <div className="settings-look-layer-caption">Output slices</div>
+                <div className="settings-slice-actions">
+                  <button className="soft-button" onClick={() => onUpdateLook(id, { slices: createSliceGrid(2, 1) })}>2 × 1</button>
+                  <button className="soft-button" onClick={() => onUpdateLook(id, { slices: createSliceGrid(2, 2) })}>2 × 2</button>
+                  <button className="soft-button" onClick={() => onUpdateLook(id, { slices: [...slices, fullFrameSlice()] })}>+ Add slice</button>
+                  {slices.length > 0 && <button className="text-button" onClick={() => onUpdateLook(id, { slices: [] })}>Clear</button>}
+                </div>
+                <small className="settings-slice-help">Each source rectangle is mapped into its target rectangle. Values use percentages; later slices draw above earlier ones.</small>
+                {slices.map((slice, sliceIndex) => <details key={slice.id || sliceIndex} className="settings-slice-editor" open={sliceIndex === 0}>
+                  <summary>Slice {sliceIndex + 1}</summary>
+                  {(['sourceRect', 'targetRect'] as const).map((rectName) => <div key={rectName} className="settings-slice-rect">
+                    <strong>{rectName === 'sourceRect' ? 'Source region' : 'Target region'}</strong>
+                    <div className="settings-slice-fields">
+                      {(['x', 'y', 'width', 'height'] as const).map((field) => <label key={field}>
+                        <span>{field}</span>
+                        <input
+                          className="input"
+                          type="number"
+                          min={field === 'width' || field === 'height' ? 1 : 0}
+                          max={field === 'x' || field === 'y' ? 99 : 100}
+                          value={slice[rectName][field]}
+                          onChange={(event) => updateSliceRect(sliceIndex, rectName, field, Number(event.target.value))}
+                        />
+                      </label>)}
+                    </div>
+                  </div>)}
+                  <button className="text-button danger" onClick={() => onUpdateLook(id, { slices: slices.filter((_, index) => index !== sliceIndex) })}>Remove slice</button>
+                </details>)}
+                <div className="settings-look-layer-caption">Audio routing and mix</div>
+                <div className="settings-output-map-grid settings-audio-mix-grid">
+                  <label className="settings-audio-route-toggle">
+                    <span>Route audio to output {id}<b>{audioMix.enabled === false ? 'Muted' : 'On'}</b></span>
+                    <input type="checkbox" checked={audioMix.enabled !== false} onChange={(event) => updateAudioMix({ enabled: event.target.checked })} />
+                  </label>
+                  <label className="settings-output-map-control">
+                    <span>Master level <b>{audioLevelPercent(audioMix.masterVolume)}%</b></span>
+                    <input type="range" min={0} max={100} value={audioLevelPercent(audioMix.masterVolume)} onChange={(event) => updateAudioMix({ masterVolume: Number(event.target.value) / 100 })} />
+                  </label>
+                  {AUDIO_BUSES.map((bus: AudioBus) => {
+                    const level = audioLevelPercent(busVolumes[bus])
+                    return <label key={bus} className="settings-output-map-control">
+                      <span>{bus.charAt(0).toUpperCase() + bus.slice(1)} bus <b>{level}%</b></span>
+                      <input type="range" min={0} max={100} value={level} onChange={(event) => updateAudioMix({ buses: { ...busVolumes, [bus]: Number(event.target.value) / 100 } })} />
+                    </label>
+                  })}
+                </div>
+                <small className="settings-slice-help">Scene audio follows its assigned bus; program is the default. This mix also controls audio embedded in video clips. Operator monitors stay silent.</small>
                 <div className="settings-layer-grid">
                   {LAYERS.map((layer) => {
                     const enabled = (look.layers || []).includes(layer)
@@ -492,47 +757,129 @@ export const SettingsWorkspace: React.FC<Props> = ({
                     )
                   })}
                 </div>
+                {sceneLayerNames.length > 0 && <>
+                  <div className="settings-look-layer-caption">Scene layers · output {id}</div>
+                  <div className="settings-layer-grid">
+                    {sceneLayerNames.map((layerName) => {
+                      const enabled = look.sceneLayers ? look.sceneLayers.includes(layerName) : true
+                      return <label key={layerName} className={`settings-layer-chip ${enabled ? 'active' : ''}`} title={layerName}>
+                        <input
+                          type="checkbox"
+                          checked={enabled}
+                          onChange={() => {
+                            const current = look.sceneLayers || sceneLayerNames
+                            const next = enabled ? current.filter((name) => name !== layerName) : [...current, layerName]
+                            onUpdateLook(id, { sceneLayers: next })
+                          }}
+                        />
+                        <span className="settings-layer-icon">▧</span>
+                        <span>{layerName}</span>
+                      </label>
+                    })}
+                  </div>
+                </>}
               </div>
             )
           })}
         </div>
       </section>
 
-      <section className="panel settings-sync-panel settings-card-group" id="settings-general">
-        <div className="panel-header">
-          <h3>Sync</h3>
-          <small className={syncConnected ? 'text-success' : 'text-muted'}>
-            {syncConnected ? 'Connected' : 'Disconnected'}
-          </small>
+      <section className="panel settings-stage-layout settings-card-group" id="settings-stage-layout">
+        <div className="panel-header"><h3>Stage Display Layout</h3><small>Output 3 · stage-only content</small></div>
+        <p className="settings-stage-description">Choose the information shown to musicians and operators. These fields are sent only to outputs assigned the Stage role.</p>
+        <div className="settings-stage-toggles">
+          {([
+            ['showCurrent', 'Current lyrics / slide'], ['showChords', 'Song chords'], ['showNext', 'Next cue'], ['showNotes', 'Cue notes'],
+            ['showMessage', 'Stage messages'], ['showClock', 'Clock'], ['showTimer', 'Countdown timer'],
+          ] as Array<[keyof StageDisplayLayout, string]>).map(([key, label]) => <label key={key} className="settings-stage-toggle">
+            <input type="checkbox" checked={Boolean(stageLayout[key])} onChange={(event) => onUpdateStageLayout({ [key]: event.target.checked })} />
+            <span>{label}</span>
+          </label>)}
         </div>
-        <div className="settings-sync-inline">
-          <input
-            className="input"
-            value={syncUrl}
-            onChange={(e) => onSyncUrlChange(e.target.value)}
-            placeholder="ws://host:9090"
-          />
-          {!syncConnected ? (
-            <button className="soft-button" onClick={onConnectSync}>Connect</button>
-          ) : (
-            <button className="soft-button" onClick={onDisconnectSync}>Disconnect</button>
-          )}
-          <span className={`settings-sync-status ${syncConnected ? 'online' : 'offline'}`}>
-            {syncConnected ? 'ONLINE' : 'OFFLINE'}
-          </span>
+        <label className="settings-stage-scale"><span>Text scale · {Math.round(stageLayout.fontScale * 100)}%</span><input type="range" min={60} max={150} value={Math.round(stageLayout.fontScale * 100)} onChange={(event) => onUpdateStageLayout({ fontScale: Number(event.target.value) / 100 })} /></label>
+      </section>
+
+      <section className="panel settings-sync-panel settings-remote-panel settings-card-group" id="settings-general">
+        <div className="panel-header"><h3>Paired Remote Control</h3><small className={remoteStatus.enabled ? 'text-success' : 'text-muted'}>{remoteStatus.enabled ? 'Enabled' : 'Disabled'}</small></div>
+        <p className="settings-stage-description">Remote access starts disabled. It binds to this computer only unless you explicitly enable LAN access. Each role has a separate token; only the operator token can control cues or access the control API.</p>
+        <div className="settings-remote-controls">
+          <label className="settings-stage-toggle"><span>Port</span><input className="input" type="number" min={1024} max={65535} value={remotePort} onChange={(event) => setRemotePort(Number(event.target.value))} /></label>
+          <label className="settings-stage-toggle"><input type="checkbox" checked={remoteLanEnabled} onChange={(event) => setRemoteLanEnabled(event.target.checked)} /><span>Allow access from this local network</span></label>
+          {remoteLanEnabled && <small className="remote-network-note">LAN access uses unencrypted HTTP/WebSocket. Enable it only on a trusted network.</small>}
+          {remoteStatus.enabled
+            ? <>
+              {(remotePort !== remoteStatus.port || remoteLanEnabled !== remoteStatus.lanEnabled) && <button className="soft-button" onClick={() => onEnableRemote({ port: remotePort, lanEnabled: remoteLanEnabled })}>Apply Remote Settings</button>}
+              <button className="soft-button danger" onClick={onDisableRemote}>Disable Remote Control</button>
+            </>
+            : <button className="action-button live" onClick={() => onEnableRemote({ port: remotePort, lanEnabled: remoteLanEnabled })}>Enable {remoteLanEnabled ? 'LAN' : 'Local'} Remote Control</button>}
+        </div>
+        {remoteStatus.enabled && <div className="remote-pairing-card">
+          <div><strong>Operator token · Remote API</strong><code>{remoteStatus.roleTokens.operator || remoteStatus.token}</code></div>
+          <div><strong>Stage view token · Read only</strong><code>{remoteStatus.roleTokens.stage}</code></div>
+          <div><strong>Monitor token · Read only</strong><code>{remoteStatus.roleTokens.monitor}</code></div>
+          <div className="remote-address-list"><strong>Open on your phone</strong>
+            {(remoteStatus.lanEnabled ? remoteStatus.addresses.map((address) => `http://${address}:${remoteStatus.port}`) : [`http://127.0.0.1:${remoteStatus.port}`]).map((url) => <a key={url} href={url} target="_blank" rel="noreferrer">{url}</a>)}
+          </div>
+          <div className="remote-api-help">
+            <strong>Local API v1</strong>
+            <code>GET /api/v1/state</code>
+            <code>GET /api/v1/macros</code>
+            <code>POST /api/v1/control · Authorization: Bearer &lt;pairing token&gt;</code>
+            <small>Control JSON actions: cue.next, cue.previous, cue.live, macro.run:ID, output.black, output.logo, output.clear, timer.start:300, timer.stop, stage.message:TEXT. Macro lookup lists the active project.</small>
+          </div>
+          <div className="remote-api-help">
+            <strong>Browser output · Output {activeOutputId}</strong>
+            <small>Open a read-only audience or stage output in a browser. Pair with the monitor token for audience output or the stage token for stage-only output. Media files are served only while referenced by that output's live state.</small>
+            <div className="remote-address-list">
+              {(remoteStatus.lanEnabled && remoteStatus.addresses.length ? remoteStatus.addresses : ['127.0.0.1']).map((address) => {
+                const url = `http://${address}:${remoteStatus.port}/browser-output?out=${activeOutputId}`
+                return <a key={url} href={url} target="_blank" rel="noreferrer">{url}</a>
+              })}
+            </div>
+          </div>
+        </div>}
+      </section>
+
+      <section className="panel settings-card-group" id="settings-history">
+        <div className="panel-header"><h3>Shared Library & Output History</h3><small>Separate from project slide history</small></div>
+        <p className="settings-stage-description">Undo and redo saved changes to songs and sections, media files and folders, themes, and global output configuration. Project playlists, slides, Looks, timers, and stage layouts keep their project history in Scene Designer.</p>
+        <div className="settings-remote-controls">
+          <button className="soft-button" onClick={() => void applySharedHistory('undo')} disabled={!sharedHistory.canUndo || sharedHistoryBusy} title={sharedHistory.undoLabel ? `Undo: ${sharedHistory.undoLabel}` : 'No shared edit to undo'}>
+            Undo shared edit{sharedHistory.undoLabel ? ` · ${sharedHistory.undoLabel}` : ''}
+          </button>
+          <button className="soft-button" onClick={() => void applySharedHistory('redo')} disabled={!sharedHistory.canRedo || sharedHistoryBusy} title={sharedHistory.redoLabel ? `Redo: ${sharedHistory.redoLabel}` : 'No shared edit to redo'}>
+            Redo shared edit{sharedHistory.redoLabel ? ` · ${sharedHistory.redoLabel}` : ''}
+          </button>
         </div>
       </section>
 
       <section className="panel settings-hotkeys-panel settings-card-group" id="settings-hotkeys">
         <div className="panel-header">
           <div><span className="panel-eyebrow">OPERATOR SPEED</span><h3>Hotkeys</h3></div>
-          <small>Built-in shortcuts</small>
+          <small>Saved shortcut profiles</small>
         </div>
-        <div className="hotkey-grid">
-          <div className="hotkey-item"><kbd>Enter</kbd><span>Send current preview live</span></div>
-          <div className="hotkey-item"><kbd>Ctrl K</kbd><span>Open command palette</span></div>
-          <div className="hotkey-item"><kbd>Double-click</kbd><span>Load a slide and send it live</span></div>
+        <div className="shortcut-profile-toolbar">
+          <select className="input" aria-label="Active shortcut profile" value={shortcutProfileState.activeProfileId} onChange={(event) => onSetActiveShortcutProfile(event.target.value)}>
+            {shortcutProfileState.profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+          </select>
+          <input className="input shortcut-profile-name" aria-label="Shortcut profile name" maxLength={48} value={activeShortcutProfile?.name || ''} onChange={(event) => onRenameActiveShortcutProfile(event.target.value)} />
+          <button className="soft-button" onClick={onCreateShortcutProfile}>New profile</button>
+          <button className="soft-button" onClick={onResetActiveShortcutProfile}>Reset keys</button>
+          <button className="soft-button danger" disabled={shortcutProfileState.profiles.length < 2} onClick={onDeleteActiveShortcutProfile}>Delete profile</button>
         </div>
+        <div className="hotkey-grid shortcut-binding-grid">
+          {SHORTCUT_ACTIONS.map((action) => <div className="shortcut-binding-row" key={action}>
+            <span>{shortcutLabels[action]}</span>
+            <kbd>{shortcutDisplayName(activeShortcutProfile?.bindings[action] || '')}</kbd>
+            <button
+              className={`soft-button ${recordingShortcut === action ? 'recording' : ''}`}
+              onClick={() => { setRecordingShortcut(action); setShortcutError('') }}
+              onKeyDown={(event) => recordShortcut(action, event)}
+            >{recordingShortcut === action ? 'Press a key · Esc cancels' : 'Change'}</button>
+          </div>)}
+        </div>
+        {shortcutError && <div className="shortcut-profile-error" role="status">{shortcutError}</div>}
+        <small className="shortcut-profile-help">Shortcuts are saved on this computer. Mod means Ctrl on Windows and Linux, or Command on macOS. Editable fields ignore navigation and live shortcuts.</small>
       </section>
 
       <section className="panel canvas-layout-section settings-card-group" id="settings-canvas">
@@ -604,8 +951,8 @@ export const SettingsWorkspace: React.FC<Props> = ({
           <div className="hardware-card-content">
             <div className="hardware-icon">&#x1F5A5;</div>
             <div className="hardware-info">
-              <strong>{outputHardware}</strong>
-              <small>SDI Out 1 &bull; 60fps &bull; 10-bit</small>
+              <strong>{outputHardware || 'Display output'}</strong>
+              <small>Electron display windows &bull; Native capture hardware adapters are not available in this build</small>
             </div>
           </div>
         </div>
@@ -624,9 +971,12 @@ export const SettingsWorkspace: React.FC<Props> = ({
           <button
             className={`soft-button full ${ndiEnabled ? 'active' : ''}`}
             onClick={onToggleNdi}
+            disabled={!ndiAvailable}
+            title={ndiReason}
           >
-            {ndiEnabled ? 'Disable NDI' : 'Enable NDI'}
+            {ndiEnabled ? 'Disable NDI' : ndiAvailable ? 'Enable NDI' : 'NDI unavailable'}
           </button>
+          {!ndiAvailable && <small className="ndi-unavailable-reason">{ndiReason}</small>}
         </div>
       </aside>
 

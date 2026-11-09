@@ -144,7 +144,17 @@ exports.useStore = (0, zustand_1.create)((set, get) => ({
         });
     },
     looks: {},
-    setLook: (outId, look) => set((state) => ({ looks: { ...state.looks, [outId]: look } })),
+    setLook: (outId, look) => {
+        set((state) => ({ looks: { ...state.looks, [outId]: look } }));
+        let projectId = 1;
+        try {
+            projectId = Number(window.localStorage.getItem('worship-active-project-id') || 1) || 1;
+        }
+        catch { /* browser storage can be unavailable */ }
+        db_1.dbService.outputs.saveLook(outId, look, projectId).catch((err) => {
+            console.error('Failed to persist output look:', err);
+        });
+    },
     outputConfigs: (() => {
         try {
             if (typeof window !== 'undefined') {
@@ -165,14 +175,9 @@ exports.useStore = (0, zustand_1.create)((set, get) => ({
     updateOutputConfig: (id, patch) => set((state) => ({
         outputConfigs: (() => {
             const next = state.outputConfigs.map((item) => (item.id === id ? { ...item, ...patch } : item));
-            try {
-                if (typeof window !== 'undefined') {
-                    window.localStorage.setItem('worship-output-configs', JSON.stringify(next));
-                }
-            }
-            catch {
-                // ignore localStorage write issues
-            }
+            const updated = next.find((item) => item.id === id);
+            if (updated)
+                db_1.dbService.outputs.saveConfig(updated).catch((err) => console.error('Failed to persist output configuration:', err));
             return next;
         })()
     })),

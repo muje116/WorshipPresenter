@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useStore } from '../store'
 import { dbService } from '../services/db'
+import { AUDIO_BUSES, AudioBus, formatPlaybackTime, MediaPlaybackSettings, VideoCountdownPosition } from '../../../shared/presentation'
 import { AppIcon, IconName } from './ui'
 
 declare const window: any
@@ -13,6 +14,10 @@ interface MediaAsset {
   thumbnail?: string
   duration?: number
   folder_id?: number | null
+  tags?: string[] | string
+  missing?: boolean
+  fileSize?: number
+  modifiedAt?: number | null
 }
 
 interface MediaFolder {
@@ -21,18 +26,55 @@ interface MediaFolder {
   parent_id: number | null
 }
 
+type PreviewMetadata = { path: string; width: number; height: number; duration?: number }
+type MediaOptimizationProfile = { flags: string[]; tips: string[]; estimatedBitrateMbps?: number }
+
 interface MediaLibraryProps {
   mediaType: 'image' | 'video'
   onMediaSelect: (asset: MediaAsset) => void
-  onSendToPreview?: (asset: MediaAsset) => void
-  onSendToLive?: (asset: MediaAsset, playback?: { loop: boolean; muted: boolean; playbackRate: number }) => void
+  onSendToPreview?: (asset: MediaAsset, playback?: MediaPlaybackSettings) => void
+  onSendToLive?: (asset: MediaAsset, playback?: MediaPlaybackSettings) => void
+  onQueueAsset?: (asset: MediaAsset, playback?: MediaPlaybackSettings) => Promise<void> | void
   onMediaAssetsChanged?: () => void | Promise<void>
   onNotify?: (title: string, detail?: string, tone?: 'info' | 'success' | 'warn') => void
 }
 
 type MediaFilter = 'all' | 'image' | 'video' | 'background' | 'loop'
 
-export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialType, onMediaSelect, onSendToPreview, onSendToLive, onMediaAssetsChanged, onNotify }) => {
+const mediaFileUrl = (value: string) => {
+  if (/^(https?:|file:)/i.test(value)) return value
+  const normalized = value.replace(/\\/g, '/')
+  return encodeURI(normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`)
+}
+
+const getMediaOptimizationProfile = (asset: MediaAsset, metadata?: PreviewMetadata | null): MediaOptimizationProfile => {
+  const flags: string[] = []
+  const tips: string[] = []
+  const extension = asset.path.split(/[\\/]/).pop()?.split('.').pop()?.toLowerCase() || ''
+  const width = metadata?.path === asset.path ? metadata.width : 0
+  const height = metadata?.path === asset.path ? metadata.height : 0
+  const fileSize = Number(asset.fileSize || 0)
+
+  if (asset.missing) return { flags, tips: ['Relink the source file before using it in a show.'] }
+  if (asset.type === 'image') {
+    if (width > 3840 || height > 2160) flags.push(`Image is ${width.toLocaleString()} × ${height.toLocaleString()} px, above UHD dimensions.`)
+    if (fileSize > 25 * 1024 * 1024) flags.push(`Image file is ${(fileSize / 1024 / 1024).toFixed(0)} MB.`)
+    tips.push('For HD outputs, use a show copy near the largest output resolution to reduce texture memory and loading time.')
+    tips.push(extension === 'png' ? 'Keep PNG for transparency; for photographic backgrounds without transparency, a JPEG or WebP copy is usually smaller.' : 'Keep the original master and use a compressed show copy for large photographic backgrounds.')
+    return { flags, tips }
+  }
+
+  const duration = metadata?.path === asset.path ? Number(metadata.duration || 0) : Number(asset.duration || 0)
+  const estimatedBitrateMbps = duration > 0 && fileSize > 0 ? fileSize * 8 / duration / 1_000_000 : undefined
+  if (width > 3840 || height > 2160) flags.push(`Video is ${width.toLocaleString()} × ${height.toLocaleString()} px, above UHD dimensions.`)
+  if (fileSize > 1_000 * 1024 * 1024) flags.push(`Video file is ${(fileSize / 1024 / 1024 / 1024).toFixed(1)} GB and may take longer to preload or seek.`)
+  if (estimatedBitrateMbps && estimatedBitrateMbps > 50) flags.push(`Estimated average bitrate is about ${estimatedBitrateMbps.toFixed(0)} Mbps.`)
+  tips.push('For reliable show playback, use a local H.264 MP4 copy at the largest active output resolution and frame rate you need.')
+  tips.push('Keep the source master; switch to an optimized show copy if preload time, seeking, or dropped frames become an issue.')
+  return { flags, tips, estimatedBitrateMbps }
+}
+
+export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialType, onMediaSelect, onSendToPreview, onSendToLive, onQueueAsset, onMediaAssetsChanged, onNotify }) => {
   const setCurrentSlide = useStore((state) => state.setCurrentSlide)
   const setLiveSlide = useStore((state) => state.setLiveSlide)
   const setTheme = useStore((state) => state.setTheme)
@@ -50,11 +92,58 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
   const [videoLoop, setVideoLoop] = useState(true)
   const [videoMuted, setVideoMuted] = useState(true)
   const [videoPlaybackRate, setVideoPlaybackRate] = useState(1)
+  const [videoVolume, setVideoVolume] = useState(100)
+  const [videoFadeInMs, setVideoFadeInMs] = useState(0)
+  const [videoFadeOutMs, setVideoFadeOutMs] = useState(0)
+  const [videoAudioBus, setVideoAudioBus] = useState<AudioBus>('program')
+  const [videoCountdownMode, setVideoCountdownMode] = useState<'off' | 'remaining'>('off')
+  const [videoCountdownPosition, setVideoCountdownPosition] = useState<VideoCountdownPosition>('bottom-right')
+  const [previewRemainingSeconds, setPreviewRemainingSeconds] = useState<number | null>(null)
+  const [previewMetadata, setPreviewMetadata] = useState<PreviewMetadata | null>(null)
+  const videoPreviewRef = React.useRef<HTMLVideoElement | null>(null)
+  const [nameDraft, setNameDraft] = useState('')
+  const [tagDraft, setTagDraft] = useState('')
 
   useEffect(() => {
     loadMediaAssets()
     loadFolders()
   }, [activeFilter, currentFolderId])
+
+  useEffect(() => {
+    if (videoPreviewRef.current) {
+      videoPreviewRef.current.volume = videoVolume / 100
+      videoPreviewRef.current.playbackRate = videoPlaybackRate
+    }
+  }, [videoVolume, videoPlaybackRate, selectedAsset?.path, selectedAsset?.type])
+
+  const updatePreviewCountdown = (video: HTMLVideoElement | null) => {
+    if (videoCountdownMode !== 'remaining' || !video || !Number.isFinite(video.duration)) {
+      setPreviewRemainingSeconds(null)
+      return
+    }
+    setPreviewRemainingSeconds(Math.ceil(Math.max(0, video.duration - video.currentTime) / videoPlaybackRate))
+  }
+
+  useEffect(() => {
+    updatePreviewCountdown(videoPreviewRef.current)
+  }, [videoCountdownMode, videoPlaybackRate, selectedAsset?.path])
+
+  const getVideoPlaybackSettings = (): MediaPlaybackSettings => ({
+    loop: videoLoop,
+    muted: videoMuted,
+    playbackRate: videoPlaybackRate,
+    volume: videoVolume / 100,
+    fadeInMs: videoFadeInMs,
+    fadeOutMs: videoFadeOutMs,
+    audioBus: videoAudioBus,
+    countdownMode: videoCountdownMode,
+    countdownPosition: videoCountdownPosition,
+  })
+
+  const countdownPositionStyle: React.CSSProperties = {
+    ...(videoCountdownPosition.startsWith('top') ? { top: 10 } : { bottom: 10 }),
+    ...(videoCountdownPosition.endsWith('left') ? { left: 10 } : { right: 10 }),
+  }
 
   const loadMediaAssets = async () => {
     try {
@@ -66,9 +155,11 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
       const results = await dbService.media.getAssets(currentFolderId, typeFilter)
       const normalized = (results || []).map((asset: any) => ({
         ...asset,
+        tags: Array.isArray(asset.tags) ? asset.tags : (() => { try { return JSON.parse(asset.tags || '[]') } catch { return [] } })(),
         name: asset.name || asset.path?.split('\\').pop() || asset.path?.split('/').pop() || 'Untitled'
       }))
       setMediaAssets(normalized)
+      setSelectedAsset((current) => current ? normalized.find((asset: MediaAsset) => asset.id === current.id) || current : current)
     } catch (error) {
       console.error('Failed to load media assets:', error)
       setMediaAssets([])
@@ -100,16 +191,14 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
       })
 
       if (filePaths.length > 0) {
-        for (const filePath of filePaths) {
-          const fileName = filePath.split('\\').pop() || filePath.split('/').pop() || ''
-          await dbService.media.createAsset(
-            filePath,
-            type,
-            fileName,
-            type === 'video' ? 0 : null,
-            currentFolderId
-          )
-        }
+        const assets = filePaths.map((filePath) => ({
+          path: filePath,
+          type,
+          name: filePath.split('\\').pop() || filePath.split('/').pop() || '',
+          duration: type === 'video' ? 0 : null,
+          folderId: currentFolderId,
+        }))
+        await dbService.media.createAssets(assets)
         await loadMediaAssets()
         await onMediaAssetsChanged?.()
         onNotify?.('Media imported', `${filePaths.length} item(s) added`, 'success')
@@ -150,7 +239,34 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
 
   const handleSelect = (asset: MediaAsset) => {
     setSelectedAsset(asset)
+    setNameDraft(asset.name || '')
+    setTagDraft(Array.isArray(asset.tags) ? asset.tags.join(', ') : '')
     onMediaSelect(asset)
+  }
+
+  const saveMetadata = async () => {
+    if (!selectedAsset) return
+    const tags = tagDraft.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 40)
+    try {
+      await dbService.media.updateAsset({ id: selectedAsset.id, name: nameDraft, tags })
+      const updated = { ...selectedAsset, name: nameDraft.trim() || selectedAsset.name, tags }
+      setSelectedAsset(updated)
+      setMediaAssets((current) => current.map((asset) => asset.id === updated.id ? updated : asset))
+      onNotify?.('Media details saved', updated.name, 'success')
+    } catch (error) { onNotify?.('Could not save media details', String(error), 'warn') }
+  }
+
+  const relinkAsset = async () => {
+    if (!selectedAsset) return
+    const extensions = selectedAsset.type === 'image' ? ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] : ['mp4', 'mov', 'mkv', 'webm', 'avi']
+    const paths: string[] = await window.worship.dialog.openFiles({ title: 'Locate missing media file', filters: [{ name: 'Media files', extensions }], multiSelections: false })
+    if (!paths?.[0]) return
+    try {
+      await dbService.media.updateAsset({ id: selectedAsset.id, path: paths[0] })
+      setSelectedAsset({ ...selectedAsset, path: paths[0], missing: false })
+      await loadMediaAssets()
+      onNotify?.('Media file relinked', selectedAsset.name || paths[0], 'success')
+    } catch (error) { onNotify?.('Could not relink media', String(error), 'warn') }
   }
 
   const handleUseAsBackground = () => {
@@ -161,7 +277,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
 
   const handleSendToLive = () => {
     if (!selectedAsset) return
-    onSendToLive?.(selectedAsset, { loop: videoLoop, muted: videoMuted, playbackRate: videoPlaybackRate })
+    onSendToLive?.(selectedAsset, getVideoPlaybackSettings())
     setTheme({ ...theme, backgroundImage: selectedAsset.path })
     setLiveSlide('')
     onNotify?.('Sent live', selectedAsset.name || 'Media pushed to outputs', 'success')
@@ -169,7 +285,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
 
   const handleSendToPreview = () => {
     if (!selectedAsset) return
-    onSendToPreview?.(selectedAsset)
+    onSendToPreview?.(selectedAsset, getVideoPlaybackSettings())
     setTheme({ ...theme, backgroundImage: selectedAsset.path })
     setCurrentSlide('')
     onNotify?.('Sent to preview', selectedAsset.name || 'Preview updated', 'info')
@@ -178,6 +294,11 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
   const handleAddToSchedule = async () => {
     if (!selectedAsset) return
     try {
+      if (onQueueAsset) {
+        await onQueueAsset(selectedAsset, getVideoPlaybackSettings())
+        onNotify?.('Added to playlist', selectedAsset.name || 'Media queued', 'success')
+        return
+      }
       await dbService.schedule.addItem(
         selectedAsset.type === 'image' ? 'image' : 'video',
         selectedAsset.path
@@ -193,8 +314,9 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
   }
 
   const filteredAssets = mediaAssets
-    .filter(a => !searchQuery || (a.name || '').toLowerCase().includes(searchQuery.toLowerCase()))
+    .filter(a => !searchQuery || `${a.name || ''} ${Array.isArray(a.tags) ? a.tags.join(' ') : ''}`.toLowerCase().includes(searchQuery.toLowerCase()))
     .sort((a, b) => sortMode === 'name' ? (a.name || '').localeCompare(b.name || '') : b.id - a.id)
+  const selectedOptimization = selectedAsset ? getMediaOptimizationProfile(selectedAsset, previewMetadata) : null
 
   const currentFolders = folders.filter(f => f.parent_id === currentFolderId)
 
@@ -302,8 +424,12 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
                 <div className="asset-card-thumb">
                   {asset.type === 'image' ? (
                     <img
-                      src={`file://${asset.path}`}
+                      src={mediaFileUrl(asset.path)}
                       alt={asset.name}
+                      onLoad={(event) => {
+                        const image = event.currentTarget
+                        if (selectedAsset?.id === asset.id) setPreviewMetadata({ path: asset.path, width: image.naturalWidth, height: image.naturalHeight })
+                      }}
                       onError={(e) => { e.currentTarget.style.display = 'none' }}
                     />
                   ) : (
@@ -314,6 +440,9 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
                   <span className="type-icon"><AppIcon name={asset.type === 'image' ? 'media' : 'play'} size={13} /></span>
                   {(asset.name || '').length > 20 ? (asset.name || '').slice(0, 18) + '...' : asset.name}
                 </div>
+                {Array.isArray(asset.tags) && asset.tags.length > 0 && <small className="asset-card-tags">{asset.tags.slice(0, 2).join(' · ')}</small>}
+                {!asset.missing && getMediaOptimizationProfile(asset).flags.length > 0 && <small className="asset-card-optimization">Optimization advice</small>}
+                {asset.missing && <small className="asset-card-missing">Missing file</small>}
               </div>
             ))}
 
@@ -331,14 +460,14 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
               <div key={asset.id} className={`media-list-item ${selectedAsset?.id === asset.id ? 'selected' : ''}`} onClick={() => handleSelect(asset)}>
                 <div className="media-list-thumb">
                   {asset.type === 'image' ? (
-                    <img src={`file://${asset.path}`} alt={asset.name} onError={(e) => { e.currentTarget.style.display = 'none' }} />
+                    <img src={mediaFileUrl(asset.path)} alt={asset.name} onError={(e) => { e.currentTarget.style.display = 'none' }} />
                   ) : (
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', fontSize: '1rem' }}><AppIcon name="play" size={18} /></div>
                   )}
                 </div>
                 <div className="media-list-info">
                   <div className="media-list-name">{asset.name}</div>
-                  <div className="media-list-meta">{asset.type} • {asset.path.split('\\').pop()?.split('.').pop()?.toUpperCase()}</div>
+                <div className="media-list-meta">{asset.type} • {asset.path.split('\\').pop()?.split('.').pop()?.toUpperCase()} {asset.missing ? '• Missing file' : getMediaOptimizationProfile(asset).flags.length ? '• Optimization advice' : ''}</div>
                 </div>
               </div>
             ))}
@@ -350,7 +479,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
           <span className="status-dot" />
           System Live
           <span style={{ opacity: 0.6 }}>|</span>
-          {filteredAssets.length} assets
+          {filteredAssets.length} assets · {mediaAssets.filter((asset) => asset.missing).length} missing
         </div>
       </section>
 
@@ -365,76 +494,118 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
             <div className="asset-preview">
               {selectedAsset.type === 'image' ? (
                 <img
-                  src={`file://${selectedAsset.path}`}
+                  key={selectedAsset.path}
+                  src={mediaFileUrl(selectedAsset.path)}
                   alt={selectedAsset.name}
+                  onLoad={(event) => {
+                    const image = event.currentTarget
+                    setPreviewMetadata({ path: selectedAsset.path, width: image.naturalWidth, height: image.naturalHeight })
+                  }}
                   onError={(e) => { e.currentTarget.style.display = 'none' }}
                 />
               ) : (
                 <video
-                  src={`file://${selectedAsset.path}`}
+                  ref={videoPreviewRef}
+                  key={selectedAsset.path}
+                  src={mediaFileUrl(selectedAsset.path)}
                   autoPlay
                   loop={videoLoop}
                   muted={videoMuted}
                   playsInline
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  onLoadedMetadata={(event) => {
+                    const video = event.currentTarget
+                    updatePreviewCountdown(video)
+                    setPreviewMetadata({ path: selectedAsset.path, width: video.videoWidth, height: video.videoHeight, duration: video.duration })
+                  }}
+                  onTimeUpdate={(event) => updatePreviewCountdown(event.currentTarget)}
+                  onSeeked={(event) => updatePreviewCountdown(event.currentTarget)}
                 />
               )}
+              {selectedAsset.type === 'video' && videoCountdownMode === 'remaining' && previewRemainingSeconds !== null && <span
+                aria-label={`Video time remaining ${formatPlaybackTime(previewRemainingSeconds)}`}
+                style={{ position: 'absolute', zIndex: 1, ...countdownPositionStyle, padding: '0.3em 0.55em', borderRadius: 5, color: '#fff', background: 'rgba(0,0,0,0.76)', fontVariantNumeric: 'tabular-nums', fontWeight: 700, pointerEvents: 'none' }}
+              >{formatPlaybackTime(previewRemainingSeconds)}</span>}
             </div>
 
             {selectedAsset.type === 'video' && (
-              <div className="asset-meta-grid" style={{ marginBottom: 12 }}>
-                <div className="meta-card">
-                  <div className="meta-card-label">Loop</div>
-                  <label><input type="checkbox" checked={videoLoop} onChange={(e) => setVideoLoop(e.target.checked)} /> On</label>
+              <>
+                <div className="asset-meta-grid" style={{ marginBottom: 12 }}>
+                  <div className="meta-card">
+                    <div className="meta-card-label">Loop</div>
+                    <label><input type="checkbox" checked={videoLoop} onChange={(e) => setVideoLoop(e.target.checked)} /> On</label>
+                  </div>
+                  <div className="meta-card">
+                    <div className="meta-card-label">Muted</div>
+                    <label><input type="checkbox" checked={videoMuted} onChange={(e) => setVideoMuted(e.target.checked)} /> On</label>
+                  </div>
+                  <div className="meta-card">
+                    <div className="meta-card-label">Speed</div>
+                    <select value={videoPlaybackRate} onChange={(e) => setVideoPlaybackRate(Number(e.target.value))}>
+                      <option value={0.5}>0.5x</option>
+                      <option value={0.75}>0.75x</option>
+                      <option value={1}>1.0x</option>
+                      <option value={1.25}>1.25x</option>
+                      <option value={1.5}>1.5x</option>
+                    </select>
+                  </div>
                 </div>
-                <div className="meta-card">
-                  <div className="meta-card-label">Muted</div>
-                  <label><input type="checkbox" checked={videoMuted} onChange={(e) => setVideoMuted(e.target.checked)} /> On</label>
+                <div className="media-playback-fades">
+                  <label className="scene-field"><span>Volume · {videoVolume}%</span><input type="range" min={0} max={100} value={videoVolume} onChange={(event) => setVideoVolume(Number(event.target.value))} /></label>
+                  <label className="scene-field"><span>Fade in · {videoFadeInMs} ms</span><input type="range" min={0} max={10000} step={250} value={videoFadeInMs} onChange={(event) => setVideoFadeInMs(Number(event.target.value))} /></label>
+                  <label className="scene-field"><span>Fade out · {videoFadeOutMs} ms</span><input type="range" min={0} max={10000} step={250} value={videoFadeOutMs} onChange={(event) => setVideoFadeOutMs(Number(event.target.value))} /></label>
                 </div>
-                <div className="meta-card">
-                  <div className="meta-card-label">Speed</div>
-                  <select value={videoPlaybackRate} onChange={(e) => setVideoPlaybackRate(Number(e.target.value))}>
-                    <option value={0.5}>0.5x</option>
-                    <option value={0.75}>0.75x</option>
-                    <option value={1}>1.0x</option>
-                    <option value={1.25}>1.25x</option>
-                    <option value={1.5}>1.5x</option>
-                  </select>
+                <div className="media-playback-fades">
+                  <label className="scene-field"><span>Embedded audio bus</span><select value={videoAudioBus} onChange={(event) => setVideoAudioBus(event.target.value as AudioBus)}>{AUDIO_BUSES.map((bus) => <option key={bus} value={bus}>{bus.charAt(0).toUpperCase() + bus.slice(1)}</option>)}</select></label>
+                  <label className="scene-field"><span>Countdown overlay</span><select value={videoCountdownMode} onChange={(event) => setVideoCountdownMode(event.target.value as 'off' | 'remaining')}><option value="off">Hidden</option><option value="remaining">Remaining time</option></select></label>
+                  {videoCountdownMode === 'remaining' && <label className="scene-field"><span>Countdown position</span><select value={videoCountdownPosition} onChange={(event) => setVideoCountdownPosition(event.target.value as VideoCountdownPosition)}><option value="top-left">Top left</option><option value="top-right">Top right</option><option value="bottom-left">Bottom left</option><option value="bottom-right">Bottom right</option></select></label>}
                 </div>
-              </div>
+              </>
             )}
 
             <div className="asset-identity">
               <div className="asset-identity-label">Asset Identity</div>
-              <div className="asset-identity-name">{selectedAsset.name}</div>
+              <input className="input" value={nameDraft} onChange={(event) => setNameDraft(event.target.value)} aria-label="Asset name" />
             </div>
+
+            {selectedAsset.missing && <div className="media-missing-warning"><strong>File missing</strong><span>Relink this asset to its current location.</span><button className="soft-button" onClick={() => { void relinkAsset() }}>Relink File</button></div>}
+            {!selectedAsset.missing && selectedOptimization && <div className={`media-optimization-guidance ${selectedOptimization.flags.length ? 'needs-attention' : ''}`}>
+              <strong>{selectedOptimization.flags.length ? 'Playback optimization' : 'Playback profile'}</strong>
+              {selectedOptimization.flags.map((flag) => <span className="media-optimization-flag" key={flag}>{flag}</span>)}
+              {previewMetadata?.path === selectedAsset.path && previewMetadata.width > 0 && <span>Detected resolution: {previewMetadata.width.toLocaleString()} × {previewMetadata.height.toLocaleString()} px{previewMetadata.duration ? ` · ${formatPlaybackTime(Math.ceil(previewMetadata.duration))}` : ''}</span>}
+              {selectedOptimization.estimatedBitrateMbps && <span>Estimated average bitrate: about {selectedOptimization.estimatedBitrateMbps.toFixed(1)} Mbps, including audio and container overhead.</span>}
+              <div className="media-optimization-tips"><span>Suggestions</span><ul>{selectedOptimization.tips.map((tip) => <li key={tip}>{tip}</li>)}</ul></div>
+            </div>}
+
+            <label className="scene-field media-tags-editor"><span>Tags · comma separated</span><input value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} placeholder="worship, background, announcement" /></label>
 
             <div className="asset-tags">
               <span className="chip">{selectedAsset.type === 'image' ? 'Image' : 'Video'}</span>
               <span className="chip">Local</span>
-              <span className="chip">+ Tag</span>
+              {(Array.isArray(selectedAsset.tags) ? selectedAsset.tags : []).map((tag) => <span className="chip" key={tag}>{tag}</span>)}
             </div>
 
             <div className="asset-meta-grid">
               <div className="meta-card">
                 <div className="meta-card-label">Type</div>
-                <div className="meta-card-value">{selectedAsset.type === 'image' ? 'JPEG Image' : 'Video File'}</div>
+                <div className="meta-card-value">{selectedAsset.type === 'image' ? 'Image' : 'Video'} · {selectedAsset.path.split(/[\\/]/).pop()?.split('.').pop()?.toUpperCase() || 'FILE'}</div>
               </div>
               <div className="meta-card">
                 <div className="meta-card-label">Resolution</div>
-                <div className="meta-card-value">—</div>
+                <div className="meta-card-value">{previewMetadata?.path === selectedAsset.path && previewMetadata.width > 0 ? `${previewMetadata.width.toLocaleString()} × ${previewMetadata.height.toLocaleString()}` : selectedAsset.missing ? '—' : 'Loading…'}</div>
               </div>
               <div className="meta-card">
-                <div className="meta-card-label">Created</div>
-                <div className="meta-card-value">—</div>
+                <div className="meta-card-label">Modified</div>
+                <div className="meta-card-value">{selectedAsset.modifiedAt ? new Date(selectedAsset.modifiedAt).toLocaleDateString() : '—'}</div>
               </div>
               <div className="meta-card">
                 <div className="meta-card-label">Size</div>
-                <div className="meta-card-value">—</div>
+                <div className="meta-card-value">{selectedAsset.fileSize ? `${(selectedAsset.fileSize / 1024 / 1024).toFixed(1)} MB` : '—'}</div>
               </div>
             </div>
 
             <div className="inspector-actions">
+              <button className="soft-button full" onClick={() => { void saveMetadata() }}>Save Details</button>
               <button className="soft-button full" onClick={handleSendToPreview}>
                 <AppIcon name="eye" size={14} /> Send to Preview
               </button>

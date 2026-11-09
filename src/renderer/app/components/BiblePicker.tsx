@@ -6,6 +6,20 @@ import { AppIcon } from './ui'
 declare const window: any
 
 type Translation = { code: string; name: string; id?: number; language?: string }
+type ScriptureCollectionItem = {
+  id: number
+  collectionId: number
+  book: string
+  chapter: number
+  verse: number
+  translation: string
+  text: string
+  secondaryTranslation: string
+  secondaryText: string
+  orderNum: number
+}
+type ScriptureCollection = { id: number; name: string; items: ScriptureCollectionItem[] }
+type ScriptureCollectionDraft = { id?: number; name: string }
 type OnlineSource = {
   code: string
   name: string
@@ -49,7 +63,7 @@ const uniqueTranslations = (items: Translation[]): Translation[] => {
   }).map((item) => ({ ...item, code: String(item.code).trim().toUpperCase() }))
 }
 
-export const BiblePicker: React.FC = () => {
+export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; text: string; reference: string }) => Promise<void> | void }> = ({ onQueueScripture }) => {
   const setCurrentSlide = useStore((state) => state.setCurrentSlide)
   const setLiveSlide = useStore((state) => state.setLiveSlide)
   const liveSlide = useStore((state) => state.liveSlide)
@@ -62,6 +76,11 @@ export const BiblePicker: React.FC = () => {
   const [chapters, setChapters] = useState<number[]>([])
   const [verses, setVerses] = useState<any[]>([])
   const [secondVerses, setSecondVerses] = useState<any[]>([])
+  const [scriptureCollections, setScriptureCollections] = useState<ScriptureCollection[]>([])
+  const [selectedCollectionId, setSelectedCollectionId] = useState<number | null>(null)
+  const [scriptureView, setScriptureView] = useState<'reader' | 'collections'>('reader')
+  const [collectionDraft, setCollectionDraft] = useState<ScriptureCollectionDraft | null>(null)
+  const [savingCollection, setSavingCollection] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState<any[]>([])
   const [importProgress, setImportProgress] = useState<number | null>(null)
@@ -79,6 +98,24 @@ export const BiblePicker: React.FC = () => {
   const chapterRequestRef = React.useRef(0)
   const verseRequestRef = React.useRef(0)
   const secondVerseRequestRef = React.useRef(0)
+
+  const refreshCollections = async (preferredId?: number) => {
+    try {
+      const result = await window.worship?.bibles?.collections?.list?.()
+      const nextCollections: ScriptureCollection[] = Array.isArray(result) ? result : []
+      setScriptureCollections(nextCollections)
+      setSelectedCollectionId((current) => preferredId && nextCollections.some((item) => item.id === preferredId)
+        ? preferredId
+        : nextCollections.some((item) => item.id === current) ? current : nextCollections[0]?.id ?? null)
+      return nextCollections
+    } catch (error) {
+      console.error('Failed to load scripture collections:', error)
+      setToast({ title: 'Could not load collections', detail: (error as Error).message })
+      return []
+    }
+  }
+
+  useEffect(() => { void refreshCollections() }, [])
 
   const refreshTranslations = async () => {
     const translationsList = await window.worship.bibles.listTranslations()
@@ -455,14 +492,144 @@ export const BiblePicker: React.FC = () => {
     if (!selectedVerse) return
     try {
       const context = getVerseContext(selectedVerse)
-      const content = `${context.book} ${context.chapter}:${selectedVerse.verse} - ${selectedVerse.text}`
-      await dbService.schedule.addItem('scripture', content)
-      // Reload schedule items in Zustand store
-      const nextItems = await dbService.schedule.getItems()
-      useStore.setState({ schedule: nextItems })
+      const content = buildVerseSlide(selectedVerse)
+      if (onQueueScripture) await onQueueScripture({ title: `${context.book} ${context.chapter}:${selectedVerse.verse}`, text: content, reference: `${context.book} ${context.chapter}:${selectedVerse.verse}` })
+      else {
+        await dbService.schedule.addItem('scripture', content)
+        const nextItems = await dbService.schedule.getItems()
+        useStore.setState({ schedule: nextItems })
+      }
       setToast({ title: 'Added to schedule', detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` })
     } catch (error) {
       console.error('Failed to add to schedule:', error)
+    }
+  }
+
+  const collectionItemFromVerse = (verse: any, context = getVerseContext(verse)) => {
+    const sameLoadedChapter = context.book === selectedBook && context.chapter === selectedChapter
+    const secondary = dualMode && sameLoadedChapter ? secondVerses.find((item) => item.verse === verse.verse) : undefined
+    const secondaryTranslation = String(verse.secondaryTranslation || (secondary ? secondTranslation : '')).toUpperCase()
+    return {
+      book: context.book,
+      chapter: context.chapter,
+      verse: Number(verse.verse),
+      translation: String(verse.translation || selectedTranslation).toUpperCase(),
+      text: String(verse.text || ''),
+      secondaryTranslation,
+      secondaryText: String(verse.secondaryText || secondary?.text || ''),
+    }
+  }
+
+  const formatCollectionItem = (item: Pick<ScriptureCollectionItem, 'book' | 'chapter' | 'verse' | 'translation' | 'text' | 'secondaryTranslation' | 'secondaryText'>) => {
+    const lines = [`${item.book} ${item.chapter}:${item.verse}`, `${item.translation}: ${item.text}`]
+    if (item.secondaryTranslation && item.secondaryText) lines.push(`${item.secondaryTranslation}: ${item.secondaryText}`)
+    return lines.join('\n\n')
+  }
+
+  const saveVersesToCollection = async (items: Array<{ book: string; chapter: number; verse: number; translation: string; text: string; secondaryTranslation: string; secondaryText: string }>) => {
+    if (!selectedCollectionId) {
+      setScriptureView('collections')
+      setToast({ title: 'Choose a collection', detail: 'Create or select a collection, then save passages from the Reader.' })
+      return
+    }
+    try {
+      const result = await window.worship.bibles.collections.addItems(selectedCollectionId, items)
+      await refreshCollections(selectedCollectionId)
+      setToast({ title: 'Passages saved', detail: `${result?.added ?? items.length} verse${items.length === 1 ? '' : 's'} added to ${scriptureCollections.find((item) => item.id === selectedCollectionId)?.name || 'the collection'}.` })
+    } catch (error) {
+      setToast({ title: 'Could not save passages', detail: (error as Error).message })
+    }
+  }
+
+  const saveSelectedVerseToCollection = async () => {
+    if (!selectedVerse) return
+    await saveVersesToCollection([collectionItemFromVerse(selectedVerse)])
+  }
+
+  const saveChapterToCollection = async () => {
+    if (!verses.length) {
+      setToast({ title: 'No chapter loaded', detail: 'Select a book and chapter before saving it to a collection.' })
+      return
+    }
+    await saveVersesToCollection(verses.map((verse) => collectionItemFromVerse(verse, { book: selectedBook, chapter: selectedChapter })))
+  }
+
+  const saveCollectionDraft = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!collectionDraft?.name.trim()) return
+    setSavingCollection(true)
+    try {
+      const saved = collectionDraft.id
+        ? await window.worship.bibles.collections.rename(collectionDraft.id, collectionDraft.name.trim())
+        : await window.worship.bibles.collections.create(collectionDraft.name.trim())
+      setCollectionDraft(null)
+      setScriptureView('collections')
+      await refreshCollections(saved.id)
+      setToast({ title: collectionDraft.id ? 'Collection renamed' : 'Collection created', detail: saved.name })
+    } catch (error) {
+      setToast({ title: 'Could not save collection', detail: (error as Error).message })
+    } finally {
+      setSavingCollection(false)
+    }
+  }
+
+  const deleteCollection = async (collection: ScriptureCollection) => {
+    if (!window.confirm(`Delete “${collection.name}” and its saved passages?`)) return
+    try {
+      await window.worship.bibles.collections.delete(collection.id)
+      await refreshCollections()
+      setToast({ title: 'Collection deleted', detail: collection.name })
+    } catch (error) {
+      setToast({ title: 'Could not delete collection', detail: (error as Error).message })
+    }
+  }
+
+  const removeCollectionItem = async (item: ScriptureCollectionItem) => {
+    try {
+      await window.worship.bibles.collections.removeItem(item.id)
+      await refreshCollections(item.collectionId)
+    } catch (error) {
+      setToast({ title: 'Could not remove passage', detail: (error as Error).message })
+    }
+  }
+
+  const openCollectionItem = (item: ScriptureCollectionItem) => {
+    setScriptureView('reader')
+    setSearchResults([])
+    setSelectedBook(item.book)
+    setSelectedChapter(item.chapter)
+    if (translations.some((translation) => translation.code === item.translation)) {
+      setSelectedVerse(null)
+      setSelectedTranslation(item.translation)
+      setPendingVerseNumber(item.verse)
+    } else {
+      setPendingVerseNumber(null)
+      setSelectedVerse({ book: item.book, chapter: item.chapter, verse: item.verse, translation: item.translation, text: item.text, secondaryTranslation: item.secondaryTranslation, secondaryText: item.secondaryText })
+      setToast({ title: 'Saved passage opened from snapshot', detail: `${item.translation} is not installed; the collection’s saved text is still available.` })
+    }
+  }
+
+  const queueCollectionItem = async (item: ScriptureCollectionItem, refreshLegacySchedule = true) => {
+    const reference = `${item.book} ${item.chapter}:${item.verse}`
+    const text = formatCollectionItem(item)
+    if (onQueueScripture) await onQueueScripture({ title: reference, text, reference })
+    else {
+      await dbService.schedule.addItem('scripture', text)
+      if (refreshLegacySchedule) useStore.setState({ schedule: await dbService.schedule.getItems() })
+    }
+  }
+
+  const queueCollection = async (collection: ScriptureCollection) => {
+    if (!collection.items.length) {
+      setToast({ title: 'Collection is empty', detail: 'Save one or more verses before queueing this collection.' })
+      return
+    }
+    try {
+      for (const item of collection.items) await queueCollectionItem(item, false)
+      if (!onQueueScripture) useStore.setState({ schedule: await dbService.schedule.getItems() })
+      setToast({ title: 'Collection queued', detail: `${collection.items.length} verse${collection.items.length === 1 ? '' : 's'} · ${collection.name}` })
+    } catch (error) {
+      setToast({ title: 'Could not queue collection', detail: (error as Error).message })
     }
   }
 
@@ -597,6 +764,44 @@ export const BiblePicker: React.FC = () => {
 
       {/* CENTER: Content Panel */}
       <section className="panel scripture-content-panel">
+        <div className="scripture-view-tabs" role="tablist" aria-label="Scripture workspace">
+          <button className={scriptureView === 'reader' ? 'active' : ''} role="tab" aria-selected={scriptureView === 'reader'} onClick={() => setScriptureView('reader')}>Reader</button>
+          <button className={scriptureView === 'collections' ? 'active' : ''} role="tab" aria-selected={scriptureView === 'collections'} onClick={() => setScriptureView('collections')}>Collections <span>{scriptureCollections.length}</span></button>
+        </div>
+        {scriptureView === 'collections' ? <div className="scripture-collections-pane">
+          <div className="scripture-collections-heading">
+            <div><span className="panel-eyebrow">SAVED PASSAGES</span><h2>Scripture Collections</h2><p>Keep verse snapshots together and queue them as a set.</p></div>
+            {!collectionDraft && <button className="live-button" onClick={() => setCollectionDraft({ name: '' })}><AppIcon name="plus" size={14} /> New collection</button>}
+          </div>
+          {collectionDraft && <form className="scripture-collection-form" onSubmit={(event) => { void saveCollectionDraft(event) }}>
+            <label className="scene-field"><span>{collectionDraft.id ? 'Rename collection' : 'Collection name'}</span><input autoFocus maxLength={120} value={collectionDraft.name} onChange={(event) => setCollectionDraft({ ...collectionDraft, name: event.target.value })} placeholder="e.g. Easter readings" /></label>
+            <button className="live-button" type="submit" disabled={savingCollection || !collectionDraft.name.trim()}>{savingCollection ? 'Saving…' : collectionDraft.id ? 'Save name' : 'Create collection'}</button>
+            <button className="soft-button" type="button" disabled={savingCollection} onClick={() => setCollectionDraft(null)}>Cancel</button>
+          </form>}
+          {!scriptureCollections.length ? <div className="scripture-collections-empty"><strong>No collections yet</strong><span>Create a collection, then save a verse or an entire chapter from Reader.</span></div> : <div className="scripture-collection-list">
+            {scriptureCollections.map((collection) => <article key={collection.id} className={`scripture-collection-card ${selectedCollectionId === collection.id ? 'active' : ''}`}>
+              <div className="scripture-collection-card-heading">
+                <button className="scripture-collection-select" onClick={() => setSelectedCollectionId(collection.id)}><strong>{collection.name}</strong><small>{collection.items.length} saved verse{collection.items.length === 1 ? '' : 's'}</small></button>
+                <div className="scripture-collection-actions">
+                  <button className="text-button" title="Rename collection" onClick={() => setCollectionDraft({ id: collection.id, name: collection.name })}>Rename</button>
+                  <button className="text-button danger" title="Delete collection" onClick={() => { void deleteCollection(collection) }}>Delete</button>
+                </div>
+              </div>
+              {selectedCollectionId === collection.id && <>
+                <div className="scripture-collection-toolbar"><button className="soft-button" disabled={!collection.items.length} onClick={() => { void queueCollection(collection) }}><AppIcon name="queue" size={13} /> Queue collection</button></div>
+                {!collection.items.length ? <div className="scripture-collection-empty-items">This collection is empty. Use Reader to save a verse or a chapter.</div> : <div className="scripture-collection-items">
+                  {collection.items.map((item) => <div className="scripture-collection-verse" key={item.id}>
+                    <button className="scripture-collection-verse-content" onClick={() => openCollectionItem(item)} title="Open this verse in Reader">
+                      <strong>{item.book} {item.chapter}:{item.verse}</strong><small>{item.translation}{item.secondaryTranslation ? ` + ${item.secondaryTranslation}` : ''}</small><span>{item.text}</span>
+                      {item.secondaryText && <span className="scripture-collection-secondary">{item.secondaryText}</span>}
+                    </button>
+                    <div className="scripture-collection-verse-actions"><button className="text-button" onClick={() => { void queueCollectionItem(item).catch((error) => setToast({ title: 'Could not queue passage', detail: (error as Error).message })) }}>Queue</button><button className="text-button danger" onClick={() => { void removeCollectionItem(item) }}>Remove</button></div>
+                  </div>)}
+                </div>}
+              </>}
+            </article>)}
+          </div>}
+        </div> : <>
         <div className="scripture-search-bar">
           <span className="search-icon"><AppIcon name="search" size={16} /></span>
           <input
@@ -633,6 +838,15 @@ export const BiblePicker: React.FC = () => {
               {translations.filter((item) => item.code !== selectedTranslation).map(t => <option key={t.code} value={t.code}>{t.code.toUpperCase()} · {t.name}</option>)}
             </select>
           )}
+        </div>
+        <div className="scripture-reader-actions">
+          <label>Save to<select className="translation-selector" value={selectedCollectionId ?? ''} onChange={(event) => setSelectedCollectionId(event.target.value ? Number(event.target.value) : null)} aria-label="Save passages to collection">
+            <option value="">Choose a collection</option>
+            {scriptureCollections.map((collection) => <option key={collection.id} value={collection.id}>{collection.name}</option>)}
+          </select></label>
+          <button className="soft-button" disabled={!selectedVerse || !selectedCollectionId} onClick={() => { void saveSelectedVerseToCollection() }}>Save verse</button>
+          <button className="soft-button" disabled={!verses.length || !selectedCollectionId} onClick={() => { void saveChapterToCollection() }}>Save chapter</button>
+          <button className="text-button" onClick={() => { setCollectionDraft({ name: '' }); setScriptureView('collections') }}>New collection</button>
         </div>
 
         {/* Book title and chapter chips */}
@@ -712,6 +926,7 @@ export const BiblePicker: React.FC = () => {
             </div>
           )}
         </div>
+        </>}
       </section>
 
       {/* RIGHT: Inspector Panel */}
