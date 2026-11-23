@@ -103,6 +103,9 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
   const videoPreviewRef = React.useRef<HTMLVideoElement | null>(null)
   const [nameDraft, setNameDraft] = useState('')
   const [tagDraft, setTagDraft] = useState('')
+  const [libraryView, setLibraryView] = useState<'active' | 'trash' | 'archive'>('active')
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const lastClickedIdRef = React.useRef<number | null>(null)
 
   useEffect(() => {
     loadMediaAssets()
@@ -237,16 +240,112 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
     }
   }
 
-  const handleSelect = (asset: MediaAsset) => {
+  const hasSystemTag = (asset: MediaAsset, tag: string) =>
+    Array.isArray(asset.tags) && asset.tags.includes(tag)
+
+  const withSystemTag = (tags: MediaAsset['tags'], tag: string, enabled: boolean): string[] => {
+    const list = Array.isArray(tags) ? tags : []
+    const base = list.filter((item) => item !== tag)
+    return enabled ? [...base, tag] : base
+  }
+
+  const handleSelect = (asset: MediaAsset, event?: React.MouseEvent) => {
+    if (event && (event.metaKey || event.ctrlKey)) {
+      setSelectedIds((current) => current.includes(asset.id)
+        ? current.filter((id) => id !== asset.id)
+        : [...current, asset.id])
+      lastClickedIdRef.current = asset.id
+      return
+    }
+    if (event?.shiftKey && lastClickedIdRef.current != null) {
+      const anchorIndex = filteredAssets.findIndex((item) => item.id === lastClickedIdRef.current)
+      const targetIndex = filteredAssets.findIndex((item) => item.id === asset.id)
+      if (anchorIndex >= 0 && targetIndex >= 0) {
+        const [start, end] = anchorIndex < targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex]
+        const rangeIds = filteredAssets.slice(start, end + 1).map((item) => item.id)
+        setSelectedIds((current) => Array.from(new Set([...current, ...rangeIds])))
+        return
+      }
+    }
+    setSelectedIds([asset.id])
+    lastClickedIdRef.current = asset.id
     setSelectedAsset(asset)
     setNameDraft(asset.name || '')
-    setTagDraft(Array.isArray(asset.tags) ? asset.tags.join(', ') : '')
+    setTagDraft(Array.isArray(asset.tags) ? asset.tags.filter((tag) => !tag.startsWith('__')).join(', ') : '')
     onMediaSelect(asset)
+  }
+
+  const clearSelection = () => {
+    setSelectedIds([])
+    lastClickedIdRef.current = null
+  }
+
+  const updateAssetTags = async (ids: number[], transform: (tags: MediaAsset['tags']) => string[]) => {
+    for (const id of ids) {
+      const asset = mediaAssets.find((item) => item.id === id)
+      if (!asset) continue
+      await dbService.media.updateAsset({ id, tags: transform(asset.tags) })
+    }
+    await loadMediaAssets()
+    await onMediaAssetsChanged?.()
+  }
+
+  const handleArchiveSelected = async () => {
+    if (!selectedIds.length) return
+    try {
+      await updateAssetTags(selectedIds, (tags) => withSystemTag(tags, '__archived', true))
+      onNotify?.('Archived', `${selectedIds.length} asset(s) moved to Archive`, 'success')
+      clearSelection()
+    } catch (error) { onNotify?.('Archive failed', String(error), 'warn') }
+  }
+
+  const handleTrashSelected = async () => {
+    if (!selectedIds.length) return
+    try {
+      await updateAssetTags(selectedIds, (tags) => withSystemTag(tags, '__trashed', true))
+      onNotify?.('Moved to Trash', `${selectedIds.length} asset(s) moved to Trash`, 'warn')
+      clearSelection()
+    } catch (error) { onNotify?.('Trash failed', String(error), 'warn') }
+  }
+
+  const handleRestoreSelected = async () => {
+    if (!selectedIds.length) return
+    try {
+      await updateAssetTags(selectedIds, (tags) => withSystemTag(withSystemTag(tags, '__trashed', false), '__archived', false))
+      onNotify?.('Restored', `${selectedIds.length} asset(s) restored`, 'success')
+      clearSelection()
+    } catch (error) { onNotify?.('Restore failed', String(error), 'warn') }
+  }
+
+  const handleDeleteSelectedPermanently = async () => {
+    if (!selectedIds.length) return
+    try {
+      for (const id of selectedIds) await dbService.media.deleteAsset(id)
+      await loadMediaAssets()
+      await onMediaAssetsChanged?.()
+      onNotify?.('Deleted', `${selectedIds.length} asset(s) permanently removed`, 'warn')
+      clearSelection()
+    } catch (error) { onNotify?.('Delete failed', String(error), 'warn') }
+  }
+
+  const handleBulkAddToSchedule = async () => {
+    if (!selectedIds.length) return
+    try {
+      for (const id of selectedIds) {
+        const asset = mediaAssets.find((item) => item.id === id)
+        if (!asset) continue
+        if (onQueueAsset) await onQueueAsset(asset, getVideoPlaybackSettings())
+        else await dbService.schedule.addItem(asset.type === 'image' ? 'image' : 'video', asset.path)
+      }
+      useStore.setState({ schedule: await dbService.schedule.getItems() })
+      onNotify?.('Added to playlist', `${selectedIds.length} asset(s) queued`, 'success')
+    } catch (error) { onNotify?.('Could not queue assets', String(error), 'warn') }
   }
 
   const saveMetadata = async () => {
     if (!selectedAsset) return
-    const tags = tagDraft.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 40)
+    const systemTags = Array.isArray(selectedAsset.tags) ? selectedAsset.tags.filter((tag) => tag.startsWith('__')) : []
+    const tags = [...tagDraft.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 40), ...systemTags]
     try {
       await dbService.media.updateAsset({ id: selectedAsset.id, name: nameDraft, tags })
       const updated = { ...selectedAsset, name: nameDraft.trim() || selectedAsset.name, tags }
@@ -314,7 +413,14 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
   }
 
   const filteredAssets = mediaAssets
-    .filter(a => !searchQuery || `${a.name || ''} ${Array.isArray(a.tags) ? a.tags.join(' ') : ''}`.toLowerCase().includes(searchQuery.toLowerCase()))
+    .filter(a => {
+      const archived = hasSystemTag(a, '__archived')
+      const trashed = hasSystemTag(a, '__trashed')
+      if (libraryView === 'trash') return trashed
+      if (libraryView === 'archive') return archived && !trashed
+      return !archived && !trashed
+    })
+    .filter(a => !searchQuery || `${a.name || ''} ${Array.isArray(a.tags) ? a.tags.filter((tag) => !tag.startsWith('__')).join(' ') : ''}`.toLowerCase().includes(searchQuery.toLowerCase()))
     .sort((a, b) => sortMode === 'name' ? (a.name || '').localeCompare(b.name || '') : b.id - a.id)
   const selectedOptimization = selectedAsset ? getMediaOptimizationProfile(selectedAsset, previewMetadata) : null
 
@@ -379,8 +485,18 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
         </div>
 
         <div className="media-bottom-links">
-          <button className="media-bottom-link"><AppIcon name="trash" size={14} /> Trash</button>
-          <button className="media-bottom-link"><AppIcon name="folder" size={14} /> Archive</button>
+          <button
+            className={`media-bottom-link ${libraryView === 'trash' ? 'active' : ''}`}
+            onClick={() => { setLibraryView(libraryView === 'trash' ? 'active' : 'trash'); clearSelection() }}
+          >
+            <AppIcon name="trash" size={14} /> Trash
+          </button>
+          <button
+            className={`media-bottom-link ${libraryView === 'archive' ? 'active' : ''}`}
+            onClick={() => { setLibraryView(libraryView === 'archive' ? 'active' : 'archive'); clearSelection() }}
+          >
+            <AppIcon name="folder" size={14} /> Archive
+          </button>
         </div>
       </aside>
 
@@ -403,6 +519,38 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
           </select>
         </div>
 
+        {selectedIds.length > 1 && (
+          <div className="media-command-bar">
+            <span className="media-command-count">{selectedIds.length} selected</span>
+            <div className="media-command-actions">
+              {libraryView === 'active' && (
+                <>
+                  <button className="soft-button" onClick={handleBulkAddToSchedule}>
+                    <AppIcon name="queue" size={13} /> Add to Schedule
+                  </button>
+                  <button className="soft-button" onClick={handleArchiveSelected}>
+                    <AppIcon name="folder" size={13} /> Archive
+                  </button>
+                  <button className="soft-button danger-ghost" onClick={handleTrashSelected}>
+                    <AppIcon name="trash" size={13} /> Trash
+                  </button>
+                </>
+              )}
+              {libraryView !== 'active' && (
+                <>
+                  <button className="soft-button" onClick={handleRestoreSelected}>
+                    <AppIcon name="undo" size={13} /> Restore
+                  </button>
+                  <button className="soft-button danger-ghost" onClick={handleDeleteSelectedPermanently}>
+                    <AppIcon name="trash" size={13} /> Delete Permanently
+                  </button>
+                </>
+              )}
+              <button className="ghost-button" onClick={clearSelection}>Clear</button>
+            </div>
+          </div>
+        )}
+
         {viewMode === 'grid' ? (
           <div className="media-content-grid">
             {/* Folder cards */}
@@ -417,8 +565,8 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
             {filteredAssets.map(asset => (
               <div
                 key={asset.id}
-                className={`asset-card ${selectedAsset?.id === asset.id ? 'selected' : ''}`}
-                onClick={() => handleSelect(asset)}
+                className={`asset-card ${selectedAsset?.id === asset.id ? 'selected' : ''} ${selectedIds.includes(asset.id) ? 'multi-selected' : ''}`}
+                onClick={(event) => handleSelect(asset, event)}
                 onDoubleClick={() => handleSendToPreview()}
               >
                 <div className="asset-card-thumb">
@@ -456,8 +604,21 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
           </div>
         ) : (
           <div className="media-content-list">
+            {currentFolders.map(folder => (
+              <div key={`f-${folder.id}`} className="media-list-item folder-row" onClick={() => setCurrentFolderId(folder.id)}>
+                <div className="media-list-thumb"><AppIcon name="folder" size={18} /></div>
+                <div className="media-list-info">
+                  <div className="media-list-name">{folder.name}</div>
+                  <div className="media-list-meta">Folder</div>
+                </div>
+              </div>
+            ))}
             {filteredAssets.map(asset => (
-              <div key={asset.id} className={`media-list-item ${selectedAsset?.id === asset.id ? 'selected' : ''}`} onClick={() => handleSelect(asset)}>
+              <div
+                key={asset.id}
+                className={`media-list-item ${selectedAsset?.id === asset.id ? 'selected' : ''} ${selectedIds.includes(asset.id) ? 'multi-selected' : ''}`}
+                onClick={(event) => handleSelect(asset, event)}
+              >
                 <div className="media-list-thumb">
                   {asset.type === 'image' ? (
                     <img src={mediaFileUrl(asset.path)} alt={asset.name} onError={(e) => { e.currentTarget.style.display = 'none' }} />
@@ -477,7 +638,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
         {/* Status bar */}
         <div className="status-bar">
           <span className="status-dot" />
-          System Live
+          {libraryView === 'trash' ? 'Trash' : libraryView === 'archive' ? 'Archive' : 'System Live'}
           <span style={{ opacity: 0.6 }}>|</span>
           {filteredAssets.length} assets · {mediaAssets.filter((asset) => asset.missing).length} missing
         </div>

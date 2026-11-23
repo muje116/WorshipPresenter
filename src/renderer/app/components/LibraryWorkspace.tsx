@@ -1,44 +1,154 @@
-import React from 'react'
-import { AppIcon, Panel, SectionHeader, MediaCard, Chip } from './ui'
+import React, { useMemo, useState } from 'react'
+import { AppIcon, Panel, MediaCard, Chip } from './ui'
+import type { IconName } from './ui'
 
 type Song = { id: number; title: string; artist?: string; sections: any[] }
-type MediaAsset = { id: number; path: string; type: string; name?: string }
+type MediaAsset = { id: number; path: string; type: string; name?: string; folderId?: number | null }
+
+type LibraryCategory = 'songs' | 'bibles' | 'media' | 'videos' | 'backgrounds'
 
 type Props = {
   songs: Song[]
   filteredSongs: Song[]
   selectedSongId: number
   mediaAssets: MediaAsset[]
+  bibleCount: number
   songSearchQuery: string
   librarySort: 'name' | 'sections'
   libraryViewMode: 'grid' | 'list'
+  isOnAir?: boolean
+  liveMediaPath?: string
   onSearchChange: (q: string) => void
   onSortChange: (sort: 'name' | 'sections') => void
   onViewModeChange: (mode: 'grid' | 'list') => void
   onSelectSong: (id: number) => void
   onAddSong: () => void
   onImportSongs: () => void
+  onImportMedia: () => void
+  onOpenMediaWorkspace: () => void
   onRenameSong: (song: Song) => void
   onDeleteSong: (song: Song) => void
 }
+
+const mediaFileUrl = (value: string) => {
+  if (/^(https?:|file:)/i.test(value)) return value
+  const normalized = value.replace(/\\/g, '/')
+  return encodeURI(normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`)
+}
+
+const CATEGORY_META: Array<{ key: LibraryCategory; label: string; icon: IconName }> = [
+  { key: 'songs', label: 'Songs', icon: 'library' },
+  { key: 'bibles', label: 'Bibles', icon: 'scripture' },
+  { key: 'media', label: 'Media', icon: 'media' },
+  { key: 'videos', label: 'Videos', icon: 'play' },
+  { key: 'backgrounds', label: 'Backgrounds', icon: 'palette' },
+]
 
 export const LibraryWorkspace: React.FC<Props> = ({
   songs,
   filteredSongs,
   selectedSongId,
   mediaAssets,
+  bibleCount,
   songSearchQuery,
   librarySort,
   libraryViewMode,
+  isOnAir,
+  liveMediaPath,
   onSearchChange,
   onSortChange,
   onViewModeChange,
   onSelectSong,
   onAddSong,
   onImportSongs,
+  onImportMedia,
+  onOpenMediaWorkspace,
   onRenameSong,
   onDeleteSong,
 }) => {
+  const [category, setCategory] = useState<LibraryCategory>('songs')
+
+  const videoAssets = useMemo(() => mediaAssets.filter((item) => item.type === 'video'), [mediaAssets])
+  const imageAssets = useMemo(() => mediaAssets.filter((item) => item.type === 'image'), [mediaAssets])
+  const mediaCount = mediaAssets.length
+
+  const categoryCount = (key: LibraryCategory): string => {
+    switch (key) {
+      case 'songs': return String(songs.length)
+      case 'bibles': return String(bibleCount)
+      case 'media': return mediaCount ? String(mediaCount) : '—'
+      case 'videos': return String(videoAssets.length)
+      case 'backgrounds': return String(imageAssets.length)
+    }
+  }
+
+  const categoryAssets = useMemo(() => {
+    switch (category) {
+      case 'videos': return videoAssets
+      case 'backgrounds': return imageAssets
+      case 'media': return mediaAssets
+      default: return []
+    }
+  }, [category, mediaAssets, videoAssets, imageAssets])
+
+  const isMediaCategory = category !== 'songs' && category !== 'bibles'
+
+  const handleCategoryClick = (key: LibraryCategory) => {
+    setCategory(key)
+  }
+
+  const renderMediaGrid = () => {
+    if (categoryAssets.length === 0) {
+      return (
+        <div className="library-empty-state">
+          <AppIcon name="media" size={40} />
+          <h3>No {category === 'videos' ? 'videos' : category === 'backgrounds' ? 'backgrounds' : 'media'} yet</h3>
+          <p>Import images and videos to use as backgrounds and media cues.</p>
+          <button className="soft-button" onClick={onImportMedia}>
+            <AppIcon name="upload" size={14} /> Import Media
+          </button>
+        </div>
+      )
+    }
+
+    return (
+      <div className="bento-grid">
+        {categoryAssets.map((asset) => {
+          const isLive = Boolean(isOnAir && liveMediaPath && asset.path === liveMediaPath)
+          const thumb = asset.type === 'image' ? mediaFileUrl(asset.path) : undefined
+          return (
+            <div key={asset.id} className="library-song-entry">
+              <MediaCard
+                title={asset.name || asset.path.split(/[\\/]/).pop() || 'Untitled'}
+                subtitle={`${asset.type}${isLive ? ' · On air' : ''}`}
+                thumbnail={thumb}
+                badge={isLive ? 'LIVE' : undefined}
+                active={isLive}
+                onClick={onOpenMediaWorkspace}
+                overlay={
+                  <button
+                    className="soft-button"
+                    onClick={(event) => { event.stopPropagation(); onOpenMediaWorkspace() }}
+                  >
+                    <AppIcon name="external" size={13} /> Open
+                  </button>
+                }
+              />
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
+  const renderBibleCount = () => (
+    <div className="library-empty-state">
+      <AppIcon name="scripture" size={40} />
+      <h3>{bibleCount} translation{bibleCount !== 1 ? 's' : ''} available</h3>
+      <p>Open the Scripture workspace to browse, search, and project Bible passages.</p>
+    </div>
+  )
+
   return (
     <div className="workspace-grid workspace-library">
       <Panel className="library-filters">
@@ -47,21 +157,18 @@ export const LibraryWorkspace: React.FC<Props> = ({
           <h2>Content Library</h2>
         </div>
         <div className="filter-list">
-          <button className="filter-item active">
-            <span className="filter-item-label"><AppIcon name="library" size={15} /> Songs</span><span>{songs.length}</span>
-          </button>
-          <button className="filter-item">
-            <span className="filter-item-label"><AppIcon name="scripture" size={15} /> Bibles</span><span>2</span>
-          </button>
-          <button className="filter-item">
-            <span className="filter-item-label"><AppIcon name="media" size={15} /> Media</span><span>—</span>
-          </button>
-          <button className="filter-item">
-            <span className="filter-item-label"><AppIcon name="play" size={15} /> Videos</span><span>{mediaAssets.filter((item) => item.type === 'video').length}</span>
-          </button>
-          <button className="filter-item">
-            <span className="filter-item-label"><AppIcon name="palette" size={15} /> Backgrounds</span><span>{mediaAssets.filter((item) => item.type === 'image').length}</span>
-          </button>
+          {CATEGORY_META.map(({ key, label, icon }) => (
+            <button
+              key={key}
+              className={`filter-item ${category === key ? 'active' : ''}`}
+              onClick={() => handleCategoryClick(key)}
+            >
+              <span className="filter-item-label">
+                <AppIcon name={icon} size={15} /> {label}
+              </span>
+              <span>{categoryCount(key)}</span>
+            </button>
+          ))}
         </div>
         <div className="library-filter-divider" />
         <div className="library-sidebar-heading compact"><span className="panel-eyebrow">TAGS</span></div>
@@ -74,87 +181,111 @@ export const LibraryWorkspace: React.FC<Props> = ({
       </Panel>
 
       <Panel className="library-grid-panel">
-        <div className="library-toolbar">
-          <div className="library-title-block">
-            <span className="panel-eyebrow">SONGS / ALL SONGS</span>
-            <h2>Song Library</h2>
-            <p>{filteredSongs.length} arrangements <span>•</span> {songs.length} total</p>
-          </div>
-          <div className="toolbar-inline">
-            <label className="input-with-icon">
-              <AppIcon name="search" size={15} />
-              <input
-                value={songSearchQuery}
-                onChange={(event) => onSearchChange(event.target.value)}
-                placeholder="Search songs or lyrics..."
-                className="input"
-                aria-label="Search songs or lyrics"
-              />
-            </label>
-            <button className="soft-button" onClick={onImportSongs}>
-              <AppIcon name="upload" size={14} /> Import Songs
-            </button>
-            <select
-              className="input"
-              style={{ width: 130 }}
-              value={librarySort}
-              onChange={(event) => onSortChange(event.target.value as 'name' | 'sections')}
-            >
-              <option value="name">Sort: Name</option>
-              <option value="sections">Sort: Sections</option>
-            </select>
-            <div className="view-toggle-group">
-              <button
-                className={`view-toggle-btn ${libraryViewMode === 'grid' ? 'active' : ''}`}
-                onClick={() => onViewModeChange('grid')}
-                title="Grid view"
-              >
-                <AppIcon name="grid" size={15} />
-              </button>
-              <button
-                className={`view-toggle-btn ${libraryViewMode === 'list' ? 'active' : ''}`}
-                onClick={() => onViewModeChange('list')}
-                title="List view"
-              >
-                <AppIcon name="list" size={15} />
-              </button>
-            </div>
-            <button className="live-button" onClick={onAddSong}>
-              <AppIcon name="plus" size={14} /> Add Song
-            </button>
-          </div>
-        </div>
-
-        <div className={libraryViewMode === 'grid' ? 'bento-grid' : 'library-list'}>
-          {filteredSongs.map((song) => (
-            <div key={song.id} className="library-song-entry">
-              <MediaCard
-                title={song.title || 'Untitled Song'}
-                subtitle={`${song.sections.length} sections`}
-                active={song.id === selectedSongId}
-                onClick={() => onSelectSong(song.id)}
-              />
-              <div className="library-song-actions">
-                <button
-                  className="soft-button"
-                  onClick={() => onRenameSong(song)}
-                  title="Rename song"
-                >
-                  <AppIcon name="editor" size={13} />
-                  Rename
+        {category === 'songs' && (
+          <>
+            <div className="library-toolbar">
+              <div className="library-title-block">
+                <span className="panel-eyebrow">SONGS / ALL SONGS</span>
+                <h2>Song Library</h2>
+                <p>{filteredSongs.length} arrangements <span>•</span> {songs.length} total</p>
+              </div>
+              <div className="toolbar-inline">
+                <label className="input-with-icon">
+                  <AppIcon name="search" size={15} />
+                  <input
+                    value={songSearchQuery}
+                    onChange={(event) => onSearchChange(event.target.value)}
+                    placeholder="Search songs or lyrics..."
+                    className="input"
+                    aria-label="Search songs or lyrics"
+                  />
+                </label>
+                <button className="soft-button" onClick={onImportSongs}>
+                  <AppIcon name="upload" size={14} /> Import Songs
                 </button>
-                <button
-                  className="soft-button danger-ghost"
-                  onClick={() => onDeleteSong(song)}
-                  title="Delete song"
+                <select
+                  className="input"
+                  style={{ width: 130 }}
+                  value={librarySort}
+                  onChange={(event) => onSortChange(event.target.value as 'name' | 'sections')}
                 >
-                  <AppIcon name="trash" size={13} />
-                  Delete
+                  <option value="name">Sort: Name</option>
+                  <option value="sections">Sort: Sections</option>
+                </select>
+                <div className="view-toggle-group">
+                  <button
+                    className={`view-toggle-btn ${libraryViewMode === 'grid' ? 'active' : ''}`}
+                    onClick={() => onViewModeChange('grid')}
+                    title="Grid view"
+                  >
+                    <AppIcon name="grid" size={15} />
+                  </button>
+                  <button
+                    className={`view-toggle-btn ${libraryViewMode === 'list' ? 'active' : ''}`}
+                    onClick={() => onViewModeChange('list')}
+                    title="List view"
+                  >
+                    <AppIcon name="list" size={15} />
+                  </button>
+                </div>
+                <button className="live-button" onClick={onAddSong}>
+                  <AppIcon name="plus" size={14} /> Add Song
                 </button>
               </div>
             </div>
-          ))}
-        </div>
+
+            <div className={libraryViewMode === 'grid' ? 'bento-grid' : 'library-list'}>
+              {filteredSongs.map((song) => (
+                <div key={song.id} className="library-song-entry">
+                  <MediaCard
+                    title={song.title || 'Untitled Song'}
+                    subtitle={`${song.sections.length} sections`}
+                    active={song.id === selectedSongId}
+                    onClick={() => onSelectSong(song.id)}
+                  />
+                  <div className="library-song-actions">
+                    <button
+                      className="soft-button"
+                      onClick={() => onRenameSong(song)}
+                      title="Rename song"
+                    >
+                      <AppIcon name="editor" size={13} />
+                      Rename
+                    </button>
+                    <button
+                      className="soft-button danger-ghost"
+                      onClick={() => onDeleteSong(song)}
+                      title="Delete song"
+                    >
+                      <AppIcon name="trash" size={13} />
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {category === 'bibles' && renderBibleCount()}
+
+        {isMediaCategory && (
+          <>
+            <div className="library-toolbar">
+              <div className="library-title-block">
+                <span className="panel-eyebrow">MEDIA / {category.toUpperCase()}</span>
+                <h2>{category === 'videos' ? 'Videos' : category === 'backgrounds' ? 'Backgrounds' : 'All Media'}</h2>
+                <p>{categoryAssets.length} asset{categoryAssets.length !== 1 ? 's' : ''}</p>
+              </div>
+              <div className="toolbar-inline">
+                <button className="soft-button" onClick={onImportMedia}>
+                  <AppIcon name="upload" size={14} /> Import Media
+                </button>
+              </div>
+            </div>
+            {renderMediaGrid()}
+          </>
+        )}
       </Panel>
     </div>
   )

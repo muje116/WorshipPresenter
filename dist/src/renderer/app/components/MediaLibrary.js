@@ -104,6 +104,9 @@ const MediaLibrary = ({ mediaType: _initialType, onMediaSelect, onSendToPreview,
     const videoPreviewRef = react_1.default.useRef(null);
     const [nameDraft, setNameDraft] = (0, react_1.useState)('');
     const [tagDraft, setTagDraft] = (0, react_1.useState)('');
+    const [libraryView, setLibraryView] = (0, react_1.useState)('active');
+    const [selectedIds, setSelectedIds] = (0, react_1.useState)([]);
+    const lastClickedIdRef = react_1.default.useRef(null);
     (0, react_1.useEffect)(() => {
         loadMediaAssets();
         loadFolders();
@@ -236,16 +239,127 @@ const MediaLibrary = ({ mediaType: _initialType, onMediaSelect, onSendToPreview,
             console.error('Failed to delete media:', error);
         }
     };
-    const handleSelect = (asset) => {
+    const hasSystemTag = (asset, tag) => Array.isArray(asset.tags) && asset.tags.includes(tag);
+    const withSystemTag = (tags, tag, enabled) => {
+        const list = Array.isArray(tags) ? tags : [];
+        const base = list.filter((item) => item !== tag);
+        return enabled ? [...base, tag] : base;
+    };
+    const handleSelect = (asset, event) => {
+        if (event && (event.metaKey || event.ctrlKey)) {
+            setSelectedIds((current) => current.includes(asset.id)
+                ? current.filter((id) => id !== asset.id)
+                : [...current, asset.id]);
+            lastClickedIdRef.current = asset.id;
+            return;
+        }
+        if (event?.shiftKey && lastClickedIdRef.current != null) {
+            const anchorIndex = filteredAssets.findIndex((item) => item.id === lastClickedIdRef.current);
+            const targetIndex = filteredAssets.findIndex((item) => item.id === asset.id);
+            if (anchorIndex >= 0 && targetIndex >= 0) {
+                const [start, end] = anchorIndex < targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex];
+                const rangeIds = filteredAssets.slice(start, end + 1).map((item) => item.id);
+                setSelectedIds((current) => Array.from(new Set([...current, ...rangeIds])));
+                return;
+            }
+        }
+        setSelectedIds([asset.id]);
+        lastClickedIdRef.current = asset.id;
         setSelectedAsset(asset);
         setNameDraft(asset.name || '');
-        setTagDraft(Array.isArray(asset.tags) ? asset.tags.join(', ') : '');
+        setTagDraft(Array.isArray(asset.tags) ? asset.tags.filter((tag) => !tag.startsWith('__')).join(', ') : '');
         onMediaSelect(asset);
+    };
+    const clearSelection = () => {
+        setSelectedIds([]);
+        lastClickedIdRef.current = null;
+    };
+    const updateAssetTags = async (ids, transform) => {
+        for (const id of ids) {
+            const asset = mediaAssets.find((item) => item.id === id);
+            if (!asset)
+                continue;
+            await db_1.dbService.media.updateAsset({ id, tags: transform(asset.tags) });
+        }
+        await loadMediaAssets();
+        await onMediaAssetsChanged?.();
+    };
+    const handleArchiveSelected = async () => {
+        if (!selectedIds.length)
+            return;
+        try {
+            await updateAssetTags(selectedIds, (tags) => withSystemTag(tags, '__archived', true));
+            onNotify?.('Archived', `${selectedIds.length} asset(s) moved to Archive`, 'success');
+            clearSelection();
+        }
+        catch (error) {
+            onNotify?.('Archive failed', String(error), 'warn');
+        }
+    };
+    const handleTrashSelected = async () => {
+        if (!selectedIds.length)
+            return;
+        try {
+            await updateAssetTags(selectedIds, (tags) => withSystemTag(tags, '__trashed', true));
+            onNotify?.('Moved to Trash', `${selectedIds.length} asset(s) moved to Trash`, 'warn');
+            clearSelection();
+        }
+        catch (error) {
+            onNotify?.('Trash failed', String(error), 'warn');
+        }
+    };
+    const handleRestoreSelected = async () => {
+        if (!selectedIds.length)
+            return;
+        try {
+            await updateAssetTags(selectedIds, (tags) => withSystemTag(withSystemTag(tags, '__trashed', false), '__archived', false));
+            onNotify?.('Restored', `${selectedIds.length} asset(s) restored`, 'success');
+            clearSelection();
+        }
+        catch (error) {
+            onNotify?.('Restore failed', String(error), 'warn');
+        }
+    };
+    const handleDeleteSelectedPermanently = async () => {
+        if (!selectedIds.length)
+            return;
+        try {
+            for (const id of selectedIds)
+                await db_1.dbService.media.deleteAsset(id);
+            await loadMediaAssets();
+            await onMediaAssetsChanged?.();
+            onNotify?.('Deleted', `${selectedIds.length} asset(s) permanently removed`, 'warn');
+            clearSelection();
+        }
+        catch (error) {
+            onNotify?.('Delete failed', String(error), 'warn');
+        }
+    };
+    const handleBulkAddToSchedule = async () => {
+        if (!selectedIds.length)
+            return;
+        try {
+            for (const id of selectedIds) {
+                const asset = mediaAssets.find((item) => item.id === id);
+                if (!asset)
+                    continue;
+                if (onQueueAsset)
+                    await onQueueAsset(asset, getVideoPlaybackSettings());
+                else
+                    await db_1.dbService.schedule.addItem(asset.type === 'image' ? 'image' : 'video', asset.path);
+            }
+            store_1.useStore.setState({ schedule: await db_1.dbService.schedule.getItems() });
+            onNotify?.('Added to playlist', `${selectedIds.length} asset(s) queued`, 'success');
+        }
+        catch (error) {
+            onNotify?.('Could not queue assets', String(error), 'warn');
+        }
     };
     const saveMetadata = async () => {
         if (!selectedAsset)
             return;
-        const tags = tagDraft.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 40);
+        const systemTags = Array.isArray(selectedAsset.tags) ? selectedAsset.tags.filter((tag) => tag.startsWith('__')) : [];
+        const tags = [...tagDraft.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 40), ...systemTags];
         try {
             await db_1.dbService.media.updateAsset({ id: selectedAsset.id, name: nameDraft, tags });
             const updated = { ...selectedAsset, name: nameDraft.trim() || selectedAsset.name, tags };
@@ -317,7 +431,16 @@ const MediaLibrary = ({ mediaType: _initialType, onMediaSelect, onSendToPreview,
         }
     };
     const filteredAssets = mediaAssets
-        .filter(a => !searchQuery || `${a.name || ''} ${Array.isArray(a.tags) ? a.tags.join(' ') : ''}`.toLowerCase().includes(searchQuery.toLowerCase()))
+        .filter(a => {
+        const archived = hasSystemTag(a, '__archived');
+        const trashed = hasSystemTag(a, '__trashed');
+        if (libraryView === 'trash')
+            return trashed;
+        if (libraryView === 'archive')
+            return archived && !trashed;
+        return !archived && !trashed;
+    })
+        .filter(a => !searchQuery || `${a.name || ''} ${Array.isArray(a.tags) ? a.tags.filter((tag) => !tag.startsWith('__')).join(' ') : ''}`.toLowerCase().includes(searchQuery.toLowerCase()))
         .sort((a, b) => sortMode === 'name' ? (a.name || '').localeCompare(b.name || '') : b.id - a.id);
     const selectedOptimization = selectedAsset ? getMediaOptimizationProfile(selectedAsset, previewMetadata) : null;
     const currentFolders = folders.filter(f => f.parent_id === currentFolderId);
@@ -328,11 +451,11 @@ const MediaLibrary = ({ mediaType: _initialType, onMediaSelect, onSendToPreview,
         { key: 'background', label: 'Backgrounds', icon: 'palette' },
         { key: 'loop', label: 'Loops', icon: 'sync' },
     ];
-    return ((0, jsx_runtime_1.jsxs)("div", { className: "workspace-grid workspace-media", children: [(0, jsx_runtime_1.jsxs)("aside", { className: "panel media-filters-panel", children: [(0, jsx_runtime_1.jsx)("div", { className: "media-section-label", children: "Media Assets" }), (0, jsx_runtime_1.jsx)("div", { className: "media-type-list", children: FILTER_ITEMS.map(item => ((0, jsx_runtime_1.jsxs)("button", { className: `media-type-item ${activeFilter === item.key ? 'active' : ''}`, onClick: () => { setActiveFilter(item.key); setCurrentFolderId(null); }, children: [(0, jsx_runtime_1.jsx)("span", { className: "icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: item.icon, size: 15 }) }), item.label] }, item.key))) }), (0, jsx_runtime_1.jsxs)("div", { className: "media-section-label", children: ["Folders", (0, jsx_runtime_1.jsx)("button", { onClick: handleCreateFolder, title: "New Folder", children: "+" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "folder-tree", children: [currentFolderId !== null && ((0, jsx_runtime_1.jsxs)("button", { className: "folder-item", onClick: () => setCurrentFolderId(null), children: [(0, jsx_runtime_1.jsx)("span", { className: "folder-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "chevron", size: 14, className: "back-chevron" }) }), "Back to Root"] })), currentFolders.map(folder => ((0, jsx_runtime_1.jsxs)("button", { className: `folder-item ${currentFolderId === folder.id ? 'active' : ''}`, onClick: () => setCurrentFolderId(folder.id), children: [(0, jsx_runtime_1.jsx)("span", { className: "folder-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "folder", size: 14 }) }), folder.name] }, folder.id)))] }), (0, jsx_runtime_1.jsxs)("div", { className: "media-panel-actions", children: [(0, jsx_runtime_1.jsxs)("button", { className: "live-button full", onClick: handleImport, disabled: isImporting, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "upload", size: 14 }), " ", isImporting ? 'Importing...' : 'Import Media'] }), (0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: handleCreateFolder, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "folder", size: 14 }), " New Folder"] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "media-bottom-links", children: [(0, jsx_runtime_1.jsxs)("button", { className: "media-bottom-link", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "trash", size: 14 }), " Trash"] }), (0, jsx_runtime_1.jsxs)("button", { className: "media-bottom-link", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "folder", size: 14 }), " Archive"] })] })] }), (0, jsx_runtime_1.jsxs)("section", { className: "panel media-content-panel", children: [(0, jsx_runtime_1.jsxs)("div", { className: "media-main-toolbar", children: [(0, jsx_runtime_1.jsx)("input", { className: "search-input", placeholder: "Search assets...", value: searchQuery, onChange: (e) => setSearchQuery(e.target.value) }), (0, jsx_runtime_1.jsxs)("div", { className: "view-toggle-group", children: [(0, jsx_runtime_1.jsx)("button", { className: `view-toggle-btn ${viewMode === 'grid' ? 'active' : ''}`, onClick: () => setViewMode('grid'), children: "\u229E" }), (0, jsx_runtime_1.jsx)("button", { className: `view-toggle-btn ${viewMode === 'list' ? 'active' : ''}`, onClick: () => setViewMode('list'), children: "\u2630" })] }), (0, jsx_runtime_1.jsxs)("select", { className: "sort-select", value: sortMode, onChange: (e) => setSortMode(e.target.value), children: [(0, jsx_runtime_1.jsx)("option", { value: "recent", children: "Sort: Recent" }), (0, jsx_runtime_1.jsx)("option", { value: "name", children: "Sort: Name" })] })] }), viewMode === 'grid' ? ((0, jsx_runtime_1.jsxs)("div", { className: "media-content-grid", children: [currentFolders.map(folder => ((0, jsx_runtime_1.jsxs)("div", { className: "folder-card", onClick: () => setCurrentFolderId(folder.id), children: [(0, jsx_runtime_1.jsx)("span", { className: "folder-icon-lg", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "folder", size: 25 }) }), (0, jsx_runtime_1.jsx)("span", { className: "folder-name", children: folder.name })] }, `f-${folder.id}`))), filteredAssets.map(asset => ((0, jsx_runtime_1.jsxs)("div", { className: `asset-card ${selectedAsset?.id === asset.id ? 'selected' : ''}`, onClick: () => handleSelect(asset), onDoubleClick: () => handleSendToPreview(), children: [(0, jsx_runtime_1.jsx)("div", { className: "asset-card-thumb", children: asset.type === 'image' ? ((0, jsx_runtime_1.jsx)("img", { src: mediaFileUrl(asset.path), alt: asset.name, onLoad: (event) => {
+    return ((0, jsx_runtime_1.jsxs)("div", { className: "workspace-grid workspace-media", children: [(0, jsx_runtime_1.jsxs)("aside", { className: "panel media-filters-panel", children: [(0, jsx_runtime_1.jsx)("div", { className: "media-section-label", children: "Media Assets" }), (0, jsx_runtime_1.jsx)("div", { className: "media-type-list", children: FILTER_ITEMS.map(item => ((0, jsx_runtime_1.jsxs)("button", { className: `media-type-item ${activeFilter === item.key ? 'active' : ''}`, onClick: () => { setActiveFilter(item.key); setCurrentFolderId(null); }, children: [(0, jsx_runtime_1.jsx)("span", { className: "icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: item.icon, size: 15 }) }), item.label] }, item.key))) }), (0, jsx_runtime_1.jsxs)("div", { className: "media-section-label", children: ["Folders", (0, jsx_runtime_1.jsx)("button", { onClick: handleCreateFolder, title: "New Folder", children: "+" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "folder-tree", children: [currentFolderId !== null && ((0, jsx_runtime_1.jsxs)("button", { className: "folder-item", onClick: () => setCurrentFolderId(null), children: [(0, jsx_runtime_1.jsx)("span", { className: "folder-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "chevron", size: 14, className: "back-chevron" }) }), "Back to Root"] })), currentFolders.map(folder => ((0, jsx_runtime_1.jsxs)("button", { className: `folder-item ${currentFolderId === folder.id ? 'active' : ''}`, onClick: () => setCurrentFolderId(folder.id), children: [(0, jsx_runtime_1.jsx)("span", { className: "folder-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "folder", size: 14 }) }), folder.name] }, folder.id)))] }), (0, jsx_runtime_1.jsxs)("div", { className: "media-panel-actions", children: [(0, jsx_runtime_1.jsxs)("button", { className: "live-button full", onClick: handleImport, disabled: isImporting, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "upload", size: 14 }), " ", isImporting ? 'Importing...' : 'Import Media'] }), (0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: handleCreateFolder, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "folder", size: 14 }), " New Folder"] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "media-bottom-links", children: [(0, jsx_runtime_1.jsxs)("button", { className: `media-bottom-link ${libraryView === 'trash' ? 'active' : ''}`, onClick: () => { setLibraryView(libraryView === 'trash' ? 'active' : 'trash'); clearSelection(); }, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "trash", size: 14 }), " Trash"] }), (0, jsx_runtime_1.jsxs)("button", { className: `media-bottom-link ${libraryView === 'archive' ? 'active' : ''}`, onClick: () => { setLibraryView(libraryView === 'archive' ? 'active' : 'archive'); clearSelection(); }, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "folder", size: 14 }), " Archive"] })] })] }), (0, jsx_runtime_1.jsxs)("section", { className: "panel media-content-panel", children: [(0, jsx_runtime_1.jsxs)("div", { className: "media-main-toolbar", children: [(0, jsx_runtime_1.jsx)("input", { className: "search-input", placeholder: "Search assets...", value: searchQuery, onChange: (e) => setSearchQuery(e.target.value) }), (0, jsx_runtime_1.jsxs)("div", { className: "view-toggle-group", children: [(0, jsx_runtime_1.jsx)("button", { className: `view-toggle-btn ${viewMode === 'grid' ? 'active' : ''}`, onClick: () => setViewMode('grid'), children: "\u229E" }), (0, jsx_runtime_1.jsx)("button", { className: `view-toggle-btn ${viewMode === 'list' ? 'active' : ''}`, onClick: () => setViewMode('list'), children: "\u2630" })] }), (0, jsx_runtime_1.jsxs)("select", { className: "sort-select", value: sortMode, onChange: (e) => setSortMode(e.target.value), children: [(0, jsx_runtime_1.jsx)("option", { value: "recent", children: "Sort: Recent" }), (0, jsx_runtime_1.jsx)("option", { value: "name", children: "Sort: Name" })] })] }), selectedIds.length > 1 && ((0, jsx_runtime_1.jsxs)("div", { className: "media-command-bar", children: [(0, jsx_runtime_1.jsxs)("span", { className: "media-command-count", children: [selectedIds.length, " selected"] }), (0, jsx_runtime_1.jsxs)("div", { className: "media-command-actions", children: [libraryView === 'active' && ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("button", { className: "soft-button", onClick: handleBulkAddToSchedule, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "queue", size: 13 }), " Add to Schedule"] }), (0, jsx_runtime_1.jsxs)("button", { className: "soft-button", onClick: handleArchiveSelected, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "folder", size: 13 }), " Archive"] }), (0, jsx_runtime_1.jsxs)("button", { className: "soft-button danger-ghost", onClick: handleTrashSelected, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "trash", size: 13 }), " Trash"] })] })), libraryView !== 'active' && ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("button", { className: "soft-button", onClick: handleRestoreSelected, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "undo", size: 13 }), " Restore"] }), (0, jsx_runtime_1.jsxs)("button", { className: "soft-button danger-ghost", onClick: handleDeleteSelectedPermanently, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "trash", size: 13 }), " Delete Permanently"] })] })), (0, jsx_runtime_1.jsx)("button", { className: "ghost-button", onClick: clearSelection, children: "Clear" })] })] })), viewMode === 'grid' ? ((0, jsx_runtime_1.jsxs)("div", { className: "media-content-grid", children: [currentFolders.map(folder => ((0, jsx_runtime_1.jsxs)("div", { className: "folder-card", onClick: () => setCurrentFolderId(folder.id), children: [(0, jsx_runtime_1.jsx)("span", { className: "folder-icon-lg", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "folder", size: 25 }) }), (0, jsx_runtime_1.jsx)("span", { className: "folder-name", children: folder.name })] }, `f-${folder.id}`))), filteredAssets.map(asset => ((0, jsx_runtime_1.jsxs)("div", { className: `asset-card ${selectedAsset?.id === asset.id ? 'selected' : ''} ${selectedIds.includes(asset.id) ? 'multi-selected' : ''}`, onClick: (event) => handleSelect(asset, event), onDoubleClick: () => handleSendToPreview(), children: [(0, jsx_runtime_1.jsx)("div", { className: "asset-card-thumb", children: asset.type === 'image' ? ((0, jsx_runtime_1.jsx)("img", { src: mediaFileUrl(asset.path), alt: asset.name, onLoad: (event) => {
                                                 const image = event.currentTarget;
                                                 if (selectedAsset?.id === asset.id)
                                                     setPreviewMetadata({ path: asset.path, width: image.naturalWidth, height: image.naturalHeight });
-                                            }, onError: (e) => { e.currentTarget.style.display = 'none'; } })) : ((0, jsx_runtime_1.jsx)("span", { className: "video-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "play", size: 22 }) })) }), (0, jsx_runtime_1.jsxs)("div", { className: "asset-card-name", children: [(0, jsx_runtime_1.jsx)("span", { className: "type-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: asset.type === 'image' ? 'media' : 'play', size: 13 }) }), (asset.name || '').length > 20 ? (asset.name || '').slice(0, 18) + '...' : asset.name] }), Array.isArray(asset.tags) && asset.tags.length > 0 && (0, jsx_runtime_1.jsx)("small", { className: "asset-card-tags", children: asset.tags.slice(0, 2).join(' · ') }), !asset.missing && getMediaOptimizationProfile(asset).flags.length > 0 && (0, jsx_runtime_1.jsx)("small", { className: "asset-card-optimization", children: "Optimization advice" }), asset.missing && (0, jsx_runtime_1.jsx)("small", { className: "asset-card-missing", children: "Missing file" })] }, asset.id))), filteredAssets.length === 0 && currentFolders.length === 0 && ((0, jsx_runtime_1.jsxs)("div", { style: { gridColumn: '1 / -1', textAlign: 'center', padding: 40, color: 'var(--text-muted)' }, children: [(0, jsx_runtime_1.jsx)("div", { style: { fontSize: '2.5rem', marginBottom: 10, opacity: 0.5 }, children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: activeFilter === 'video' ? 'play' : 'media', size: 30 }) }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: '0.85rem', marginBottom: 4 }, children: "No assets yet" }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: '0.72rem' }, children: "Click \"Import Media\" to add files" })] }))] })) : ((0, jsx_runtime_1.jsx)("div", { className: "media-content-list", children: filteredAssets.map(asset => ((0, jsx_runtime_1.jsxs)("div", { className: `media-list-item ${selectedAsset?.id === asset.id ? 'selected' : ''}`, onClick: () => handleSelect(asset), children: [(0, jsx_runtime_1.jsx)("div", { className: "media-list-thumb", children: asset.type === 'image' ? ((0, jsx_runtime_1.jsx)("img", { src: mediaFileUrl(asset.path), alt: asset.name, onError: (e) => { e.currentTarget.style.display = 'none'; } })) : ((0, jsx_runtime_1.jsx)("div", { style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', fontSize: '1rem' }, children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "play", size: 18 }) })) }), (0, jsx_runtime_1.jsxs)("div", { className: "media-list-info", children: [(0, jsx_runtime_1.jsx)("div", { className: "media-list-name", children: asset.name }), (0, jsx_runtime_1.jsxs)("div", { className: "media-list-meta", children: [asset.type, " \u2022 ", asset.path.split('\\').pop()?.split('.').pop()?.toUpperCase(), " ", asset.missing ? '• Missing file' : getMediaOptimizationProfile(asset).flags.length ? '• Optimization advice' : ''] })] })] }, asset.id))) })), (0, jsx_runtime_1.jsxs)("div", { className: "status-bar", children: [(0, jsx_runtime_1.jsx)("span", { className: "status-dot" }), "System Live", (0, jsx_runtime_1.jsx)("span", { style: { opacity: 0.6 }, children: "|" }), filteredAssets.length, " assets \u00B7 ", mediaAssets.filter((asset) => asset.missing).length, " missing"] })] }), (0, jsx_runtime_1.jsxs)("aside", { className: "panel media-inspector", children: [(0, jsx_runtime_1.jsx)("div", { className: "inspector-header", children: (0, jsx_runtime_1.jsx)("h3", { className: "inspector-title", children: "Inspector" }) }), selectedAsset ? ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("div", { className: "asset-preview", children: [selectedAsset.type === 'image' ? ((0, jsx_runtime_1.jsx)("img", { src: mediaFileUrl(selectedAsset.path), alt: selectedAsset.name, onLoad: (event) => {
+                                            }, onError: (e) => { e.currentTarget.style.display = 'none'; } })) : ((0, jsx_runtime_1.jsx)("span", { className: "video-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "play", size: 22 }) })) }), (0, jsx_runtime_1.jsxs)("div", { className: "asset-card-name", children: [(0, jsx_runtime_1.jsx)("span", { className: "type-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: asset.type === 'image' ? 'media' : 'play', size: 13 }) }), (asset.name || '').length > 20 ? (asset.name || '').slice(0, 18) + '...' : asset.name] }), Array.isArray(asset.tags) && asset.tags.length > 0 && (0, jsx_runtime_1.jsx)("small", { className: "asset-card-tags", children: asset.tags.slice(0, 2).join(' · ') }), !asset.missing && getMediaOptimizationProfile(asset).flags.length > 0 && (0, jsx_runtime_1.jsx)("small", { className: "asset-card-optimization", children: "Optimization advice" }), asset.missing && (0, jsx_runtime_1.jsx)("small", { className: "asset-card-missing", children: "Missing file" })] }, asset.id))), filteredAssets.length === 0 && currentFolders.length === 0 && ((0, jsx_runtime_1.jsxs)("div", { style: { gridColumn: '1 / -1', textAlign: 'center', padding: 40, color: 'var(--text-muted)' }, children: [(0, jsx_runtime_1.jsx)("div", { style: { fontSize: '2.5rem', marginBottom: 10, opacity: 0.5 }, children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: activeFilter === 'video' ? 'play' : 'media', size: 30 }) }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: '0.85rem', marginBottom: 4 }, children: "No assets yet" }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: '0.72rem' }, children: "Click \"Import Media\" to add files" })] }))] })) : ((0, jsx_runtime_1.jsxs)("div", { className: "media-content-list", children: [currentFolders.map(folder => ((0, jsx_runtime_1.jsxs)("div", { className: "media-list-item folder-row", onClick: () => setCurrentFolderId(folder.id), children: [(0, jsx_runtime_1.jsx)("div", { className: "media-list-thumb", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "folder", size: 18 }) }), (0, jsx_runtime_1.jsxs)("div", { className: "media-list-info", children: [(0, jsx_runtime_1.jsx)("div", { className: "media-list-name", children: folder.name }), (0, jsx_runtime_1.jsx)("div", { className: "media-list-meta", children: "Folder" })] })] }, `f-${folder.id}`))), filteredAssets.map(asset => ((0, jsx_runtime_1.jsxs)("div", { className: `media-list-item ${selectedAsset?.id === asset.id ? 'selected' : ''} ${selectedIds.includes(asset.id) ? 'multi-selected' : ''}`, onClick: (event) => handleSelect(asset, event), children: [(0, jsx_runtime_1.jsx)("div", { className: "media-list-thumb", children: asset.type === 'image' ? ((0, jsx_runtime_1.jsx)("img", { src: mediaFileUrl(asset.path), alt: asset.name, onError: (e) => { e.currentTarget.style.display = 'none'; } })) : ((0, jsx_runtime_1.jsx)("div", { style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', fontSize: '1rem' }, children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "play", size: 18 }) })) }), (0, jsx_runtime_1.jsxs)("div", { className: "media-list-info", children: [(0, jsx_runtime_1.jsx)("div", { className: "media-list-name", children: asset.name }), (0, jsx_runtime_1.jsxs)("div", { className: "media-list-meta", children: [asset.type, " \u2022 ", asset.path.split('\\').pop()?.split('.').pop()?.toUpperCase(), " ", asset.missing ? '• Missing file' : getMediaOptimizationProfile(asset).flags.length ? '• Optimization advice' : ''] })] })] }, asset.id)))] })), (0, jsx_runtime_1.jsxs)("div", { className: "status-bar", children: [(0, jsx_runtime_1.jsx)("span", { className: "status-dot" }), libraryView === 'trash' ? 'Trash' : libraryView === 'archive' ? 'Archive' : 'System Live', (0, jsx_runtime_1.jsx)("span", { style: { opacity: 0.6 }, children: "|" }), filteredAssets.length, " assets \u00B7 ", mediaAssets.filter((asset) => asset.missing).length, " missing"] })] }), (0, jsx_runtime_1.jsxs)("aside", { className: "panel media-inspector", children: [(0, jsx_runtime_1.jsx)("div", { className: "inspector-header", children: (0, jsx_runtime_1.jsx)("h3", { className: "inspector-title", children: "Inspector" }) }), selectedAsset ? ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("div", { className: "asset-preview", children: [selectedAsset.type === 'image' ? ((0, jsx_runtime_1.jsx)("img", { src: mediaFileUrl(selectedAsset.path), alt: selectedAsset.name, onLoad: (event) => {
                                             const image = event.currentTarget;
                                             setPreviewMetadata({ path: selectedAsset.path, width: image.naturalWidth, height: image.naturalHeight });
                                         }, onError: (e) => { e.currentTarget.style.display = 'none'; } }, selectedAsset.path)) : ((0, jsx_runtime_1.jsx)("video", { ref: videoPreviewRef, src: mediaFileUrl(selectedAsset.path), autoPlay: true, loop: videoLoop, muted: videoMuted, playsInline: true, style: { width: '100%', height: '100%', objectFit: 'cover' }, onLoadedMetadata: (event) => {

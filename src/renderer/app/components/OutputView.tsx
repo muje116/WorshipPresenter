@@ -27,6 +27,11 @@ type State = {
   role?: string
   stageLayout?: StageDisplayLayout
   look?: OutputLook
+  geometry?: {
+    aspectRatio?: '16:9' | '4:3' | '21:9' | 'FREE'
+    overscanPercent?: number
+    resolution?: string
+  }
   stage?: {
     currentText?: string
     chords?: string
@@ -760,12 +765,34 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
     || (has('alerts') && Boolean(state.alertText?.trim()))
     || (has('alerts') && Boolean(state.alertImagePath?.trim()))
 
+  const geometry = state.geometry
+  const overscan = Math.max(0, Math.min(20, Number(geometry?.overscanPercent) || 0))
+  const geometryRatio = geometry?.aspectRatio && geometry.aspectRatio !== 'FREE' ? geometry.aspectRatio : null
+  const geometryRatioValue = geometryRatio === '4:3' ? 4 / 3 : geometryRatio === '21:9' ? 21 / 9 : geometryRatio === '16:9' ? 16 / 9 : null
+  const overscanScale = overscan > 0 ? ` scale(${1 + overscan / 100})` : ''
+
   return (
     <div
       data-testid="output-root"
-      style={{
+      data-aspect-ratio={geometryRatio || 'FREE'}
+      style={geometryRatioValue ? {
+        position: 'absolute',
+        top: '50%',
+        left: '50%',
+        width: `min(100vw, calc(100vh * ${geometryRatioValue}))`,
+        height: `min(100vh, calc(100vw / ${geometryRatioValue}))`,
+        transform: `translate(-50%, -50%)${overscanScale}`,
+        backgroundColor: bgColor,
+        color: textColor,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden'
+      } : {
         height: '100vh',
         width: '100%',
+        transform: overscan > 0 ? `scale(${1 + overscan / 100})` : undefined,
+        transformOrigin: 'center',
         backgroundColor: bgColor,
         color: textColor,
         display: 'flex',

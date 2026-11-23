@@ -67,6 +67,8 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   const setCurrentSlide = useStore((state) => state.setCurrentSlide)
   const setLiveSlide = useStore((state) => state.setLiveSlide)
   const liveSlide = useStore((state) => state.liveSlide)
+  const theme = useStore((state) => state.theme)
+  const setTheme = useStore((state) => state.setTheme)
 
   const [translations, setTranslations] = useState<Translation[]>([])
   const [selectedTranslation, setSelectedTranslation] = useState<string>('')
@@ -95,6 +97,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   const [ntExpanded, setNtExpanded] = useState(false)
   const [toast, setToast] = useState<{ title: string; detail?: string } | null>(null)
   const [pendingVerseNumber, setPendingVerseNumber] = useState<number | null>(null)
+  const [showThemeEditor, setShowThemeEditor] = useState(false)
   const chapterRequestRef = React.useRef(0)
   const verseRequestRef = React.useRef(0)
   const secondVerseRequestRef = React.useRef(0)
@@ -502,6 +505,36 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
       setToast({ title: 'Added to schedule', detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` })
     } catch (error) {
       console.error('Failed to add to schedule:', error)
+    }
+  }
+
+  const copyVerse = async () => {
+    if (!selectedVerse) return
+    try {
+      const context = getVerseContext(selectedVerse)
+      const text = `"${selectedVerse.text}" — ${context.book} ${context.chapter}:${selectedVerse.verse} (${selectedTranslation.toUpperCase()})`
+      await navigator.clipboard.writeText(text)
+      setToast({ title: 'Copied to clipboard', detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` })
+    } catch (error) {
+      console.error('Failed to copy verse:', error)
+      setToast({ title: 'Copy failed', detail: 'Could not access clipboard' })
+    }
+  }
+
+  const shareVerse = async () => {
+    if (!selectedVerse) return
+    try {
+      const context = getVerseContext(selectedVerse)
+      const text = `"${selectedVerse.text}" — ${context.book} ${context.chapter}:${selectedVerse.verse} (${selectedTranslation.toUpperCase()})`
+      if (navigator.share) {
+        await navigator.share({ title: `${context.book} ${context.chapter}:${selectedVerse.verse}`, text })
+        setToast({ title: 'Shared', detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` })
+      } else {
+        await navigator.clipboard.writeText(text)
+        setToast({ title: 'Copied to clipboard', detail: 'Share text copied — paste to share' })
+      }
+    } catch (error) {
+      console.error('Failed to share verse:', error)
     }
   }
 
@@ -948,9 +981,43 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
 
             <div className="inspector-actions">
               <div className="inspector-button-row">
-                <button className="ghost-button" onClick={() => {}}>Edit Theme</button>
-                <button className="ghost-button" onClick={() => {}}>Share</button>
+                <button className="ghost-button" onClick={copyVerse}>
+                  <AppIcon name="copy" size={14} /> Copy
+                </button>
+                <button className="ghost-button" onClick={shareVerse}>
+                  <AppIcon name="share" size={14} /> Share
+                </button>
+                <button className={`ghost-button ${showThemeEditor ? 'active' : ''}`} onClick={() => setShowThemeEditor((open) => !open)}>
+                  <AppIcon name="palette" size={14} /> Edit Theme
+                </button>
               </div>
+
+              {showThemeEditor && (
+                <div className="scripture-theme-editor">
+                  <label>Font Size ({theme.fontSize})</label>
+                  <input
+                    type="range"
+                    min={28}
+                    max={90}
+                    value={theme.fontSize}
+                    onChange={(event) => setTheme({ ...theme, fontSize: Number(event.target.value) })}
+                  />
+                  <div className="scripture-theme-colors">
+                    <label>Text <input type="color" value={theme.color} onChange={(event) => setTheme({ ...theme, color: event.target.value })} /></label>
+                    <label>Background <input type="color" value={theme.bg} onChange={(event) => setTheme({ ...theme, bg: event.target.value })} /></label>
+                  </div>
+                  <div className="scripture-theme-colors">
+                    <label>Align
+                      <select className="input" value={theme.textAlign || 'center'} onChange={(event) => setTheme({ ...theme, textAlign: event.target.value as 'left' | 'center' | 'right' })}>
+                        <option value="left">Left</option>
+                        <option value="center">Center</option>
+                        <option value="right">Right</option>
+                      </select>
+                    </label>
+                  </div>
+                  <small>Theme changes apply to the next verse you send to the projector.</small>
+                </div>
+              )}
 
               <button className="send-projector-btn" onClick={sendToProjector}>
                 <AppIcon name="send" size={15} /> Send to Projector
@@ -981,8 +1048,22 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
             </div>
 
             <div className="projection-preview">
-              <div className="preview-text">{selectedVerse.text.slice(0, 80)}{selectedVerse.text.length > 80 ? '...' : ''}</div>
-              <span className="preview-label">Preview</span>
+              <div className="preview-text">
+                {selectedVerse.text.slice(0, 80)}{selectedVerse.text.length > 80 ? '...' : ''}
+                {dualMode && secondTranslation && secondTranslation !== selectedTranslation && (() => {
+                  const secondary = secondVerses.find((item) => item.verse === selectedVerse.verse)
+                  if (!secondary?.text) return null
+                  return (
+                    <>
+                      <br />
+                      <span style={{ opacity: 0.75, fontSize: '0.9em' }}>
+                        {secondTranslation.toUpperCase()}: {secondary.text.slice(0, 80)}{secondary.text.length > 80 ? '...' : ''}
+                      </span>
+                    </>
+                  )
+                })()}
+              </div>
+              <span className="preview-label">Preview{dualMode && secondTranslation ? ' · Dual' : ''}</span>
             </div>
           </>
         ) : (

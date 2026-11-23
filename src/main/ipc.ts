@@ -412,7 +412,7 @@ export function setupIPC() {
 
   ipcMain.handle('outputs.getConfigs', async () => getOutputConfigs())
 
-  ipcMain.handle('outputs.saveConfig', async (_ev, config: { id: number; name?: string; role?: string; resolution?: string; active?: boolean; displayId?: number | null }) =>
+  ipcMain.handle('outputs.saveConfig', async (_ev, config: { id: number; name?: string; role?: string; resolution?: string; active?: boolean; displayId?: number | null; aspectRatio?: string; overscanPercent?: number }) =>
     trackSharedEdit('Update output configuration', () => saveOutputConfig(config), ['show_outputs']))
 
   ipcMain.handle('looks.getAll', async (_ev, projectId?: number) => getProjectLooks(Number(projectId || 1)))

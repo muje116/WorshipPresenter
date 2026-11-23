@@ -768,7 +768,7 @@
   var require_react_dom_production = __commonJS({
     "node_modules/react-dom/cjs/react-dom.production.js"(exports) {
       "use strict";
-      var React14 = require_react();
+      var React15 = require_react();
       function formatProdErrorMessage(code) {
         var url = "https://react.dev/errors/" + code;
         if (1 < arguments.length) {
@@ -808,7 +808,7 @@
           implementation
         };
       }
-      var ReactSharedInternals = React14.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+      var ReactSharedInternals = React15.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
       function getCrossOriginStringAs(as, input) {
         if ("font" === as) return "";
         if ("string" === typeof input)
@@ -944,7 +944,7 @@
     "node_modules/react-dom/cjs/react-dom-client.production.js"(exports) {
       "use strict";
       var Scheduler = require_scheduler();
-      var React14 = require_react();
+      var React15 = require_react();
       var ReactDOM = require_react_dom();
       function formatProdErrorMessage(code) {
         var url = "https://react.dev/errors/" + code;
@@ -1135,7 +1135,7 @@
         return null;
       }
       var isArrayImpl = Array.isArray;
-      var ReactSharedInternals = React14.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+      var ReactSharedInternals = React15.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
       var ReactDOMSharedInternals = ReactDOM.__DOM_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
       var sharedNotPendingObject = {
         pending: false,
@@ -12581,7 +12581,7 @@
           0 === i && attemptExplicitHydrationTarget(target);
         }
       };
-      var isomorphicReactPackageVersion$jscomp$inline_1840 = React14.version;
+      var isomorphicReactPackageVersion$jscomp$inline_1840 = React15.version;
       if ("19.2.5" !== isomorphicReactPackageVersion$jscomp$inline_1840)
         throw Error(
           formatProdErrorMessage(
@@ -12749,7 +12749,7 @@
   });
 
   // src/renderer/app/index.tsx
-  var import_react13 = __toESM(require_react());
+  var import_react14 = __toESM(require_react());
   var import_client = __toESM(require_client());
 
   // node_modules/zustand/esm/vanilla.mjs
@@ -14740,13 +14740,34 @@
     const layers = perOutLook.layers || ["background", "media", "slide_content"];
     const has = (layer) => layers.includes(layer);
     const hasVisibleProductionOverlay = has("announcements") && Boolean(state.announcementText?.trim()) || has("announcements") && Boolean(state.announcementImagePath?.trim()) || has("props_overlays") && Boolean(state.propsText?.trim()) || has("props_overlays") && Boolean(state.propsImagePath?.trim()) || has("lower_thirds") && Boolean(state.lowerThirdText?.trim()) || has("lower_thirds") && Boolean(state.lowerThirdImagePath?.trim()) || has("alerts") && Boolean(state.alertText?.trim()) || has("alerts") && Boolean(state.alertImagePath?.trim());
+    const geometry = state.geometry;
+    const overscan = Math.max(0, Math.min(20, Number(geometry?.overscanPercent) || 0));
+    const geometryRatio = geometry?.aspectRatio && geometry.aspectRatio !== "FREE" ? geometry.aspectRatio : null;
+    const geometryRatioValue = geometryRatio === "4:3" ? 4 / 3 : geometryRatio === "21:9" ? 21 / 9 : geometryRatio === "16:9" ? 16 / 9 : null;
+    const overscanScale = overscan > 0 ? ` scale(${1 + overscan / 100})` : "";
     return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
       "div",
       {
         "data-testid": "output-root",
-        style: {
+        "data-aspect-ratio": geometryRatio || "FREE",
+        style: geometryRatioValue ? {
+          position: "absolute",
+          top: "50%",
+          left: "50%",
+          width: `min(100vw, calc(100vh * ${geometryRatioValue}))`,
+          height: `min(100vh, calc(100vw / ${geometryRatioValue}))`,
+          transform: `translate(-50%, -50%)${overscanScale}`,
+          backgroundColor: bgColor,
+          color: textColor,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden"
+        } : {
           height: "100vh",
           width: "100%",
+          transform: overscan > 0 ? `scale(${1 + overscan / 100})` : void 0,
+          transformOrigin: "center",
           backgroundColor: bgColor,
           color: textColor,
           display: "flex",
@@ -15039,6 +15060,16 @@
     globe: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("circle", { cx: "12", cy: "12", r: "9" }),
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("path", { d: "M3 12h18M12 3c2.2 2.5 3.2 5.5 3.2 9s-1 6.5-3.2 9c-2.2-2.5-3.2-5.5-3.2-9S9.8 5.5 12 3Z" })
+    ] }),
+    copy: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("rect", { x: "8", y: "8", width: "12", height: "12", rx: "2" }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("path", { d: "M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" })
+    ] }),
+    share: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("circle", { cx: "18", cy: "5", r: "3" }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("circle", { cx: "6", cy: "12", r: "3" }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("circle", { cx: "18", cy: "19", r: "3" }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("path", { d: "M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" })
     ] })
   };
   var AppIcon = ({
@@ -15071,8 +15102,12 @@
     ] })
   ] });
   var Chip = ({ children, className = "" }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: `chip ${className}`.trim(), children });
-  var MediaCard = ({ title, subtitle, active, onClick }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("article", { className: `media-card ${active ? "live" : ""}`, onClick, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "media-thumb", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: title.slice(0, 1).toUpperCase() }) }),
+  var MediaCard = ({ title, subtitle, active, onClick, thumbnail, badge, overlay }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("article", { className: `media-card ${active ? "live" : ""}`, onClick, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "media-thumb", children: [
+      thumbnail ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("img", { src: thumbnail, alt: "", loading: "lazy" }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: title.slice(0, 1).toUpperCase() }),
+      badge ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "media-card-badge", children: badge }) : null,
+      overlay ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "asset-card-overlay", children: overlay }) : null
+    ] }),
     /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "media-meta", children: [
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("strong", { children: title }),
       subtitle ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("small", { children: subtitle }) : null
@@ -15169,6 +15204,8 @@
     const setCurrentSlide = useStore2((state) => state.setCurrentSlide);
     const setLiveSlide = useStore2((state) => state.setLiveSlide);
     const liveSlide = useStore2((state) => state.liveSlide);
+    const theme = useStore2((state) => state.theme);
+    const setTheme = useStore2((state) => state.setTheme);
     const [translations, setTranslations] = (0, import_react5.useState)([]);
     const [selectedTranslation, setSelectedTranslation] = (0, import_react5.useState)("");
     const [secondTranslation, setSecondTranslation] = (0, import_react5.useState)("");
@@ -15196,6 +15233,7 @@
     const [ntExpanded, setNtExpanded] = (0, import_react5.useState)(false);
     const [toast, setToast] = (0, import_react5.useState)(null);
     const [pendingVerseNumber, setPendingVerseNumber] = (0, import_react5.useState)(null);
+    const [showThemeEditor, setShowThemeEditor] = (0, import_react5.useState)(false);
     const chapterRequestRef = import_react5.default.useRef(0);
     const verseRequestRef = import_react5.default.useRef(0);
     const secondVerseRequestRef = import_react5.default.useRef(0);
@@ -15564,6 +15602,34 @@
         setToast({ title: "Added to schedule", detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` });
       } catch (error) {
         console.error("Failed to add to schedule:", error);
+      }
+    };
+    const copyVerse = async () => {
+      if (!selectedVerse) return;
+      try {
+        const context = getVerseContext(selectedVerse);
+        const text = `"${selectedVerse.text}" \u2014 ${context.book} ${context.chapter}:${selectedVerse.verse} (${selectedTranslation.toUpperCase()})`;
+        await navigator.clipboard.writeText(text);
+        setToast({ title: "Copied to clipboard", detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` });
+      } catch (error) {
+        console.error("Failed to copy verse:", error);
+        setToast({ title: "Copy failed", detail: "Could not access clipboard" });
+      }
+    };
+    const shareVerse = async () => {
+      if (!selectedVerse) return;
+      try {
+        const context = getVerseContext(selectedVerse);
+        const text = `"${selectedVerse.text}" \u2014 ${context.book} ${context.chapter}:${selectedVerse.verse} (${selectedTranslation.toUpperCase()})`;
+        if (navigator.share) {
+          await navigator.share({ title: `${context.book} ${context.chapter}:${selectedVerse.verse}`, text });
+          setToast({ title: "Shared", detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` });
+        } else {
+          await navigator.clipboard.writeText(text);
+          setToast({ title: "Copied to clipboard", detail: "Share text copied \u2014 paste to share" });
+        }
+      } catch (error) {
+        console.error("Failed to share verse:", error);
       }
     };
     const collectionItemFromVerse = (verse, context = getVerseContext(verse)) => {
@@ -16040,10 +16106,54 @@
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-actions", children: [
             /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-button-row", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "ghost-button", onClick: () => {
-              }, children: "Edit Theme" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "ghost-button", onClick: () => {
-              }, children: "Share" })
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "ghost-button", onClick: copyVerse, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "copy", size: 14 }),
+                " Copy"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "ghost-button", onClick: shareVerse, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "share", size: 14 }),
+                " Share"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: `ghost-button ${showThemeEditor ? "active" : ""}`, onClick: () => setShowThemeEditor((open) => !open), children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "palette", size: 14 }),
+                " Edit Theme"
+              ] })
+            ] }),
+            showThemeEditor && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-theme-editor", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                "Font Size (",
+                theme.fontSize,
+                ")"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                "input",
+                {
+                  type: "range",
+                  min: 28,
+                  max: 90,
+                  value: theme.fontSize,
+                  onChange: (event) => setTheme({ ...theme, fontSize: Number(event.target.value) })
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-theme-colors", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                  "Text ",
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "color", value: theme.color, onChange: (event) => setTheme({ ...theme, color: event.target.value }) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                  "Background ",
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "color", value: theme.bg, onChange: (event) => setTheme({ ...theme, bg: event.target.value }) })
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "scripture-theme-colors", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                "Align",
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("select", { className: "input", value: theme.textAlign || "center", onChange: (event) => setTheme({ ...theme, textAlign: event.target.value }), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "left", children: "Left" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "center", children: "Center" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "right", children: "Right" })
+                ] })
+              ] }) }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "Theme changes apply to the next verse you send to the projector." })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "send-projector-btn", onClick: sendToProjector, children: [
               /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "send", size: 15 }),
@@ -16075,9 +16185,25 @@
           /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "projection-preview", children: [
             /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "preview-text", children: [
               selectedVerse.text.slice(0, 80),
-              selectedVerse.text.length > 80 ? "..." : ""
+              selectedVerse.text.length > 80 ? "..." : "",
+              dualMode && secondTranslation && secondTranslation !== selectedTranslation && (() => {
+                const secondary = secondVerses.find((item) => item.verse === selectedVerse.verse);
+                if (!secondary?.text) return null;
+                return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("br", {}),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { opacity: 0.75, fontSize: "0.9em" }, children: [
+                    secondTranslation.toUpperCase(),
+                    ": ",
+                    secondary.text.slice(0, 80),
+                    secondary.text.length > 80 ? "..." : ""
+                  ] })
+                ] });
+              })()
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "preview-label", children: "Preview" })
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { className: "preview-label", children: [
+              "Preview",
+              dualMode && secondTranslation ? " \xB7 Dual" : ""
+            ] })
           ] })
         ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { padding: 24, textAlign: "center", color: "var(--text-muted)", fontSize: "0.82rem" }, children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: "2rem", marginBottom: 8 }, children: "\u{1F4D6}" }),
@@ -16151,6 +16277,9 @@
     const videoPreviewRef = import_react6.default.useRef(null);
     const [nameDraft, setNameDraft] = (0, import_react6.useState)("");
     const [tagDraft, setTagDraft] = (0, import_react6.useState)("");
+    const [libraryView, setLibraryView] = (0, import_react6.useState)("active");
+    const [selectedIds, setSelectedIds] = (0, import_react6.useState)([]);
+    const lastClickedIdRef = import_react6.default.useRef(null);
     (0, import_react6.useEffect)(() => {
       loadMediaAssets();
       loadFolders();
@@ -16271,15 +16400,109 @@
         console.error("Failed to delete media:", error);
       }
     };
-    const handleSelect = (asset) => {
+    const hasSystemTag = (asset, tag) => Array.isArray(asset.tags) && asset.tags.includes(tag);
+    const withSystemTag = (tags, tag, enabled) => {
+      const list = Array.isArray(tags) ? tags : [];
+      const base = list.filter((item) => item !== tag);
+      return enabled ? [...base, tag] : base;
+    };
+    const handleSelect = (asset, event) => {
+      if (event && (event.metaKey || event.ctrlKey)) {
+        setSelectedIds((current) => current.includes(asset.id) ? current.filter((id) => id !== asset.id) : [...current, asset.id]);
+        lastClickedIdRef.current = asset.id;
+        return;
+      }
+      if (event?.shiftKey && lastClickedIdRef.current != null) {
+        const anchorIndex = filteredAssets.findIndex((item) => item.id === lastClickedIdRef.current);
+        const targetIndex = filteredAssets.findIndex((item) => item.id === asset.id);
+        if (anchorIndex >= 0 && targetIndex >= 0) {
+          const [start, end] = anchorIndex < targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex];
+          const rangeIds = filteredAssets.slice(start, end + 1).map((item) => item.id);
+          setSelectedIds((current) => Array.from(/* @__PURE__ */ new Set([...current, ...rangeIds])));
+          return;
+        }
+      }
+      setSelectedIds([asset.id]);
+      lastClickedIdRef.current = asset.id;
       setSelectedAsset(asset);
       setNameDraft(asset.name || "");
-      setTagDraft(Array.isArray(asset.tags) ? asset.tags.join(", ") : "");
+      setTagDraft(Array.isArray(asset.tags) ? asset.tags.filter((tag) => !tag.startsWith("__")).join(", ") : "");
       onMediaSelect(asset);
+    };
+    const clearSelection = () => {
+      setSelectedIds([]);
+      lastClickedIdRef.current = null;
+    };
+    const updateAssetTags = async (ids, transform) => {
+      for (const id of ids) {
+        const asset = mediaAssets.find((item) => item.id === id);
+        if (!asset) continue;
+        await dbService.media.updateAsset({ id, tags: transform(asset.tags) });
+      }
+      await loadMediaAssets();
+      await onMediaAssetsChanged?.();
+    };
+    const handleArchiveSelected = async () => {
+      if (!selectedIds.length) return;
+      try {
+        await updateAssetTags(selectedIds, (tags) => withSystemTag(tags, "__archived", true));
+        onNotify?.("Archived", `${selectedIds.length} asset(s) moved to Archive`, "success");
+        clearSelection();
+      } catch (error) {
+        onNotify?.("Archive failed", String(error), "warn");
+      }
+    };
+    const handleTrashSelected = async () => {
+      if (!selectedIds.length) return;
+      try {
+        await updateAssetTags(selectedIds, (tags) => withSystemTag(tags, "__trashed", true));
+        onNotify?.("Moved to Trash", `${selectedIds.length} asset(s) moved to Trash`, "warn");
+        clearSelection();
+      } catch (error) {
+        onNotify?.("Trash failed", String(error), "warn");
+      }
+    };
+    const handleRestoreSelected = async () => {
+      if (!selectedIds.length) return;
+      try {
+        await updateAssetTags(selectedIds, (tags) => withSystemTag(withSystemTag(tags, "__trashed", false), "__archived", false));
+        onNotify?.("Restored", `${selectedIds.length} asset(s) restored`, "success");
+        clearSelection();
+      } catch (error) {
+        onNotify?.("Restore failed", String(error), "warn");
+      }
+    };
+    const handleDeleteSelectedPermanently = async () => {
+      if (!selectedIds.length) return;
+      try {
+        for (const id of selectedIds) await dbService.media.deleteAsset(id);
+        await loadMediaAssets();
+        await onMediaAssetsChanged?.();
+        onNotify?.("Deleted", `${selectedIds.length} asset(s) permanently removed`, "warn");
+        clearSelection();
+      } catch (error) {
+        onNotify?.("Delete failed", String(error), "warn");
+      }
+    };
+    const handleBulkAddToSchedule = async () => {
+      if (!selectedIds.length) return;
+      try {
+        for (const id of selectedIds) {
+          const asset = mediaAssets.find((item) => item.id === id);
+          if (!asset) continue;
+          if (onQueueAsset) await onQueueAsset(asset, getVideoPlaybackSettings());
+          else await dbService.schedule.addItem(asset.type === "image" ? "image" : "video", asset.path);
+        }
+        useStore2.setState({ schedule: await dbService.schedule.getItems() });
+        onNotify?.("Added to playlist", `${selectedIds.length} asset(s) queued`, "success");
+      } catch (error) {
+        onNotify?.("Could not queue assets", String(error), "warn");
+      }
     };
     const saveMetadata = async () => {
       if (!selectedAsset) return;
-      const tags = tagDraft.split(",").map((tag) => tag.trim()).filter(Boolean).slice(0, 40);
+      const systemTags = Array.isArray(selectedAsset.tags) ? selectedAsset.tags.filter((tag) => tag.startsWith("__")) : [];
+      const tags = [...tagDraft.split(",").map((tag) => tag.trim()).filter(Boolean).slice(0, 40), ...systemTags];
       try {
         await dbService.media.updateAsset({ id: selectedAsset.id, name: nameDraft, tags });
         const updated = { ...selectedAsset, name: nameDraft.trim() || selectedAsset.name, tags };
@@ -16342,7 +16565,13 @@
         console.error("Failed to add to schedule:", error);
       }
     };
-    const filteredAssets = mediaAssets.filter((a) => !searchQuery || `${a.name || ""} ${Array.isArray(a.tags) ? a.tags.join(" ") : ""}`.toLowerCase().includes(searchQuery.toLowerCase())).sort((a, b) => sortMode === "name" ? (a.name || "").localeCompare(b.name || "") : b.id - a.id);
+    const filteredAssets = mediaAssets.filter((a) => {
+      const archived = hasSystemTag(a, "__archived");
+      const trashed = hasSystemTag(a, "__trashed");
+      if (libraryView === "trash") return trashed;
+      if (libraryView === "archive") return archived && !trashed;
+      return !archived && !trashed;
+    }).filter((a) => !searchQuery || `${a.name || ""} ${Array.isArray(a.tags) ? a.tags.filter((tag) => !tag.startsWith("__")).join(" ") : ""}`.toLowerCase().includes(searchQuery.toLowerCase())).sort((a, b) => sortMode === "name" ? (a.name || "").localeCompare(b.name || "") : b.id - a.id);
     const selectedOptimization = selectedAsset ? getMediaOptimizationProfile(selectedAsset, previewMetadata) : null;
     const currentFolders = folders.filter((f) => f.parent_id === currentFolderId);
     const FILTER_ITEMS = [
@@ -16396,14 +16625,34 @@
           ] })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-bottom-links", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { className: "media-bottom-link", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "trash", size: 14 }),
-            " Trash"
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { className: "media-bottom-link", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "folder", size: 14 }),
-            " Archive"
-          ] })
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+            "button",
+            {
+              className: `media-bottom-link ${libraryView === "trash" ? "active" : ""}`,
+              onClick: () => {
+                setLibraryView(libraryView === "trash" ? "active" : "trash");
+                clearSelection();
+              },
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "trash", size: 14 }),
+                " Trash"
+              ]
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+            "button",
+            {
+              className: `media-bottom-link ${libraryView === "archive" ? "active" : ""}`,
+              onClick: () => {
+                setLibraryView(libraryView === "archive" ? "active" : "archive");
+                clearSelection();
+              },
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "folder", size: 14 }),
+                " Archive"
+              ]
+            }
+          )
         ] })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("section", { className: "panel media-content-panel", children: [
@@ -16426,6 +16675,39 @@
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "name", children: "Sort: Name" })
           ] })
         ] }),
+        selectedIds.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-command-bar", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "media-command-count", children: [
+            selectedIds.length,
+            " selected"
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-command-actions", children: [
+            libraryView === "active" && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { className: "soft-button", onClick: handleBulkAddToSchedule, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "queue", size: 13 }),
+                " Add to Schedule"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { className: "soft-button", onClick: handleArchiveSelected, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "folder", size: 13 }),
+                " Archive"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { className: "soft-button danger-ghost", onClick: handleTrashSelected, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "trash", size: 13 }),
+                " Trash"
+              ] })
+            ] }),
+            libraryView !== "active" && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { className: "soft-button", onClick: handleRestoreSelected, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "undo", size: 13 }),
+                " Restore"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { className: "soft-button danger-ghost", onClick: handleDeleteSelectedPermanently, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "trash", size: 13 }),
+                " Delete Permanently"
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { className: "ghost-button", onClick: clearSelection, children: "Clear" })
+          ] })
+        ] }),
         viewMode === "grid" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-content-grid", children: [
           currentFolders.map((folder) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "folder-card", onClick: () => setCurrentFolderId(folder.id), children: [
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "folder-icon-lg", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "folder", size: 25 }) }),
@@ -16434,8 +16716,8 @@
           filteredAssets.map((asset) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
             "div",
             {
-              className: `asset-card ${selectedAsset?.id === asset.id ? "selected" : ""}`,
-              onClick: () => handleSelect(asset),
+              className: `asset-card ${selectedAsset?.id === asset.id ? "selected" : ""} ${selectedIds.includes(asset.id) ? "multi-selected" : ""}`,
+              onClick: (event) => handleSelect(asset, event),
               onDoubleClick: () => handleSendToPreview(),
               children: [
                 /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "asset-card-thumb", children: asset.type === "image" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
@@ -16468,24 +16750,41 @@
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: "0.85rem", marginBottom: 4 }, children: "No assets yet" }),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: "0.72rem" }, children: 'Click "Import Media" to add files' })
           ] })
-        ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-content-list", children: filteredAssets.map((asset) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: `media-list-item ${selectedAsset?.id === asset.id ? "selected" : ""}`, onClick: () => handleSelect(asset), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-list-thumb", children: asset.type === "image" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("img", { src: mediaFileUrl(asset.path), alt: asset.name, onError: (e) => {
-            e.currentTarget.style.display = "none";
-          } }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { display: "flex", alignItems: "center", justifyContent: "center", height: "100%", fontSize: "1rem" }, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "play", size: 18 }) }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-list-info", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-list-name", children: asset.name }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-list-meta", children: [
-              asset.type,
-              " \u2022 ",
-              asset.path.split("\\").pop()?.split(".").pop()?.toUpperCase(),
-              " ",
-              asset.missing ? "\u2022 Missing file" : getMediaOptimizationProfile(asset).flags.length ? "\u2022 Optimization advice" : ""
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-content-list", children: [
+          currentFolders.map((folder) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-list-item folder-row", onClick: () => setCurrentFolderId(folder.id), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-list-thumb", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "folder", size: 18 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-list-info", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-list-name", children: folder.name }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-list-meta", children: "Folder" })
             ] })
-          ] })
-        ] }, asset.id)) }),
+          ] }, `f-${folder.id}`)),
+          filteredAssets.map((asset) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+            "div",
+            {
+              className: `media-list-item ${selectedAsset?.id === asset.id ? "selected" : ""} ${selectedIds.includes(asset.id) ? "multi-selected" : ""}`,
+              onClick: (event) => handleSelect(asset, event),
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-list-thumb", children: asset.type === "image" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("img", { src: mediaFileUrl(asset.path), alt: asset.name, onError: (e) => {
+                  e.currentTarget.style.display = "none";
+                } }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { display: "flex", alignItems: "center", justifyContent: "center", height: "100%", fontSize: "1rem" }, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "play", size: 18 }) }) }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-list-info", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-list-name", children: asset.name }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-list-meta", children: [
+                    asset.type,
+                    " \u2022 ",
+                    asset.path.split("\\").pop()?.split(".").pop()?.toUpperCase(),
+                    " ",
+                    asset.missing ? "\u2022 Missing file" : getMediaOptimizationProfile(asset).flags.length ? "\u2022 Optimization advice" : ""
+                  ] })
+                ] })
+              ]
+            },
+            asset.id
+          ))
+        ] }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "status-bar", children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "status-dot" }),
-          "System Live",
+          libraryView === "trash" ? "Trash" : libraryView === "archive" ? "Archive" : "System Live",
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { opacity: 0.6 }, children: "|" }),
           filteredAssets.length,
           " assets \xB7 ",
@@ -16953,6 +17252,9 @@
   }) => {
     const [outputWindowList, setOutputWindowList] = import_react7.default.useState(activeOutputWindows);
     const [healthNow, setHealthNow] = import_react7.default.useState(Date.now());
+    const [consoleTab, setConsoleTab] = import_react7.default.useState("live");
+    const liveStartedAtRef = import_react7.default.useRef(null);
+    const [liveElapsed, setLiveElapsed] = import_react7.default.useState(0);
     const [overlayDrafts, setOverlayDrafts] = import_react7.default.useState(productionOverlays);
     const [propsImageDraft, setPropsImageDraft] = import_react7.default.useState(productionOverlays.propsImagePath);
     const [lowerThirdImageDraft, setLowerThirdImageDraft] = import_react7.default.useState(productionOverlays.lowerThirdImagePath);
@@ -17006,6 +17308,37 @@
       backgroundSize: "cover",
       color: theme.color
     };
+    import_react7.default.useEffect(() => {
+      if (!isOnAir) {
+        liveStartedAtRef.current = null;
+        setLiveElapsed(0);
+        return;
+      }
+      if (liveStartedAtRef.current == null) liveStartedAtRef.current = Date.now();
+      const tick = () => setLiveElapsed(Math.max(0, Math.floor((Date.now() - (liveStartedAtRef.current || Date.now())) / 1e3)));
+      tick();
+      const timer = window.setInterval(tick, 1e3);
+      return () => window.clearInterval(timer);
+    }, [isOnAir]);
+    const formatElapsed = (totalSeconds) => {
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor(totalSeconds % 3600 / 60);
+      const seconds = totalSeconds % 60;
+      return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}` : `${minutes}:${String(seconds).padStart(2, "0")}`;
+    };
+    const liveHasVideo = Boolean(liveScene && liveScene.layers.some((layer) => layer.elements.some((element) => element.type === "video")));
+    const sendMediaAction = (action, seconds) => {
+      try {
+        void window?.worship?.outputs?.actions?.media?.(action, seconds);
+      } catch {
+      }
+    };
+    const focusConsoleTab = (tab) => {
+      setConsoleTab(tab);
+      const targetId = tab === "stage" ? "console-output-matrix" : `monitor-${tab}`;
+      const element = document.getElementById(targetId);
+      element?.scrollIntoView?.({ behavior: "smooth", block: tab === "stage" ? "start" : "center" });
+    };
     const queueItems = schedule.slice(0, 4);
     const queueFallback = !queueItems.length && currentSlide ? [{ id: -1, type: "Current slide", content: currentSlide }] : queueItems;
     const output1 = outputConfigs.find((output) => output.id === 1);
@@ -17048,7 +17381,8 @@
                       " ",
                       /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: "\u2022" }),
                       " ",
-                      index === 0 ? "Current" : index === 1 ? "Next" : "Upcoming"
+                      index === 0 ? "Current" : index === 1 ? "Next" : "Upcoming",
+                      index === 0 && isOnAir ? ` \xB7 ${formatElapsed(liveElapsed)} on air` : ""
                     ] }),
                     item.cueId != null && videoPreloadByCue[item.cueId] && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: `cue-video-preload ${videoPreloadByCue[item.cueId].state}`, title: `Upcoming video: ${videoPreloadByCue[item.cueId].state}${videoPreloadByCue[item.cueId].state === "loading" ? ` \xB7 ${videoPreloadByCue[item.cueId].progress}% buffered` : ""}`, children: [
                       /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "cue-video-preload-dot" }),
@@ -17086,22 +17420,29 @@
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "panel-eyebrow", children: "LIVE PRODUCTION" }),
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("h1", { children: "Presentation console" })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "stage-heading-meta", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "monitor", size: 14 }),
-                  " Output 1 \xB7 ",
-                  output1?.resolution || "1920x1080",
-                  " \xB7 ",
-                  formatType(output1?.role || "extended")
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "console-heading-right", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "console-tabs", role: "tablist", "aria-label": "Console monitors", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { role: "tab", "aria-selected": consoleTab === "preview", className: `console-tab ${consoleTab === "preview" ? "active" : ""}`, onClick: () => focusConsoleTab("preview"), children: "Preview" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { role: "tab", "aria-selected": consoleTab === "live", className: `console-tab ${consoleTab === "live" ? "active" : ""}`, onClick: () => focusConsoleTab("live"), children: "Live" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { role: "tab", "aria-selected": consoleTab === "stage", className: `console-tab ${consoleTab === "stage" ? "active" : ""}`, onClick: () => focusConsoleTab("stage"), children: "Stage Display" })
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "clock", size: 14 }),
-                  " Ready"
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "stage-heading-meta", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "monitor", size: 14 }),
+                    " Output 1 \xB7 ",
+                    output1?.resolution || "1920x1080",
+                    " \xB7 ",
+                    formatType(output1?.role || "extended")
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "clock", size: 14 }),
+                    " Ready"
+                  ] })
                 ] })
               ] })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "monitor-grid", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(Panel, { className: "monitor preview-monitor", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(Panel, { id: "monitor-preview", className: `monitor preview-monitor ${consoleTab === "preview" ? "monitor-focused" : ""}`, children: [
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "monitor-header", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "monitor-label-group", children: [
                     /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "monitor-status-dot preview" }),
@@ -17175,7 +17516,7 @@
                   ] })
                 ] })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(Panel, { className: `monitor live ${isOnAir ? "is-on-air" : ""}`, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(Panel, { id: "monitor-live", className: `monitor live ${isOnAir ? "is-on-air" : ""} ${consoleTab === "live" ? "monitor-focused" : ""}`, children: [
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "monitor-header", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "monitor-label-group", children: [
                     /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "monitor-status-dot live" }),
@@ -17185,6 +17526,7 @@
                     ] })
                   ] }),
                   /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "monitor-actions", children: [
+                    isOnAir && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "live-running-timer", "aria-label": "Live elapsed time", children: formatElapsed(liveElapsed) }),
                     /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "monitor-output-label", children: [
                       "OUTPUT 2 \xB7 ",
                       formatType(output2?.role || "extended")
@@ -17211,7 +17553,13 @@
                       "aria-label": "Live slide content"
                     }
                   ),
-                  liveScene && liveScene.title === liveSlide && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(SceneRenderer, { scene: liveScene, look: looks[2] }, `${liveScene.id ?? "draft"}-${liveScene.cueId ?? ""}`)
+                  liveScene && liveScene.title === liveSlide && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(SceneRenderer, { scene: liveScene, look: looks[2] }, `${liveScene.id ?? "draft"}-${liveScene.cueId ?? ""}`),
+                  isOnAir && liveHasVideo && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "media-transport-overlay", role: "group", "aria-label": "Live media transport", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { onClick: () => sendMediaAction("play"), title: "Play", children: "\u25B6" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { onClick: () => sendMediaAction("pause"), title: "Pause", children: "\u275A\u275A" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { onClick: () => sendMediaAction("stop"), title: "Stop", children: "\u25A0" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { onClick: () => sendMediaAction("seek", 0), title: "Restart", children: "\u27F2" })
+                  ] })
                 ] })
               ] })
             ] }),
@@ -17393,7 +17741,7 @@
                 ] })
               ] })
             ] }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(Panel, { className: "output-preview-panel", style: { minHeight: paneSizes.consoleBottom }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(Panel, { id: "console-output-matrix", className: "output-preview-panel", style: { minHeight: paneSizes.consoleBottom }, children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(SectionHeader, { title: "Output Preview Matrix", meta: "Secondary windows" }),
               /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "output-preview-grid", children: [
                 OUTPUT_IDS.map((id) => {
@@ -17457,67 +17805,154 @@
   };
 
   // src/renderer/app/components/LibraryWorkspace.tsx
+  var import_react8 = __toESM(require_react());
   var import_jsx_runtime8 = __toESM(require_jsx_runtime());
+  var mediaFileUrl2 = (value) => {
+    if (/^(https?:|file:)/i.test(value)) return value;
+    const normalized = value.replace(/\\/g, "/");
+    return encodeURI(normalized.startsWith("/") ? `file://${normalized}` : `file:///${normalized}`);
+  };
+  var CATEGORY_META = [
+    { key: "songs", label: "Songs", icon: "library" },
+    { key: "bibles", label: "Bibles", icon: "scripture" },
+    { key: "media", label: "Media", icon: "media" },
+    { key: "videos", label: "Videos", icon: "play" },
+    { key: "backgrounds", label: "Backgrounds", icon: "palette" }
+  ];
   var LibraryWorkspace = ({
     songs,
     filteredSongs,
     selectedSongId,
     mediaAssets,
+    bibleCount,
     songSearchQuery,
     librarySort,
     libraryViewMode,
+    isOnAir,
+    liveMediaPath,
     onSearchChange,
     onSortChange,
     onViewModeChange,
     onSelectSong,
     onAddSong,
     onImportSongs,
+    onImportMedia,
+    onOpenMediaWorkspace,
     onRenameSong,
     onDeleteSong
   }) => {
+    const [category, setCategory] = (0, import_react8.useState)("songs");
+    const videoAssets = (0, import_react8.useMemo)(() => mediaAssets.filter((item) => item.type === "video"), [mediaAssets]);
+    const imageAssets = (0, import_react8.useMemo)(() => mediaAssets.filter((item) => item.type === "image"), [mediaAssets]);
+    const mediaCount = mediaAssets.length;
+    const categoryCount = (key) => {
+      switch (key) {
+        case "songs":
+          return String(songs.length);
+        case "bibles":
+          return String(bibleCount);
+        case "media":
+          return mediaCount ? String(mediaCount) : "\u2014";
+        case "videos":
+          return String(videoAssets.length);
+        case "backgrounds":
+          return String(imageAssets.length);
+      }
+    };
+    const categoryAssets = (0, import_react8.useMemo)(() => {
+      switch (category) {
+        case "videos":
+          return videoAssets;
+        case "backgrounds":
+          return imageAssets;
+        case "media":
+          return mediaAssets;
+        default:
+          return [];
+      }
+    }, [category, mediaAssets, videoAssets, imageAssets]);
+    const isMediaCategory = category !== "songs" && category !== "bibles";
+    const handleCategoryClick = (key) => {
+      setCategory(key);
+    };
+    const renderMediaGrid = () => {
+      if (categoryAssets.length === 0) {
+        return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-empty-state", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "media", size: 40 }),
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("h3", { children: [
+            "No ",
+            category === "videos" ? "videos" : category === "backgrounds" ? "backgrounds" : "media",
+            " yet"
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { children: "Import images and videos to use as backgrounds and media cues." }),
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "soft-button", onClick: onImportMedia, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "upload", size: 14 }),
+            " Import Media"
+          ] })
+        ] });
+      }
+      return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "bento-grid", children: categoryAssets.map((asset) => {
+        const isLive = Boolean(isOnAir && liveMediaPath && asset.path === liveMediaPath);
+        const thumb = asset.type === "image" ? mediaFileUrl2(asset.path) : void 0;
+        return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "library-song-entry", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+          MediaCard,
+          {
+            title: asset.name || asset.path.split(/[\\/]/).pop() || "Untitled",
+            subtitle: `${asset.type}${isLive ? " \xB7 On air" : ""}`,
+            thumbnail: thumb,
+            badge: isLive ? "LIVE" : void 0,
+            active: isLive,
+            onClick: onOpenMediaWorkspace,
+            overlay: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+              "button",
+              {
+                className: "soft-button",
+                onClick: (event) => {
+                  event.stopPropagation();
+                  onOpenMediaWorkspace();
+                },
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "external", size: 13 }),
+                  " Open"
+                ]
+              }
+            )
+          }
+        ) }, asset.id);
+      }) });
+    };
+    const renderBibleCount = () => /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-empty-state", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "scripture", size: 40 }),
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("h3", { children: [
+        bibleCount,
+        " translation",
+        bibleCount !== 1 ? "s" : "",
+        " available"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { children: "Open the Scripture workspace to browse, search, and project Bible passages." })
+    ] });
     return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "workspace-grid workspace-library", children: [
       /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Panel, { className: "library-filters", children: [
         /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-sidebar-heading", children: [
           /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "panel-eyebrow", children: "BROWSE CONTENT" }),
           /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("h2", { children: "Content Library" })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "filter-list", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "filter-item active", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "filter-item-label", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "library", size: 15 }),
-              " Songs"
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: songs.length })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "filter-item", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "filter-item-label", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "scripture", size: 15 }),
-              " Bibles"
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: "2" })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "filter-item", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "filter-item-label", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "media", size: 15 }),
-              " Media"
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: "\u2014" })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "filter-item", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "filter-item-label", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "play", size: 15 }),
-              " Videos"
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: mediaAssets.filter((item) => item.type === "video").length })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "filter-item", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "filter-item-label", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "palette", size: 15 }),
-              " Backgrounds"
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: mediaAssets.filter((item) => item.type === "image").length })
-          ] })
-        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "filter-list", children: CATEGORY_META.map(({ key, label, icon }) => /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+          "button",
+          {
+            className: `filter-item ${category === key ? "active" : ""}`,
+            onClick: () => handleCategoryClick(key),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "filter-item-label", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: icon, size: 15 }),
+                " ",
+                label
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: categoryCount(key) })
+            ]
+          },
+          key
+        )) }),
         /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "library-filter-divider" }),
         /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "library-sidebar-heading compact", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "panel-eyebrow", children: "TAGS" }) }),
         /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "chip-group", children: ["Worship", "Uplifting", "Sermon", "Announcements", "Instrumental", "Easter"].map((tag) => /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Chip, { children: tag }, tag)) }),
@@ -17527,113 +17962,137 @@
         ] })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Panel, { className: "library-grid-panel", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-toolbar", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-title-block", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "panel-eyebrow", children: "SONGS / ALL SONGS" }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("h2", { children: "Song Library" }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("p", { children: [
-              filteredSongs.length,
-              " arrangements ",
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: "\u2022" }),
-              " ",
-              songs.length,
-              " total"
-            ] })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "toolbar-inline", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("label", { className: "input-with-icon", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "search", size: 15 }),
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
-                "input",
+        category === "songs" && /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-toolbar", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-title-block", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "panel-eyebrow", children: "SONGS / ALL SONGS" }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("h2", { children: "Song Library" }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("p", { children: [
+                filteredSongs.length,
+                " arrangements ",
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: "\u2022" }),
+                " ",
+                songs.length,
+                " total"
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "toolbar-inline", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("label", { className: "input-with-icon", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "search", size: 15 }),
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                  "input",
+                  {
+                    value: songSearchQuery,
+                    onChange: (event) => onSearchChange(event.target.value),
+                    placeholder: "Search songs or lyrics...",
+                    className: "input",
+                    "aria-label": "Search songs or lyrics"
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "soft-button", onClick: onImportSongs, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "upload", size: 14 }),
+                " Import Songs"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+                "select",
                 {
-                  value: songSearchQuery,
-                  onChange: (event) => onSearchChange(event.target.value),
-                  placeholder: "Search songs or lyrics...",
                   className: "input",
-                  "aria-label": "Search songs or lyrics"
-                }
-              )
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "soft-button", onClick: onImportSongs, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "upload", size: 14 }),
-              " Import Songs"
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
-              "select",
-              {
-                className: "input",
-                style: { width: 130 },
-                value: librarySort,
-                onChange: (event) => onSortChange(event.target.value),
-                children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("option", { value: "name", children: "Sort: Name" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("option", { value: "sections", children: "Sort: Sections" })
-                ]
-              }
-            ),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "view-toggle-group", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
-                "button",
-                {
-                  className: `view-toggle-btn ${libraryViewMode === "grid" ? "active" : ""}`,
-                  onClick: () => onViewModeChange("grid"),
-                  title: "Grid view",
-                  children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "grid", size: 15 })
+                  style: { width: 130 },
+                  value: librarySort,
+                  onChange: (event) => onSortChange(event.target.value),
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("option", { value: "name", children: "Sort: Name" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("option", { value: "sections", children: "Sort: Sections" })
+                  ]
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
-                "button",
-                {
-                  className: `view-toggle-btn ${libraryViewMode === "list" ? "active" : ""}`,
-                  onClick: () => onViewModeChange("list"),
-                  title: "List view",
-                  children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "list", size: 15 })
-                }
-              )
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "live-button", onClick: onAddSong, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "plus", size: 14 }),
-              " Add Song"
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "view-toggle-group", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                  "button",
+                  {
+                    className: `view-toggle-btn ${libraryViewMode === "grid" ? "active" : ""}`,
+                    onClick: () => onViewModeChange("grid"),
+                    title: "Grid view",
+                    children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "grid", size: 15 })
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                  "button",
+                  {
+                    className: `view-toggle-btn ${libraryViewMode === "list" ? "active" : ""}`,
+                    onClick: () => onViewModeChange("list"),
+                    title: "List view",
+                    children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "list", size: 15 })
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "live-button", onClick: onAddSong, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "plus", size: 14 }),
+                " Add Song"
+              ] })
             ] })
-          ] })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: libraryViewMode === "grid" ? "bento-grid" : "library-list", children: filteredSongs.map((song) => /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-song-entry", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
-            MediaCard,
-            {
-              title: song.title || "Untitled Song",
-              subtitle: `${song.sections.length} sections`,
-              active: song.id === selectedSongId,
-              onClick: () => onSelectSong(song.id)
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-song-actions", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
-              "button",
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: libraryViewMode === "grid" ? "bento-grid" : "library-list", children: filteredSongs.map((song) => /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-song-entry", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+              MediaCard,
               {
-                className: "soft-button",
-                onClick: () => onRenameSong(song),
-                title: "Rename song",
-                children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "editor", size: 13 }),
-                  "Rename"
-                ]
+                title: song.title || "Untitled Song",
+                subtitle: `${song.sections.length} sections`,
+                active: song.id === selectedSongId,
+                onClick: () => onSelectSong(song.id)
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
-              "button",
-              {
-                className: "soft-button danger-ghost",
-                onClick: () => onDeleteSong(song),
-                title: "Delete song",
-                children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "trash", size: 13 }),
-                  "Delete"
-                ]
-              }
-            )
-          ] })
-        ] }, song.id)) })
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-song-actions", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+                "button",
+                {
+                  className: "soft-button",
+                  onClick: () => onRenameSong(song),
+                  title: "Rename song",
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "editor", size: 13 }),
+                    "Rename"
+                  ]
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+                "button",
+                {
+                  className: "soft-button danger-ghost",
+                  onClick: () => onDeleteSong(song),
+                  title: "Delete song",
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "trash", size: 13 }),
+                    "Delete"
+                  ]
+                }
+              )
+            ] })
+          ] }, song.id)) })
+        ] }),
+        category === "bibles" && renderBibleCount(),
+        isMediaCategory && /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-toolbar", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-title-block", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "panel-eyebrow", children: [
+                "MEDIA / ",
+                category.toUpperCase()
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("h2", { children: category === "videos" ? "Videos" : category === "backgrounds" ? "Backgrounds" : "All Media" }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("p", { children: [
+                categoryAssets.length,
+                " asset",
+                categoryAssets.length !== 1 ? "s" : ""
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "toolbar-inline", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "soft-button", onClick: onImportMedia, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "upload", size: 14 }),
+              " Import Media"
+            ] }) })
+          ] }),
+          renderMediaGrid()
+        ] })
       ] })
     ] });
   };
@@ -17693,7 +18152,9 @@
     onUndo,
     onRedo,
     stripChordMarkup: stripChordMarkup2,
-    onNotify
+    onNotify,
+    isOnAir = false,
+    onApplyToCurrentServiceItem
   }) => {
     const backgroundAssets = mediaAssets.filter((asset) => asset.type === "image" && asset.path);
     const toFileUrl2 = (value) => {
@@ -17822,7 +18283,10 @@
                   "aria-label": "Song slide preview"
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "live-pill stage", children: "Live View" })
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: `live-pill stage${isOnAir ? " on-air" : ""}`, children: isOnAir ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "live-dot" }),
+                " ON AIR"
+              ] }) : "Preview" })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "stage-toolbar", children: [
               /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { className: "stage-label", children: [
@@ -18123,6 +18587,10 @@
                   /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(AppIcon, { name: "send", size: 14 }),
                   " Send Live"
                 ] }),
+                onApplyToCurrentServiceItem && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("button", { className: "soft-button full", onClick: onApplyToCurrentServiceItem, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(AppIcon, { name: "sync", size: 14 }),
+                  " Apply to Service Item"
+                ] }),
                 /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("button", { className: "template-button", onClick: onSaveTemplate, children: [
                   /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(AppIcon, { name: "palette", size: 14 }),
                   " Save as Template"
@@ -18136,7 +18604,7 @@
   };
 
   // src/renderer/app/components/SceneDesigner.tsx
-  var import_react8 = __toESM(require_react());
+  var import_react9 = __toESM(require_react());
   var import_jsx_runtime10 = __toESM(require_jsx_runtime());
   var DEFAULT_CANVAS = { width: 1920, height: 1080 };
   var ELEMENT_TYPES = [
@@ -18193,31 +18661,31 @@
     return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value) ? value : fallback;
   };
   var SceneDesigner = ({ projectId, cues }) => {
-    const [scenes, setScenes] = import_react8.default.useState([]);
-    const [templates, setTemplates] = import_react8.default.useState([]);
-    const [scene, setScene] = import_react8.default.useState(null);
-    const [selectedSceneId, setSelectedSceneId] = import_react8.default.useState(null);
-    const [selectedElementId, setSelectedElementId] = import_react8.default.useState(null);
-    const [selectedElementIds, setSelectedElementIds] = import_react8.default.useState([]);
-    const [selectedLayerIndex, setSelectedLayerIndex] = import_react8.default.useState(0);
-    const [selectedCueId, setSelectedCueId] = import_react8.default.useState(cues[0]?.id ?? null);
-    const [dragSession, setDragSession] = import_react8.default.useState(null);
-    const [undoStack, setUndoStack] = import_react8.default.useState([]);
-    const [redoStack, setRedoStack] = import_react8.default.useState([]);
-    const [projectHistory, setProjectHistory] = import_react8.default.useState({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null });
-    const [busy, setBusy] = import_react8.default.useState(false);
-    const [status2, setStatus] = import_react8.default.useState("");
-    const [templateUpdateReview, setTemplateUpdateReview] = import_react8.default.useState(null);
-    const canvasRef = import_react8.default.useRef(null);
-    const sceneRef = import_react8.default.useRef(null);
-    const persistedSceneJson = import_react8.default.useRef(null);
+    const [scenes, setScenes] = import_react9.default.useState([]);
+    const [templates, setTemplates] = import_react9.default.useState([]);
+    const [scene, setScene] = import_react9.default.useState(null);
+    const [selectedSceneId, setSelectedSceneId] = import_react9.default.useState(null);
+    const [selectedElementId, setSelectedElementId] = import_react9.default.useState(null);
+    const [selectedElementIds, setSelectedElementIds] = import_react9.default.useState([]);
+    const [selectedLayerIndex, setSelectedLayerIndex] = import_react9.default.useState(0);
+    const [selectedCueId, setSelectedCueId] = import_react9.default.useState(cues[0]?.id ?? null);
+    const [dragSession, setDragSession] = import_react9.default.useState(null);
+    const [undoStack, setUndoStack] = import_react9.default.useState([]);
+    const [redoStack, setRedoStack] = import_react9.default.useState([]);
+    const [projectHistory, setProjectHistory] = import_react9.default.useState({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null });
+    const [busy, setBusy] = import_react9.default.useState(false);
+    const [status2, setStatus] = import_react9.default.useState("");
+    const [templateUpdateReview, setTemplateUpdateReview] = import_react9.default.useState(null);
+    const canvasRef = import_react9.default.useRef(null);
+    const sceneRef = import_react9.default.useRef(null);
+    const persistedSceneJson = import_react9.default.useRef(null);
     const selectedElement = scene?.layers[selectedLayerIndex]?.elements.find((element) => element.id === selectedElementId) || null;
     const hasUnsavedSceneChanges = Boolean(scene && selectedSceneId != null && persistedSceneJson.current !== JSON.stringify(scene));
     const replaceScene = (next) => {
       sceneRef.current = next;
       setScene(next);
     };
-    const refreshScenes = import_react8.default.useCallback(async () => {
+    const refreshScenes = import_react9.default.useCallback(async () => {
       if (!projectId) {
         setScenes([]);
         setProjectHistory({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null });
@@ -18237,7 +18705,7 @@
         setStatus(String(error));
       }
     }, [projectId]);
-    import_react8.default.useEffect(() => {
+    import_react9.default.useEffect(() => {
       replaceScene(null);
       persistedSceneJson.current = null;
       setUndoStack([]);
@@ -18247,7 +18715,7 @@
       setSelectedCueId(cues[0]?.id ?? null);
       void refreshScenes();
     }, [projectId, refreshScenes]);
-    import_react8.default.useEffect(() => {
+    import_react9.default.useEffect(() => {
       if (selectedSceneId == null) return;
       let cancelled = false;
       presentationService.getScene(selectedSceneId).then((loaded) => {
@@ -18331,7 +18799,7 @@
       if (dragSession && sceneRef.current !== dragSession.before) replaceScene(dragSession.before);
       setDragSession(null);
     };
-    import_react8.default.useEffect(() => {
+    import_react9.default.useEffect(() => {
       const handleUndoKeys = (event) => {
         const target = event.target;
         if (target?.matches('input, textarea, select, [contenteditable="true"]')) return;
@@ -19525,7 +19993,7 @@
   };
 
   // src/renderer/app/components/AutomationWorkspace.tsx
-  var import_react9 = __toESM(require_react());
+  var import_react10 = __toESM(require_react());
 
   // src/renderer/app/services/midiInput.ts
   var access = null;
@@ -19721,37 +20189,37 @@
     return action.value == null || action.value === "" ? label : `${label}: ${String(action.value)}`;
   };
   var AutomationWorkspace = ({ projectId, cues, onRun, onTimerChange }) => {
-    const [macros, setMacros] = import_react9.default.useState([]);
-    const [timers, setTimers] = import_react9.default.useState([]);
-    const [selectedTimerId, setSelectedTimerId] = import_react9.default.useState(null);
-    const [timerName, setTimerName] = import_react9.default.useState("New Timer");
-    const [timerMode, setTimerMode] = import_react9.default.useState("countdown");
-    const [timerSeconds, setTimerSeconds] = import_react9.default.useState(300);
-    const [timerBusy, setTimerBusy] = import_react9.default.useState(false);
-    const [timerMessage, setTimerMessage] = import_react9.default.useState("");
-    const [selectedId, setSelectedId] = import_react9.default.useState(null);
-    const [name, setName] = import_react9.default.useState("New Macro");
-    const [actions, setActions] = import_react9.default.useState([]);
-    const [busy, setBusy] = import_react9.default.useState(false);
-    const [message, setMessage] = import_react9.default.useState("");
-    const [oscInputConfig, setOscInputConfig] = import_react9.default.useState(INITIAL_OSC_INPUT_CONFIG);
-    const [oscInputStatus, setOscInputStatus] = import_react9.default.useState({ enabled: false, active: false, port: 8001, host: "127.0.0.1", mappingCount: 0 });
-    const [oscInputBusy, setOscInputBusy] = import_react9.default.useState(false);
-    const [oscInputMessage, setOscInputMessage] = import_react9.default.useState("");
-    const [oscFeedbackBusy, setOscFeedbackBusy] = import_react9.default.useState(false);
-    const [oscFeedbackMessage, setOscFeedbackMessage] = import_react9.default.useState("");
-    const [midiInputConfig, setMidiInputConfig] = import_react9.default.useState(INITIAL_MIDI_INPUT_CONFIG);
-    const [midiInputDevices, setMidiInputDevices] = import_react9.default.useState([]);
-    const [midiInputStatus, setMidiInputStatus] = import_react9.default.useState(() => getMidiInputStatus());
-    const [midiInputBusy, setMidiInputBusy] = import_react9.default.useState(false);
-    const [midiInputMessage, setMidiInputMessage] = import_react9.default.useState("");
+    const [macros, setMacros] = import_react10.default.useState([]);
+    const [timers, setTimers] = import_react10.default.useState([]);
+    const [selectedTimerId, setSelectedTimerId] = import_react10.default.useState(null);
+    const [timerName, setTimerName] = import_react10.default.useState("New Timer");
+    const [timerMode, setTimerMode] = import_react10.default.useState("countdown");
+    const [timerSeconds, setTimerSeconds] = import_react10.default.useState(300);
+    const [timerBusy, setTimerBusy] = import_react10.default.useState(false);
+    const [timerMessage, setTimerMessage] = import_react10.default.useState("");
+    const [selectedId, setSelectedId] = import_react10.default.useState(null);
+    const [name, setName] = import_react10.default.useState("New Macro");
+    const [actions, setActions] = import_react10.default.useState([]);
+    const [busy, setBusy] = import_react10.default.useState(false);
+    const [message, setMessage] = import_react10.default.useState("");
+    const [oscInputConfig, setOscInputConfig] = import_react10.default.useState(INITIAL_OSC_INPUT_CONFIG);
+    const [oscInputStatus, setOscInputStatus] = import_react10.default.useState({ enabled: false, active: false, port: 8001, host: "127.0.0.1", mappingCount: 0 });
+    const [oscInputBusy, setOscInputBusy] = import_react10.default.useState(false);
+    const [oscInputMessage, setOscInputMessage] = import_react10.default.useState("");
+    const [oscFeedbackBusy, setOscFeedbackBusy] = import_react10.default.useState(false);
+    const [oscFeedbackMessage, setOscFeedbackMessage] = import_react10.default.useState("");
+    const [midiInputConfig, setMidiInputConfig] = import_react10.default.useState(INITIAL_MIDI_INPUT_CONFIG);
+    const [midiInputDevices, setMidiInputDevices] = import_react10.default.useState([]);
+    const [midiInputStatus, setMidiInputStatus] = import_react10.default.useState(() => getMidiInputStatus());
+    const [midiInputBusy, setMidiInputBusy] = import_react10.default.useState(false);
+    const [midiInputMessage, setMidiInputMessage] = import_react10.default.useState("");
     const selectedMacro = macros.find((item) => item.id === selectedId);
     const selectedTimer = timers.find((item) => item.id === selectedTimerId);
     const activeTimer = timers.find((item) => item.active);
     const updateAction = (index, patch) => {
       setActions((current) => current.map((item, i) => i === index ? { ...item, ...patch } : item));
     };
-    const refresh = import_react9.default.useCallback(async () => {
+    const refresh = import_react10.default.useCallback(async () => {
       if (!projectId) {
         setMacros([]);
         return;
@@ -19764,7 +20232,7 @@
         setMessage(String(error));
       }
     }, [projectId]);
-    import_react9.default.useEffect(() => {
+    import_react10.default.useEffect(() => {
       setSelectedId(null);
       setName("New Macro");
       setActions([]);
@@ -19774,7 +20242,7 @@
       setTimerSeconds(300);
       void refresh();
     }, [projectId, refresh]);
-    import_react9.default.useEffect(() => {
+    import_react10.default.useEffect(() => {
       let cancelled = false;
       Promise.all([window.worship.devices.getOscInputConfig(), window.worship.devices.getOscInputStatus()]).then(([config, status2]) => {
         if (cancelled) return;
@@ -19787,7 +20255,7 @@
         cancelled = true;
       };
     }, []);
-    import_react9.default.useEffect(() => {
+    import_react10.default.useEffect(() => {
       let cancelled = false;
       const unsubscribe = subscribeMidiInputStatus((status2) => {
         if (!cancelled) setMidiInputStatus(status2);
@@ -20372,7 +20840,7 @@
   };
 
   // src/renderer/app/components/SettingsWorkspace.tsx
-  var import_react10 = __toESM(require_react());
+  var import_react11 = __toESM(require_react());
   var import_jsx_runtime12 = __toESM(require_jsx_runtime());
   var LAYERS = ["background", "media", "slide_content", "props_overlays", "announcements", "lower_thirds", "live_video", "alerts"];
   var LAYER_META = {
@@ -20449,14 +20917,14 @@
     onUpdateShortcutBinding,
     onRefreshSharedData
   }) => {
-    const [activeSettingsSection, setActiveSettingsSection] = import_react10.default.useState("display");
-    const [remotePort, setRemotePort] = import_react10.default.useState(remoteStatus.port || 9090);
-    const [remoteLanEnabled, setRemoteLanEnabled] = import_react10.default.useState(remoteStatus.lanEnabled);
-    const [recordingShortcut, setRecordingShortcut] = import_react10.default.useState(null);
-    const [shortcutError, setShortcutError] = import_react10.default.useState("");
-    const [sharedHistory, setSharedHistory] = import_react10.default.useState({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null });
-    const [sharedHistoryBusy, setSharedHistoryBusy] = import_react10.default.useState(false);
-    const refreshSharedHistory = import_react10.default.useCallback(async () => {
+    const [activeSettingsSection, setActiveSettingsSection] = import_react11.default.useState("display");
+    const [remotePort, setRemotePort] = import_react11.default.useState(remoteStatus.port || 9090);
+    const [remoteLanEnabled, setRemoteLanEnabled] = import_react11.default.useState(remoteStatus.lanEnabled);
+    const [recordingShortcut, setRecordingShortcut] = import_react11.default.useState(null);
+    const [shortcutError, setShortcutError] = import_react11.default.useState("");
+    const [sharedHistory, setSharedHistory] = import_react11.default.useState({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null });
+    const [sharedHistoryBusy, setSharedHistoryBusy] = import_react11.default.useState(false);
+    const refreshSharedHistory = import_react11.default.useCallback(async () => {
       try {
         const status2 = await window.worship?.sharedHistory?.getStatus?.();
         if (status2) setSharedHistory(status2);
@@ -20464,7 +20932,7 @@
         onNotify("Could not load edit history", String(error), "warn");
       }
     }, [onNotify]);
-    import_react10.default.useEffect(() => {
+    import_react11.default.useEffect(() => {
       void refreshSharedHistory();
     }, [refreshSharedHistory]);
     const applySharedHistory = async (direction) => {
@@ -20487,7 +20955,7 @@
         setSharedHistoryBusy(false);
       }
     };
-    import_react10.default.useEffect(() => {
+    import_react11.default.useEffect(() => {
       setRemotePort(remoteStatus.port || 9090);
       setRemoteLanEnabled(remoteStatus.lanEnabled);
     }, [remoteStatus.port, remoteStatus.lanEnabled, remoteStatus.enabled]);
@@ -21550,14 +22018,14 @@
   ] });
 
   // src/renderer/app/components/CommandPalette.tsx
-  var import_react11 = __toESM(require_react());
+  var import_react12 = __toESM(require_react());
   var import_jsx_runtime14 = __toESM(require_jsx_runtime());
   var CommandPalette = ({ commands, onClose }) => {
-    const [query, setQuery] = import_react11.default.useState("");
-    const [selected, setSelected] = import_react11.default.useState(0);
-    const inputRef = import_react11.default.useRef(null);
-    const listRef = import_react11.default.useRef(null);
-    const filtered = import_react11.default.useMemo(() => {
+    const [query, setQuery] = import_react12.default.useState("");
+    const [selected, setSelected] = import_react12.default.useState(0);
+    const inputRef = import_react12.default.useRef(null);
+    const listRef = import_react12.default.useRef(null);
+    const filtered = import_react12.default.useMemo(() => {
       const q = query.toLowerCase().trim();
       if (!q) return commands.filter((cmd) => !cmd.searchOnly);
       const terms = q.split(/\s+/).filter(Boolean);
@@ -21566,13 +22034,13 @@
         return terms.every((term) => hay.includes(term));
       });
     }, [commands, query]);
-    import_react11.default.useEffect(() => {
+    import_react12.default.useEffect(() => {
       setSelected(0);
     }, [query]);
-    import_react11.default.useEffect(() => {
+    import_react12.default.useEffect(() => {
       inputRef.current?.focus();
     }, []);
-    import_react11.default.useEffect(() => {
+    import_react12.default.useEffect(() => {
       const el = listRef.current?.querySelector(`[data-idx="${selected}"]`);
       el?.scrollIntoView({ block: "nearest" });
     }, [selected]);
@@ -21594,7 +22062,7 @@
         onClose();
       }
     };
-    const grouped = import_react11.default.useMemo(() => {
+    const grouped = import_react12.default.useMemo(() => {
       const map = /* @__PURE__ */ new Map();
       filtered.forEach((cmd, idx) => {
         const cat = cmd.category ?? "General";
@@ -21663,26 +22131,26 @@
   };
 
   // src/renderer/app/components/Dialog.tsx
-  var import_react12 = __toESM(require_react());
+  var import_react13 = __toESM(require_react());
   var import_jsx_runtime15 = __toESM(require_jsx_runtime());
-  var DialogContext = import_react12.default.createContext(null);
+  var DialogContext = import_react13.default.createContext(null);
   var useDialog = () => {
-    const ctx = import_react12.default.useContext(DialogContext);
+    const ctx = import_react13.default.useContext(DialogContext);
     if (!ctx) throw new Error("useDialog must be used inside <DialogProvider>");
     return ctx;
   };
   var DialogProvider = ({ children }) => {
-    const [config, setConfig] = import_react12.default.useState(null);
-    const [inputValue, setInputValue] = import_react12.default.useState("");
-    const inputRef = import_react12.default.useRef(null);
-    const show = import_react12.default.useCallback(
+    const [config, setConfig] = import_react13.default.useState(null);
+    const [inputValue, setInputValue] = import_react13.default.useState("");
+    const inputRef = import_react13.default.useRef(null);
+    const show = import_react13.default.useCallback(
       (cfg) => new Promise((resolve) => {
         setInputValue(cfg.defaultValue ?? "");
         setConfig({ ...cfg, resolve });
       }),
       []
     );
-    import_react12.default.useEffect(() => {
+    import_react13.default.useEffect(() => {
       if (config && config.type === "prompt") {
         setTimeout(() => inputRef.current?.focus(), 60);
       }
@@ -22186,59 +22654,60 @@ ${line}`;
     const updateOutputConfig = useStore2((state) => state.updateOutputConfig);
     const displays = useStore2((state) => state.displays);
     const setDisplays = useStore2((state) => state.setDisplays);
-    const [workspace, setWorkspace] = import_react13.default.useState("console");
-    const [showProjects, setShowProjects] = import_react13.default.useState([]);
-    const [activeProjectId, setActiveProjectId] = import_react13.default.useState(null);
-    const [themeLoadedProjectId, setThemeLoadedProjectId] = import_react13.default.useState(null);
-    const [projectWorkspace, setProjectWorkspace] = import_react13.default.useState(null);
-    const [activePlaylistId, setActivePlaylistId] = import_react13.default.useState(null);
-    const [previewCueId, setPreviewCueId] = import_react13.default.useState(null);
-    const [liveCueId, setLiveCueId] = import_react13.default.useState(null);
-    const [previewScene, setPreviewScene] = import_react13.default.useState(null);
-    const [liveScene, setLiveScene] = import_react13.default.useState(null);
-    const [stageMessage, setStageMessage] = import_react13.default.useState("");
-    const [stageTimer, setStageTimer] = import_react13.default.useState(null);
-    const [productionOverlays, setProductionOverlays] = import_react13.default.useState(DEFAULT_PRODUCTION_OVERLAYS);
-    const [stageLayouts, setStageLayouts] = import_react13.default.useState({});
-    const [remoteStatus, setRemoteStatus] = import_react13.default.useState({ enabled: false, lanEnabled: false, port: 9090, token: "", roleTokens: { operator: "", stage: "", monitor: "" }, addresses: [] });
-    const [clockValue, setClockValue] = import_react13.default.useState(/* @__PURE__ */ new Date());
-    const [dragIndex, setDragIndex] = import_react13.default.useState(null);
-    const [selectedSongId, setSelectedSongId] = import_react13.default.useState(songs[0]?.id ?? 0);
-    const [selectedSectionId, setSelectedSectionId] = import_react13.default.useState(null);
-    const [showChords, setShowChords] = import_react13.default.useState(true);
-    const [transposeSteps, setTransposeSteps] = import_react13.default.useState(0);
-    const [songSearchQuery, setSongSearchQuery] = import_react13.default.useState("");
-    const [editorText, setEditorText] = import_react13.default.useState("");
-    const [editorType, setEditorType] = import_react13.default.useState("Verse");
-    const [songTitleDraft, setSongTitleDraft] = import_react13.default.useState("");
-    const [ndiEnabled, setNdiEnabled] = import_react13.default.useState(false);
-    const [ndiAvailable, setNdiAvailable] = import_react13.default.useState(false);
-    const [ndiReason, setNdiReason] = import_react13.default.useState("Native NDI output is not available in this build.");
-    const [outputStates, setOutputStates] = import_react13.default.useState({});
-    const [lockedOutputIds, setLockedOutputIds] = import_react13.default.useState([]);
-    const [isOnAir, setIsOnAir] = import_react13.default.useState(false);
-    const [presentationPaused, setPresentationPaused] = import_react13.default.useState(false);
-    const [mediaType, setMediaType] = import_react13.default.useState("image");
-    const [mediaAssets, setMediaAssets] = import_react13.default.useState([]);
-    const [mediaSearchQuery, setMediaSearchQuery] = import_react13.default.useState("");
-    const [mediaSort, setMediaSort] = import_react13.default.useState("recent");
-    const [mediaViewMode, setMediaViewMode] = import_react13.default.useState("grid");
-    const [selectedMediaId, setSelectedMediaId] = import_react13.default.useState(null);
-    const [isImportingMedia, setIsImportingMedia] = import_react13.default.useState(false);
-    const [bgManagerTab, setBgManagerTab] = import_react13.default.useState("media");
-    const [editorDragIndex, setEditorDragIndex] = import_react13.default.useState(null);
-    const [gradientStart, setGradientStart] = import_react13.default.useState("#1a1a2e");
-    const [gradientEnd, setGradientEnd] = import_react13.default.useState("#0f4c75");
-    const [activeOutputId, setActiveOutputId] = import_react13.default.useState(1);
-    const [aspectRatio, setAspectRatio] = import_react13.default.useState("16:9");
-    const [overscanPercent, setOverscanPercent] = import_react13.default.useState(5);
-    const [outputResolution, setOutputResolution] = import_react13.default.useState("1920x1080");
-    const [outputHardware] = import_react13.default.useState("Built-in Display");
-    const [shortcutProfileState, setShortcutProfileState] = import_react13.default.useState(loadShortcutProfileState);
-    const [librarySort, setLibrarySort] = import_react13.default.useState("name");
-    const [libraryViewMode, setLibraryViewMode] = import_react13.default.useState("grid");
-    const [toasts, setToasts] = import_react13.default.useState([]);
-    const [paneSizes, setPaneSizes] = import_react13.default.useState(() => {
+    const [workspace, setWorkspace] = import_react14.default.useState("console");
+    const [showProjects, setShowProjects] = import_react14.default.useState([]);
+    const [activeProjectId, setActiveProjectId] = import_react14.default.useState(null);
+    const [themeLoadedProjectId, setThemeLoadedProjectId] = import_react14.default.useState(null);
+    const [projectWorkspace, setProjectWorkspace] = import_react14.default.useState(null);
+    const [activePlaylistId, setActivePlaylistId] = import_react14.default.useState(null);
+    const [previewCueId, setPreviewCueId] = import_react14.default.useState(null);
+    const [liveCueId, setLiveCueId] = import_react14.default.useState(null);
+    const [previewScene, setPreviewScene] = import_react14.default.useState(null);
+    const [liveScene, setLiveScene] = import_react14.default.useState(null);
+    const [stageMessage, setStageMessage] = import_react14.default.useState("");
+    const [stageTimer, setStageTimer] = import_react14.default.useState(null);
+    const [productionOverlays, setProductionOverlays] = import_react14.default.useState(DEFAULT_PRODUCTION_OVERLAYS);
+    const [stageLayouts, setStageLayouts] = import_react14.default.useState({});
+    const [remoteStatus, setRemoteStatus] = import_react14.default.useState({ enabled: false, lanEnabled: false, port: 9090, token: "", roleTokens: { operator: "", stage: "", monitor: "" }, addresses: [] });
+    const [clockValue, setClockValue] = import_react14.default.useState(/* @__PURE__ */ new Date());
+    const [dragIndex, setDragIndex] = import_react14.default.useState(null);
+    const [selectedSongId, setSelectedSongId] = import_react14.default.useState(songs[0]?.id ?? 0);
+    const [selectedSectionId, setSelectedSectionId] = import_react14.default.useState(null);
+    const [showChords, setShowChords] = import_react14.default.useState(true);
+    const [transposeSteps, setTransposeSteps] = import_react14.default.useState(0);
+    const [songSearchQuery, setSongSearchQuery] = import_react14.default.useState("");
+    const [editorText, setEditorText] = import_react14.default.useState("");
+    const [editorType, setEditorType] = import_react14.default.useState("Verse");
+    const [songTitleDraft, setSongTitleDraft] = import_react14.default.useState("");
+    const [ndiEnabled, setNdiEnabled] = import_react14.default.useState(false);
+    const [ndiAvailable, setNdiAvailable] = import_react14.default.useState(false);
+    const [ndiReason, setNdiReason] = import_react14.default.useState("Native NDI output is not available in this build.");
+    const [outputStates, setOutputStates] = import_react14.default.useState({});
+    const [lockedOutputIds, setLockedOutputIds] = import_react14.default.useState([]);
+    const [isOnAir, setIsOnAir] = import_react14.default.useState(false);
+    const [presentationPaused, setPresentationPaused] = import_react14.default.useState(false);
+    const [mediaType, setMediaType] = import_react14.default.useState("image");
+    const [mediaAssets, setMediaAssets] = import_react14.default.useState([]);
+    const [mediaSearchQuery, setMediaSearchQuery] = import_react14.default.useState("");
+    const [mediaSort, setMediaSort] = import_react14.default.useState("recent");
+    const [mediaViewMode, setMediaViewMode] = import_react14.default.useState("grid");
+    const [selectedMediaId, setSelectedMediaId] = import_react14.default.useState(null);
+    const [isImportingMedia, setIsImportingMedia] = import_react14.default.useState(false);
+    const [bgManagerTab, setBgManagerTab] = import_react14.default.useState("media");
+    const [editorDragIndex, setEditorDragIndex] = import_react14.default.useState(null);
+    const [gradientStart, setGradientStart] = import_react14.default.useState("#1a1a2e");
+    const [gradientEnd, setGradientEnd] = import_react14.default.useState("#0f4c75");
+    const [activeOutputId, setActiveOutputId] = import_react14.default.useState(1);
+    const [aspectRatio, setAspectRatio] = import_react14.default.useState("16:9");
+    const [overscanPercent, setOverscanPercent] = import_react14.default.useState(5);
+    const [outputResolution, setOutputResolution] = import_react14.default.useState("1920x1080");
+    const [outputHardware] = import_react14.default.useState("Built-in Display");
+    const [shortcutProfileState, setShortcutProfileState] = import_react14.default.useState(loadShortcutProfileState);
+    const [librarySort, setLibrarySort] = import_react14.default.useState("name");
+    const [libraryViewMode, setLibraryViewMode] = import_react14.default.useState("grid");
+    const [bibleCount, setBibleCount] = import_react14.default.useState(0);
+    const [toasts, setToasts] = import_react14.default.useState([]);
+    const [paneSizes, setPaneSizes] = import_react14.default.useState(() => {
       try {
         const raw = localStorage.getItem("operator-pane-sizes");
         if (!raw) return { consoleLeft: 320, consoleBottom: 210, editorLeft: 310, editorRight: 330 };
@@ -22253,34 +22722,34 @@ ${line}`;
         return { consoleLeft: 320, consoleBottom: 210, editorLeft: 310, editorRight: 330 };
       }
     });
-    const [syncUrl, setSyncUrl] = import_react13.default.useState("ws://localhost:9090");
-    const [syncConnected, setSyncConnected] = import_react13.default.useState(false);
-    const [syncSocket, setSyncSocket] = import_react13.default.useState(null);
-    const [showPalette, setShowPalette] = import_react13.default.useState(false);
-    const [logoImage, setLogoImage] = import_react13.default.useState(() => {
+    const [syncUrl, setSyncUrl] = import_react14.default.useState("ws://localhost:9090");
+    const [syncConnected, setSyncConnected] = import_react14.default.useState(false);
+    const [syncSocket, setSyncSocket] = import_react14.default.useState(null);
+    const [showPalette, setShowPalette] = import_react14.default.useState(false);
+    const [logoImage, setLogoImage] = import_react14.default.useState(() => {
       try {
         return localStorage.getItem("worship-logo-image") || "";
       } catch {
         return "";
       }
     });
-    const [appVersion, setAppVersion] = import_react13.default.useState("");
-    const goLiveRef = import_react13.default.useRef(() => {
+    const [appVersion, setAppVersion] = import_react14.default.useState("");
+    const goLiveRef = import_react14.default.useRef(() => {
     });
-    const activeProjectIdRef = import_react13.default.useRef(activeProjectId);
+    const activeProjectIdRef = import_react14.default.useRef(activeProjectId);
     activeProjectIdRef.current = activeProjectId;
-    const activePlaylistIdRef = import_react13.default.useRef(activePlaylistId);
+    const activePlaylistIdRef = import_react14.default.useRef(activePlaylistId);
     activePlaylistIdRef.current = activePlaylistId;
-    const liveCueIdRef = import_react13.default.useRef(liveCueId);
+    const liveCueIdRef = import_react14.default.useRef(liveCueId);
     liveCueIdRef.current = liveCueId;
-    const presentationPausedRef = import_react13.default.useRef(presentationPaused);
+    const presentationPausedRef = import_react14.default.useRef(presentationPaused);
     presentationPausedRef.current = presentationPaused;
-    const autoAdvanceSecondsRef = import_react13.default.useRef(0);
-    const runMacroRef = import_react13.default.useRef(async () => {
+    const autoAdvanceSecondsRef = import_react14.default.useRef(0);
+    const runMacroRef = import_react14.default.useRef(async () => {
     });
-    const selectScheduleCueRef = import_react13.default.useRef(() => {
+    const selectScheduleCueRef = import_react14.default.useRef(() => {
     });
-    const loadProjectWorkspace = import_react13.default.useCallback(async (projectId, playlistId) => {
+    const loadProjectWorkspace = import_react14.default.useCallback(async (projectId, playlistId) => {
       const next = await presentationService.getWorkspace(projectId);
       const selectedPlaylist = next.playlists.find((item) => item.id === playlistId) || next.playlists[0];
       setProjectWorkspace(next);
@@ -22412,7 +22881,7 @@ ${line}`;
         notify("Playlist could not be created", String(error), "warn");
       }
     };
-    const [appLoading, setAppLoading] = import_react13.default.useState(true);
+    const [appLoading, setAppLoading] = import_react14.default.useState(true);
     const activeShortcutProfile = shortcutProfileState.profiles.find((profile) => profile.id === shortcutProfileState.activeProfileId) || shortcutProfileState.profiles[0];
     const shortcutBindings = activeShortcutProfile?.bindings || DEFAULT_SHORTCUT_BINDINGS;
     const updateShortcutBinding = (action, binding) => {
@@ -22451,14 +22920,14 @@ ${line}`;
         profiles: current.profiles.map((profile) => profile.id === current.activeProfileId ? { ...profile, bindings: { ...DEFAULT_SHORTCUT_BINDINGS } } : profile)
       }));
     };
-    const [activeOutputWindows, setActiveOutputWindows] = import_react13.default.useState(() => {
+    const [activeOutputWindows, setActiveOutputWindows] = import_react14.default.useState(() => {
       if (typeof window !== "undefined" && window.worship?.outputs?.list) {
         window.worship.outputs.list().then((list) => setActiveOutputWindows(list || [])).catch(() => {
         });
       }
       return [];
     });
-    const refreshMediaAssets = import_react13.default.useCallback(async () => {
+    const refreshMediaAssets = import_react14.default.useCallback(async () => {
       try {
         const assets = await dbService.media.getAssets();
         setMediaAssets((assets || []).map(normalizeMediaAsset).filter((asset) => asset.path));
@@ -22469,6 +22938,18 @@ ${line}`;
     }, []);
     const selectedSong = songs.find((song) => song.id === selectedSongId) || songs[0];
     const selectedSection = selectedSong?.sections.find((s) => s.id === selectedSectionId) || selectedSong?.sections[0];
+    const liveMediaPath = import_react14.default.useMemo(() => {
+      if (!liveScene) return "";
+      for (const layer of liveScene.layers) {
+        for (const element of layer.elements) {
+          if (element.type === "image" || element.type === "video") {
+            const src = element.content?.src;
+            if (typeof src === "string" && src) return src;
+          }
+        }
+      }
+      return "";
+    }, [liveScene]);
     const activePlaylist = projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId);
     const previewCue = activePlaylist?.cues.find((cue) => cue.id === previewCueId);
     const videoPreloadByCue = useUpcomingVideoPreloads({
@@ -22492,23 +22973,23 @@ ${line}`;
       ].filter(Boolean).join(" ").toLowerCase();
       return songSearchTerms.every((term) => searchableText.includes(term));
     }).sort((a, b) => librarySort === "name" ? a.title.localeCompare(b.title) : b.sections.length - a.sections.length);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput || activeProjectId == null || themeLoadedProjectId !== activeProjectId) return;
       const timeout = window.setTimeout(() => {
         void presentationService.saveProjectTheme(activeProjectId, theme).catch((error) => console.warn("Project theme could not be saved:", error));
       }, 350);
       return () => window.clearTimeout(timeout);
     }, [activeProjectId, isOutput, theme, themeLoadedProjectId]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       const timer = setInterval(() => setClockValue(/* @__PURE__ */ new Date()), 1e3);
       return () => clearInterval(timer);
     }, [isOutput]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       if (!songs.find((s) => s.id === selectedSongId) && songs[0]) setSelectedSongId(songs[0].id);
     }, [isOutput, selectedSongId, songs]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (!selectedSection) {
         setEditorText("");
         return;
@@ -22516,16 +22997,16 @@ ${line}`;
       setEditorText(selectedSection.text || "");
       setEditorType(selectedSection.type || "Verse");
     }, [selectedSection?.id, selectedSection?.text, selectedSection?.type]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       const firstSectionId = selectedSong?.sections[0]?.id ?? null;
       if (selectedSectionId === null || !selectedSong?.sections.some((section) => section.id === selectedSectionId)) {
         setSelectedSectionId(firstSectionId);
       }
     }, [selectedSong?.id, selectedSong?.sections, selectedSectionId]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       setSongTitleDraft(selectedSong?.title || "");
     }, [selectedSong?.id, selectedSong?.title]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       if (!window?.worship?.outputs?.onOutputState) return;
       window.worship.outputs.onOutputState((payload) => {
@@ -22533,7 +23014,7 @@ ${line}`;
         setOutputStates((prev) => ({ ...prev, [payload.outputId]: payload.state || {} }));
       });
     }, [isOutput]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       window?.worship?.ndi?.status?.().then((status2) => {
         setNdiAvailable(Boolean(status2?.available));
@@ -22544,7 +23025,7 @@ ${line}`;
         setNdiAvailable(false);
       });
     }, [isOutput]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       let cancelled = false;
       const loadPersistentOutputSettings = async () => {
@@ -22588,6 +23069,8 @@ ${line}`;
             useStore2.setState({ outputConfigs: configs });
             const selected = configs.find((config) => config.id === activeOutputId);
             if (selected?.resolution) setOutputResolution(selected.resolution);
+            if (selected?.aspectRatio) setAspectRatio(selected.aspectRatio);
+            if (typeof selected?.overscanPercent === "number") setOverscanPercent(selected.overscanPercent);
           }
           if (storedLooks && Object.keys(storedLooks).length) useStore2.setState({ looks: storedLooks });
         } catch (error) {
@@ -22599,7 +23082,15 @@ ${line}`;
         cancelled = true;
       };
     }, [isOutput]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
+      if (isOutput) return;
+      const config = outputConfigs.find((item) => item.id === activeOutputId);
+      if (!config) return;
+      if (config.resolution) setOutputResolution(config.resolution);
+      if (config.aspectRatio) setAspectRatio(config.aspectRatio);
+      if (typeof config.overscanPercent === "number") setOverscanPercent(config.overscanPercent);
+    }, [activeOutputId, outputConfigs, isOutput]);
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       const loadData = async () => {
         try {
@@ -22632,7 +23123,7 @@ ${line}`;
       };
       loadData();
     }, [isOutput, loadProjectWorkspace]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       const isEditableTarget = (target) => {
         const node = target;
@@ -22676,24 +23167,24 @@ ${line}`;
       window.addEventListener("keydown", handleKeyDown);
       return () => window.removeEventListener("keydown", handleKeyDown);
     }, [isOutput, selectedSectionId, currentSlide, selectedSection, editorText, editorType, presentationPaused, projectWorkspace, activePlaylistId, previewCueId, shortcutBindings]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       try {
         localStorage.setItem(SHORTCUT_PROFILE_STORAGE_KEY, JSON.stringify(shortcutProfileState));
       } catch {
       }
     }, [isOutput, shortcutProfileState]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       localStorage.setItem("operator-pane-sizes", JSON.stringify(paneSizes));
     }, [isOutput, paneSizes]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       try {
         localStorage.setItem("worship-logo-image", logoImage);
       } catch {
       }
     }, [logoImage]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       const loadDisplays = async () => {
         try {
@@ -22715,14 +23206,14 @@ ${line}`;
       };
       loadDisplays();
     }, [isOutput]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput || !window.worship?.displays?.onChanged) return;
       const cleanup = window.worship.displays.onChanged((d) => {
         if (d?.length) setDisplays(d);
       });
       return cleanup;
     }, [isOutput]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       const refresh = async () => {
         try {
@@ -22735,11 +23226,13 @@ ${line}`;
       };
       refresh();
     }, [displays, isOutput]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput) return;
       void refreshMediaAssets();
+      window.worship?.bibles?.listTranslations?.().then((list) => setBibleCount(Array.isArray(list) ? list.length : 0)).catch(() => {
+      });
     }, [isOutput, refreshMediaAssets]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput || !window.worship?.remote?.getStatus) return;
       window.worship.remote.getStatus().then((status2) => setRemoteStatus(status2)).catch(() => {
       });
@@ -22779,8 +23272,18 @@ ${line}`;
         }
       };
       targetOutputIds.forEach((id) => {
-        const role = outputConfigs.find((item) => item.id === id)?.role || "audience";
-        const outputState = { ...state, role, look: looks[id] };
+        const config = outputConfigs.find((item) => item.id === id);
+        const role = config?.role || "audience";
+        const outputState = {
+          ...state,
+          role,
+          look: looks[id],
+          geometry: {
+            aspectRatio: config?.aspectRatio || "16:9",
+            overscanPercent: typeof config?.overscanPercent === "number" ? config.overscanPercent : 0,
+            resolution: config?.resolution || "1920x1080"
+          }
+        };
         if (role === "stage") {
           outputState.stageLayout = stageLayouts[id] || stageLayouts[3] || DEFAULT_STAGE_LAYOUT;
           delete outputState.announcementText;
@@ -22812,7 +23315,7 @@ ${line}`;
       setProductionOverlays(DEFAULT_PRODUCTION_OVERLAYS);
       publishProductionOverlays(DEFAULT_PRODUCTION_OVERLAYS);
     };
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput || activeProjectId == null || !activeOutputWindows.length) return;
       const activeWindowIds = new Set(activeOutputWindows.map((item) => Number(item.id)));
       for (const config of outputConfigs) {
@@ -22942,6 +23445,57 @@ ${line}`;
       pushSlideUndo(currentSlide);
       setCurrentSlide(showChords ? transposed : stripChordMarkup(transposed));
     };
+    const applyEditorToCurrentServiceItem = async () => {
+      if (!selectedSong || selectedSectionId === null || !activeProjectId || !activePlaylistId) {
+        notify("Apply unavailable", "Open a service playlist that includes this song first", "warn");
+        return;
+      }
+      const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId);
+      const songMatches = (cue2) => String(cue2.content?.songId) === String(selectedSong.id) || cue2.sourceId === selectedSong.id;
+      const cue = playlist?.cues.find((item) => item.id === liveCueId && songMatches(item)) || playlist?.cues.find((item) => item.id === previewCueId && songMatches(item)) || playlist?.cues.find(songMatches);
+      if (!cue) {
+        notify("Apply unavailable", "The current service playlist does not include this song", "warn");
+        return;
+      }
+      updateSongSection(selectedSong.id, selectedSectionId, { type: editorType, text: editorText });
+      const cueSections = Array.isArray(cue.content?.sections) ? cue.content.sections : [];
+      const updatedSections = cueSections.map((section) => section.id === selectedSectionId ? { ...section, type: editorType, text: editorText } : section);
+      try {
+        await presentationService.updateCue({ id: cue.id, content: { ...cue.content, sections: updatedSections } });
+        const targetSection = updatedSections.find((section) => section.id === selectedSectionId);
+        const slideIds = (targetSection?.slides || []).map((slide) => slide.id).filter((id) => Number.isSafeInteger(id) && id > 0);
+        const slideTexts = splitPresentationText(editorText);
+        for (let index = 0; index < slideIds.length; index += 1) {
+          try {
+            const scene = await presentationService.getScene(slideIds[index]);
+            const text = slideTexts[index] ?? slideTexts[slideTexts.length - 1] ?? editorText;
+            const updatedScene = {
+              ...scene,
+              layers: scene.layers.map((layer) => ({
+                ...layer,
+                elements: layer.elements.map((element) => element.type === "text" ? { ...element, content: { ...element.content, text } } : element)
+              }))
+            };
+            await presentationService.saveScene(updatedScene);
+          } catch (error) {
+            console.error("Failed to update scene for service item:", error);
+          }
+        }
+        await loadProjectWorkspace(activeProjectId, activePlaylistId);
+        notify("Applied to service item", `${selectedSong.title} \xB7 ${cue.title}`, "success");
+      } catch (error) {
+        notify("Apply failed", String(error), "warn");
+      }
+    };
+    const setAspectRatioPersisted = (ratio) => {
+      setAspectRatio(ratio);
+      updateOutputConfig(activeOutputId, { aspectRatio: ratio });
+    };
+    const setOverscanPercentPersisted = (value) => {
+      const clamped = Math.max(0, Math.min(20, value));
+      setOverscanPercent(clamped);
+      updateOutputConfig(activeOutputId, { overscanPercent: clamped });
+    };
     const toggleNdi = async () => {
       const status2 = await window?.worship?.ndi?.enable?.(!ndiEnabled);
       setNdiAvailable(Boolean(status2?.available));
@@ -23031,6 +23585,33 @@ ${line}`;
       } catch (error) {
         console.error("Failed to import songs:", error);
         notify("Import failed", error instanceof Error ? error.message : "Could not import selected songs", "warn");
+      }
+    };
+    const importMedia = async () => {
+      try {
+        const filePaths = await window.worship.dialog.openFiles({
+          title: "Import Media",
+          filters: [{ name: "Media Files", extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg", "mp4", "mov", "mkv", "webm", "avi"] }],
+          multiSelections: true
+        });
+        if (!filePaths.length) return;
+        const assets = filePaths.map((filePath) => {
+          const ext = (filePath.split(".").pop() || "").toLowerCase();
+          const isVideo = ["mp4", "mov", "mkv", "webm", "avi"].includes(ext);
+          return {
+            path: filePath,
+            type: isVideo ? "video" : "image",
+            name: filePath.split("\\").pop() || filePath.split("/").pop() || "",
+            duration: isVideo ? 0 : null,
+            folderId: null
+          };
+        });
+        await dbService.media.createAssets(assets);
+        await refreshMediaAssets();
+        notify("Media imported", `${filePaths.length} item(s) added`, "success");
+      } catch (error) {
+        console.error("Failed to import media:", error);
+        notify("Import failed", error instanceof Error ? error.message : "Could not import selected files", "warn");
       }
     };
     const connectSync = () => {
@@ -23347,8 +23928,8 @@ ${line}`;
     const liveCueIndex = activePlaylist?.cues.findIndex((cue) => cue.id === liveCueId) ?? -1;
     const liveCueAutoAdvanceSeconds = liveCue ? cueAutoAdvanceSeconds(liveCue) : 0;
     autoAdvanceSecondsRef.current = liveCueAutoAdvanceSeconds;
-    const autoAdvanceProgressRef = import_react13.default.useRef(null);
-    import_react13.default.useEffect(() => {
+    const autoAdvanceProgressRef = import_react14.default.useRef(null);
+    import_react14.default.useEffect(() => {
       if (isOutput || !isOnAir || presentationPaused || !liveCueId || liveCueAutoAdvanceSeconds < 1 || liveCueAutoAdvanceSeconds > 3600) return;
       const cueCount = activePlaylist?.cues.length || 0;
       if (liveCueIndex < 0 || liveCueIndex >= cueCount - 1) return;
@@ -23378,7 +23959,7 @@ ${line}`;
         }
       };
     }, [isOutput, isOnAir, presentationPaused, liveCueId, liveCueAutoAdvanceSeconds, liveCueIndex, activePlaylist?.cues.length, activePlaylistId, activeProjectId]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput || !window.worship?.remote?.onAction) return;
       return window.worship.remote.onAction((payload) => {
         if (payload.role !== "operator") return;
@@ -23392,7 +23973,7 @@ ${line}`;
         });
       });
     }, [isOutput, runMacro, activeProjectId]);
-    import_react13.default.useEffect(() => {
+    import_react14.default.useEffect(() => {
       if (isOutput || !window.worship?.devices?.restoreOscInput) return;
       void window.worship.devices.restoreOscInput().then(({ status: status2 }) => {
         if (status2?.error) console.warn("Saved OSC input listener could not start:", status2.error);
@@ -23991,6 +24572,9 @@ ${line}`;
               filteredSongs,
               selectedSongId,
               mediaAssets,
+              bibleCount,
+              isOnAir,
+              liveMediaPath,
               songSearchQuery,
               librarySort,
               libraryViewMode,
@@ -24007,6 +24591,8 @@ ${line}`;
                 setWorkspace("editor");
               },
               onImportSongs: importSongs,
+              onImportMedia: importMedia,
+              onOpenMediaWorkspace: () => setWorkspace("media"),
               onRenameSong: async (song) => {
                 const next = await showDialog({ type: "prompt", title: "Rename Song", defaultValue: song.title, confirmLabel: "Rename" });
                 if (typeof next === "string" && next.trim()) {
@@ -24081,6 +24667,8 @@ ${line}`;
               onAddBackground: addBackgroundAssets,
               onSaveSectionEdits: saveSectionEdits,
               onGoLive: goLive,
+              isOnAir,
+              onApplyToCurrentServiceItem: applyEditorToCurrentServiceItem,
               onSaveTemplate: async () => {
                 const name = await showDialog({ type: "prompt", title: "Save Template", defaultValue: "My Template", confirmLabel: "Save" });
                 if (typeof name === "string" && name.trim()) saveTemplate(name.trim());
@@ -24174,8 +24762,8 @@ ${line}`;
               onSyncUrlChange: setSyncUrl,
               onConnectSync: connectSync,
               onDisconnectSync: disconnectSync,
-              onSetAspectRatio: setAspectRatio,
-              onSetOverscanPercent: setOverscanPercent,
+              onSetAspectRatio: setAspectRatioPersisted,
+              onSetOverscanPercent: setOverscanPercentPersisted,
               onSetOutputResolution: setOutputResolution,
               onSetActiveOutputId: setActiveOutputId,
               onUpdateOutputConfig: updateOutputConfig,

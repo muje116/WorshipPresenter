@@ -39,6 +39,8 @@ export type IconName =
   | 'clock'
   | 'external'
   | 'globe'
+  | 'copy'
+  | 'share'
 
 const ICON_PATHS: Record<IconName, React.ReactNode> = {
   console: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8h4M7 12h10M7 16h6M16 8h2" /></>,
@@ -79,6 +81,8 @@ const ICON_PATHS: Record<IconName, React.ReactNode> = {
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   external: <><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" /></>,
   globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.2 2.5 3.2 5.5 3.2 9s-1 6.5-3.2 9c-2.2-2.5-3.2-5.5-3.2-9S9.8 5.5 12 3Z" /></>,
+  copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>,
+  share: <><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" /></>,
 }
 
 export const AppIcon: React.FC<{ name: IconName; size?: number; className?: string; strokeWidth?: number }> = ({
@@ -134,9 +138,21 @@ export const GradientButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonEleme
   <button className={`live-button ${className}`.trim()} {...rest} />
 )
 
-export const MediaCard: React.FC<{ title: string; subtitle?: string; active?: boolean; onClick?: () => void }> = ({ title, subtitle, active, onClick }) => (
+export const MediaCard: React.FC<{
+  title: string
+  subtitle?: string
+  active?: boolean
+  onClick?: () => void
+  thumbnail?: string
+  badge?: string
+  overlay?: React.ReactNode
+}> = ({ title, subtitle, active, onClick, thumbnail, badge, overlay }) => (
   <article className={`media-card ${active ? 'live' : ''}`} onClick={onClick}>
-    <div className="media-thumb"><span>{title.slice(0, 1).toUpperCase()}</span></div>
+    <div className="media-thumb">
+      {thumbnail ? <img src={thumbnail} alt="" loading="lazy" /> : <span>{title.slice(0, 1).toUpperCase()}</span>}
+      {badge ? <span className="media-card-badge">{badge}</span> : null}
+      {overlay ? <div className="asset-card-overlay">{overlay}</div> : null}
+    </div>
     <div className="media-meta"><strong>{title}</strong>{subtitle ? <small>{subtitle}</small> : null}</div>
   </article>
 )

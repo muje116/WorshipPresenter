@@ -22,7 +22,7 @@ export type Theme = {
   textBoxHeight?: number
 }
 export type OutputRole = 'primary' | 'extended' | 'stage' | 'key-fill'
-export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean }
+export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean; aspectRatio?: '16:9' | '4:3' | '21:9' | 'FREE'; overscanPercent?: number }
 
 export type DisplayInfo = {
   id: number

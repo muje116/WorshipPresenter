@@ -328,6 +328,9 @@ export const ConsoleWorkspace: React.FC<Props> = ({
 }) => {
   const [outputWindowList, setOutputWindowList] = React.useState(activeOutputWindows)
   const [healthNow, setHealthNow] = React.useState(Date.now())
+  const [consoleTab, setConsoleTab] = React.useState<'preview' | 'live' | 'stage'>('live')
+  const liveStartedAtRef = React.useRef<number | null>(null)
+  const [liveElapsed, setLiveElapsed] = React.useState(0)
   const [overlayDrafts, setOverlayDrafts] = React.useState<ProductionOverlayState>(productionOverlays)
   const [propsImageDraft, setPropsImageDraft] = React.useState(productionOverlays.propsImagePath)
   const [lowerThirdImageDraft, setLowerThirdImageDraft] = React.useState(productionOverlays.lowerThirdImagePath)
@@ -386,6 +389,45 @@ export const ConsoleWorkspace: React.FC<Props> = ({
     color: theme.color,
   }
 
+  // Running live timer for the on-air monitor.
+  React.useEffect(() => {
+    if (!isOnAir) {
+      liveStartedAtRef.current = null
+      setLiveElapsed(0)
+      return
+    }
+    if (liveStartedAtRef.current == null) liveStartedAtRef.current = Date.now()
+    const tick = () => setLiveElapsed(Math.max(0, Math.floor((Date.now() - (liveStartedAtRef.current || Date.now())) / 1000)))
+    tick()
+    const timer = window.setInterval(tick, 1000)
+    return () => window.clearInterval(timer)
+  }, [isOnAir])
+
+  const formatElapsed = (totalSeconds: number) => {
+    const hours = Math.floor(totalSeconds / 3600)
+    const minutes = Math.floor((totalSeconds % 3600) / 60)
+    const seconds = totalSeconds % 60
+    return hours > 0
+      ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+      : `${minutes}:${String(seconds).padStart(2, '0')}`
+  }
+
+  const liveHasVideo = Boolean(liveScene && liveScene.layers.some((layer) => layer.elements.some((element) => element.type === 'video')))
+  const sendMediaAction = (action: 'play' | 'pause' | 'stop' | 'seek', seconds?: number) => {
+    try {
+      void window?.worship?.outputs?.actions?.media?.(action, seconds)
+    } catch {
+      // Transport is best-effort; outputs may be closed.
+    }
+  }
+
+  const focusConsoleTab = (tab: 'preview' | 'live' | 'stage') => {
+    setConsoleTab(tab)
+    const targetId = tab === 'stage' ? 'console-output-matrix' : `monitor-${tab}`
+    const element = document.getElementById(targetId)
+    element?.scrollIntoView?.({ behavior: 'smooth', block: tab === 'stage' ? 'start' : 'center' })
+  }
+
   const queueItems = schedule.slice(0, 4)
   const queueFallback = !queueItems.length && currentSlide
     ? [{ id: -1, type: 'Current slide', content: currentSlide }]
@@ -423,7 +465,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
               <div className="schedule-index">{String(index + 1).padStart(2, '0')}</div>
               <div className="schedule-item-copy">
                 <strong>{richTextToPlainText(item.content || 'Untitled item')}</strong>
-                <small>{formatType(item.type)} <span>•</span> {index === 0 ? 'Current' : index === 1 ? 'Next' : 'Upcoming'}</small>
+                <small>{formatType(item.type)} <span>•</span> {index === 0 ? 'Current' : index === 1 ? 'Next' : 'Upcoming'}{index === 0 && isOnAir ? ` · ${formatElapsed(liveElapsed)} on air` : ''}</small>
                 {item.cueId != null && videoPreloadByCue[item.cueId] && <span className={`cue-video-preload ${videoPreloadByCue[item.cueId].state}`} title={`Upcoming video: ${videoPreloadByCue[item.cueId].state}${videoPreloadByCue[item.cueId].state === 'loading' ? ` · ${videoPreloadByCue[item.cueId].progress}% buffered` : ''}`}>
                   <span className="cue-video-preload-dot" />
                   {videoPreloadByCue[item.cueId].state === 'ready' ? 'VIDEO READY' : videoPreloadByCue[item.cueId].state === 'error' ? 'VIDEO ERROR' : `PRELOAD ${videoPreloadByCue[item.cueId].progress}%`}
@@ -455,14 +497,21 @@ export const ConsoleWorkspace: React.FC<Props> = ({
             <span className="panel-eyebrow">LIVE PRODUCTION</span>
             <h1>Presentation console</h1>
           </div>
-          <div className="stage-heading-meta">
-            <span><AppIcon name="monitor" size={14} /> Output 1 · {output1?.resolution || '1920x1080'} · {formatType(output1?.role || 'extended')}</span>
-            <span><AppIcon name="clock" size={14} /> Ready</span>
+          <div className="console-heading-right">
+            <div className="console-tabs" role="tablist" aria-label="Console monitors">
+              <button role="tab" aria-selected={consoleTab === 'preview'} className={`console-tab ${consoleTab === 'preview' ? 'active' : ''}`} onClick={() => focusConsoleTab('preview')}>Preview</button>
+              <button role="tab" aria-selected={consoleTab === 'live'} className={`console-tab ${consoleTab === 'live' ? 'active' : ''}`} onClick={() => focusConsoleTab('live')}>Live</button>
+              <button role="tab" aria-selected={consoleTab === 'stage'} className={`console-tab ${consoleTab === 'stage' ? 'active' : ''}`} onClick={() => focusConsoleTab('stage')}>Stage Display</button>
+            </div>
+            <div className="stage-heading-meta">
+              <span><AppIcon name="monitor" size={14} /> Output 1 · {output1?.resolution || '1920x1080'} · {formatType(output1?.role || 'extended')}</span>
+              <span><AppIcon name="clock" size={14} /> Ready</span>
+            </div>
           </div>
         </div>
 
         <div className="monitor-grid">
-          <Panel className="monitor preview-monitor">
+          <Panel id="monitor-preview" className={`monitor preview-monitor ${consoleTab === 'preview' ? 'monitor-focused' : ''}`}>
             <div className="monitor-header">
               <div className="monitor-label-group">
                 <span className="monitor-status-dot preview" />
@@ -509,13 +558,14 @@ export const ConsoleWorkspace: React.FC<Props> = ({
             </details>
           </Panel>
 
-          <Panel className={`monitor live ${isOnAir ? 'is-on-air' : ''}`}>
+          <Panel id="monitor-live" className={`monitor live ${isOnAir ? 'is-on-air' : ''} ${consoleTab === 'live' ? 'monitor-focused' : ''}`}>
             <div className="monitor-header">
               <div className="monitor-label-group">
                 <span className="monitor-status-dot live" />
                 <div><strong>Live Output</strong><small>What the room sees</small></div>
               </div>
               <div className="monitor-actions">
+                {isOnAir && <span className="live-running-timer" aria-label="Live elapsed time">{formatElapsed(liveElapsed)}</span>}
                 <span className="monitor-output-label">OUTPUT 2 · {formatType(output2?.role || 'extended')}</span>
                 <StatusBadge tone="live">{isOnAir ? 'ON AIR' : 'STANDBY'}</StatusBadge>
               </div>
@@ -537,6 +587,14 @@ export const ConsoleWorkspace: React.FC<Props> = ({
                 aria-label="Live slide content"
               />
               {liveScene && liveScene.title === liveSlide && <SceneRenderer key={`${liveScene.id ?? 'draft'}-${liveScene.cueId ?? ''}`} scene={liveScene} look={looks[2]} />}
+              {isOnAir && liveHasVideo && (
+                <div className="media-transport-overlay" role="group" aria-label="Live media transport">
+                  <button onClick={() => sendMediaAction('play')} title="Play">▶</button>
+                  <button onClick={() => sendMediaAction('pause')} title="Pause">❚❚</button>
+                  <button onClick={() => sendMediaAction('stop')} title="Stop">■</button>
+                  <button onClick={() => sendMediaAction('seek', 0)} title="Restart">⟲</button>
+                </div>
+              )}
             </div>
           </Panel>
         </div>
@@ -618,7 +676,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
           </details>
         </Panel>
 
-        <Panel className="output-preview-panel" style={{ minHeight: paneSizes.consoleBottom }}>
+        <Panel id="console-output-matrix" className="output-preview-panel" style={{ minHeight: paneSizes.consoleBottom }}>
           <SectionHeader title="Output Preview Matrix" meta="Secondary windows" />
           <div className="output-preview-grid">
             {OUTPUT_IDS.map((id) => {

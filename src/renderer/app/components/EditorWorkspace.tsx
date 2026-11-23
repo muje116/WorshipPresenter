@@ -62,6 +62,8 @@ type Props = {
   onRedo: () => void
   stripChordMarkup: (text: string) => string
   onNotify: (title: string, detail?: string, tone?: 'info' | 'success' | 'warn') => void
+  isOnAir?: boolean
+  onApplyToCurrentServiceItem?: () => void
 }
 
 export const EditorWorkspace: React.FC<Props> = ({
@@ -106,6 +108,8 @@ export const EditorWorkspace: React.FC<Props> = ({
   onRedo,
   stripChordMarkup,
   onNotify,
+  isOnAir = false,
+  onApplyToCurrentServiceItem,
 }) => {
   const backgroundAssets = mediaAssets.filter((asset) => asset.type === 'image' && asset.path)
   const toFileUrl = (value: string) => {
@@ -220,7 +224,9 @@ export const EditorWorkspace: React.FC<Props> = ({
             style={{ position: 'absolute', inset: 0, zIndex: 1, padding: '40px 60px', color: theme.color }}
             aria-label="Song slide preview"
           />
-          <span className="live-pill stage">Live View</span>
+          <span className={`live-pill stage${isOnAir ? ' on-air' : ''}`}>
+            {isOnAir ? <><span className="live-dot" /> ON AIR</> : 'Preview'}
+          </span>
         </div>
         <div className="stage-toolbar">
           <span className="stage-label">
@@ -405,6 +411,11 @@ export const EditorWorkspace: React.FC<Props> = ({
           <div className="button-row">
             <button className="soft-button full" onClick={onSaveSectionEdits}><AppIcon name="save" size={14} /> Save Section</button>
             <button className="live-button full" onClick={onGoLive}><AppIcon name="send" size={14} /> Send Live</button>
+            {onApplyToCurrentServiceItem && (
+              <button className="soft-button full" onClick={onApplyToCurrentServiceItem}>
+                <AppIcon name="sync" size={14} /> Apply to Service Item
+              </button>
+            )}
             <button className="template-button" onClick={onSaveTemplate}><AppIcon name="palette" size={14} /> Save as Template</button>
           </div>
         </div>

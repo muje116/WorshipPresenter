@@ -519,6 +519,7 @@ const AppInner = () => {
     const [shortcutProfileState, setShortcutProfileState] = react_1.default.useState(loadShortcutProfileState);
     const [librarySort, setLibrarySort] = react_1.default.useState('name');
     const [libraryViewMode, setLibraryViewMode] = react_1.default.useState('grid');
+    const [bibleCount, setBibleCount] = react_1.default.useState(0);
     const [toasts, setToasts] = react_1.default.useState([]);
     const [paneSizes, setPaneSizes] = react_1.default.useState(() => {
         try {
@@ -764,6 +765,20 @@ const AppInner = () => {
     // Derived
     const selectedSong = songs.find((song) => song.id === selectedSongId) || songs[0];
     const selectedSection = selectedSong?.sections.find((s) => s.id === selectedSectionId) || selectedSong?.sections[0];
+    const liveMediaPath = react_1.default.useMemo(() => {
+        if (!liveScene)
+            return '';
+        for (const layer of liveScene.layers) {
+            for (const element of layer.elements) {
+                if (element.type === 'image' || element.type === 'video') {
+                    const src = element.content?.src;
+                    if (typeof src === 'string' && src)
+                        return src;
+                }
+            }
+        }
+        return '';
+    }, [liveScene]);
     const activePlaylist = projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId);
     const previewCue = activePlaylist?.cues.find((cue) => cue.id === previewCueId);
     const videoPreloadByCue = (0, videoPreloader_1.useUpcomingVideoPreloads)({
@@ -906,6 +921,10 @@ const AppInner = () => {
                     const selected = configs.find((config) => config.id === activeOutputId);
                     if (selected?.resolution)
                         setOutputResolution(selected.resolution);
+                    if (selected?.aspectRatio)
+                        setAspectRatio(selected.aspectRatio);
+                    if (typeof selected?.overscanPercent === 'number')
+                        setOverscanPercent(selected.overscanPercent);
                 }
                 if (storedLooks && Object.keys(storedLooks).length)
                     store_1.useStore.setState({ looks: storedLooks });
@@ -917,6 +936,20 @@ const AppInner = () => {
         void loadPersistentOutputSettings();
         return () => { cancelled = true; };
     }, [isOutput]);
+    // Keep the canvas geometry controls in sync with the selected output config.
+    react_1.default.useEffect(() => {
+        if (isOutput)
+            return;
+        const config = outputConfigs.find((item) => item.id === activeOutputId);
+        if (!config)
+            return;
+        if (config.resolution)
+            setOutputResolution(config.resolution);
+        if (config.aspectRatio)
+            setAspectRatio(config.aspectRatio);
+        if (typeof config.overscanPercent === 'number')
+            setOverscanPercent(config.overscanPercent);
+    }, [activeOutputId, outputConfigs, isOutput]);
     react_1.default.useEffect(() => {
         if (isOutput)
             return;
@@ -1081,6 +1114,10 @@ const AppInner = () => {
         if (isOutput)
             return;
         void refreshMediaAssets();
+        // Load bible count for library sidebar
+        window.worship?.bibles?.listTranslations?.()
+            .then((list) => setBibleCount(Array.isArray(list) ? list.length : 0))
+            .catch(() => { });
     }, [isOutput, refreshMediaAssets]);
     react_1.default.useEffect(() => {
         if (isOutput || !window.worship?.remote?.getStatus)
@@ -1126,8 +1163,18 @@ const AppInner = () => {
             },
         };
         targetOutputIds.forEach((id) => {
-            const role = outputConfigs.find((item) => item.id === id)?.role || 'audience';
-            const outputState = { ...state, role, look: looks[id] };
+            const config = outputConfigs.find((item) => item.id === id);
+            const role = config?.role || 'audience';
+            const outputState = {
+                ...state,
+                role,
+                look: looks[id],
+                geometry: {
+                    aspectRatio: config?.aspectRatio || '16:9',
+                    overscanPercent: typeof config?.overscanPercent === 'number' ? config.overscanPercent : 0,
+                    resolution: config?.resolution || '1920x1080',
+                },
+            };
             if (role === 'stage') {
                 outputState.stageLayout = stageLayouts[id] || stageLayouts[3] || presentation_1.DEFAULT_STAGE_LAYOUT;
                 delete outputState.announcementText;
@@ -1304,6 +1351,67 @@ const AppInner = () => {
         pushSlideUndo(currentSlide);
         setCurrentSlide(showChords ? transposed : stripChordMarkup(transposed));
     };
+    const applyEditorToCurrentServiceItem = async () => {
+        if (!selectedSong || selectedSectionId === null || !activeProjectId || !activePlaylistId) {
+            notify('Apply unavailable', 'Open a service playlist that includes this song first', 'warn');
+            return;
+        }
+        const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId);
+        const songMatches = (cue) => String(cue.content?.songId) === String(selectedSong.id) || cue.sourceId === selectedSong.id;
+        const cue = playlist?.cues.find((item) => item.id === liveCueId && songMatches(item))
+            || playlist?.cues.find((item) => item.id === previewCueId && songMatches(item))
+            || playlist?.cues.find(songMatches);
+        if (!cue) {
+            notify('Apply unavailable', 'The current service playlist does not include this song', 'warn');
+            return;
+        }
+        updateSongSection(selectedSong.id, selectedSectionId, { type: editorType, text: editorText });
+        const cueSections = Array.isArray(cue.content?.sections)
+            ? cue.content.sections
+            : [];
+        const updatedSections = cueSections.map((section) => section.id === selectedSectionId
+            ? { ...section, type: editorType, text: editorText }
+            : section);
+        try {
+            await presentations_1.presentationService.updateCue({ id: cue.id, content: { ...cue.content, sections: updatedSections } });
+            const targetSection = updatedSections.find((section) => section.id === selectedSectionId);
+            const slideIds = (targetSection?.slides || []).map((slide) => slide.id).filter((id) => Number.isSafeInteger(id) && id > 0);
+            const slideTexts = splitPresentationText(editorText);
+            for (let index = 0; index < slideIds.length; index += 1) {
+                try {
+                    const scene = await presentations_1.presentationService.getScene(slideIds[index]);
+                    const text = slideTexts[index] ?? slideTexts[slideTexts.length - 1] ?? editorText;
+                    const updatedScene = {
+                        ...scene,
+                        layers: scene.layers.map((layer) => ({
+                            ...layer,
+                            elements: layer.elements.map((element) => element.type === 'text'
+                                ? { ...element, content: { ...element.content, text } }
+                                : element),
+                        })),
+                    };
+                    await presentations_1.presentationService.saveScene(updatedScene);
+                }
+                catch (error) {
+                    console.error('Failed to update scene for service item:', error);
+                }
+            }
+            await loadProjectWorkspace(activeProjectId, activePlaylistId);
+            notify('Applied to service item', `${selectedSong.title} · ${cue.title}`, 'success');
+        }
+        catch (error) {
+            notify('Apply failed', String(error), 'warn');
+        }
+    };
+    const setAspectRatioPersisted = (ratio) => {
+        setAspectRatio(ratio);
+        updateOutputConfig(activeOutputId, { aspectRatio: ratio });
+    };
+    const setOverscanPercentPersisted = (value) => {
+        const clamped = Math.max(0, Math.min(20, value));
+        setOverscanPercent(clamped);
+        updateOutputConfig(activeOutputId, { overscanPercent: clamped });
+    };
     const toggleNdi = async () => {
         const status = await window?.worship?.ndi?.enable?.(!ndiEnabled);
         setNdiAvailable(Boolean(status?.available));
@@ -1405,6 +1513,35 @@ const AppInner = () => {
         catch (error) {
             console.error('Failed to import songs:', error);
             notify('Import failed', error instanceof Error ? error.message : 'Could not import selected songs', 'warn');
+        }
+    };
+    const importMedia = async () => {
+        try {
+            const filePaths = await window.worship.dialog.openFiles({
+                title: 'Import Media',
+                filters: [{ name: 'Media Files', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'mp4', 'mov', 'mkv', 'webm', 'avi'] }],
+                multiSelections: true,
+            });
+            if (!filePaths.length)
+                return;
+            const assets = filePaths.map((filePath) => {
+                const ext = (filePath.split('.').pop() || '').toLowerCase();
+                const isVideo = ['mp4', 'mov', 'mkv', 'webm', 'avi'].includes(ext);
+                return {
+                    path: filePath,
+                    type: isVideo ? 'video' : 'image',
+                    name: filePath.split('\\').pop() || filePath.split('/').pop() || '',
+                    duration: isVideo ? 0 : null,
+                    folderId: null,
+                };
+            });
+            await db_1.dbService.media.createAssets(assets);
+            await refreshMediaAssets();
+            notify('Media imported', `${filePaths.length} item(s) added`, 'success');
+        }
+        catch (error) {
+            console.error('Failed to import media:', error);
+            notify('Import failed', error instanceof Error ? error.message : 'Could not import selected files', 'warn');
         }
     };
     const connectSync = () => {
@@ -2200,8 +2337,8 @@ const AppInner = () => {
                                         } })] }), workspace === 'console' && ((0, jsx_runtime_1.jsxs)("label", { className: "ribbon-control", children: [(0, jsx_runtime_1.jsx)("span", { children: "Output Area" }), (0, jsx_runtime_1.jsx)("input", { type: "range", min: 150, max: 340, value: paneSizes.consoleBottom, onChange: (event) => setPaneSizes((prev) => ({ ...prev, consoleBottom: Number(event.target.value) })) })] })), workspace === 'editor' && ((0, jsx_runtime_1.jsxs)("label", { className: "ribbon-control", children: [(0, jsx_runtime_1.jsx)("span", { children: "Inspector Pane" }), (0, jsx_runtime_1.jsx)("input", { type: "range", min: 260, max: 460, value: paneSizes.editorRight, onChange: (event) => setPaneSizes((prev) => ({ ...prev, editorRight: Number(event.target.value) })) })] }))] })), workspace === 'editor' && ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => selectedSong && addSongSection(selectedSong.id), children: "Add Section" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: saveSectionEdits, children: "Save Section" })] })), workspace === 'scenes' && ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsx)("span", { className: "ribbon-note", children: "Drag or resize elements. Save reusable layouts as templates." }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { void exportActiveProject(); }, disabled: !activeProjectId, children: "Export Project Bundle" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { void exportActiveProjectText(); }, disabled: !activeProjectId, children: "Export Text Rundown" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { void exportActiveProjectPdf(); }, disabled: !activeProjectId, children: "Export PDF Rundown" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { void exportActiveProjectSlidesPdf(); }, disabled: !activeProjectId, children: "Export Slide PDF" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { void importProject(); }, children: "Import Project Bundle" })] })), workspace === 'automation' && ((0, jsx_runtime_1.jsx)("span", { className: "ribbon-note", children: "Macros run saved actions in order and are stored with the active project." })), workspace === 'media' && ((0, jsx_runtime_1.jsx)("span", { className: "ribbon-note", children: "Tip: click asset for inspector, double-click to preview, then push live when ready." }))] })] }));
     // ── Render ─────────────────────────────────────────────────────────────────
     return ((0, jsx_runtime_1.jsxs)("div", { className: "app-shell", children: [(0, jsx_runtime_1.jsxs)("aside", { className: "app-sidebar", children: [(0, jsx_runtime_1.jsx)("div", { className: "brand-block", children: (0, jsx_runtime_1.jsxs)("div", { className: "brand-lockup", children: [(0, jsx_runtime_1.jsx)("span", { className: "brand-mark", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "spark", size: 18, strokeWidth: 2.2 }) }), (0, jsx_runtime_1.jsxs)("div", { children: [(0, jsx_runtime_1.jsx)("h1", { children: "Worship Presenter" }), (0, jsx_runtime_1.jsxs)("p", { children: ["Present ", (0, jsx_runtime_1.jsx)("span", { children: "\u2022" }), " Worship ", (0, jsx_runtime_1.jsx)("span", { children: "\u2022" }), " Inspire"] })] })] }) }), (0, jsx_runtime_1.jsx)("div", { className: "sidebar-section-label", children: "WORKSPACE" }), (0, jsx_runtime_1.jsx)("nav", { className: "sidebar-nav", "aria-label": "Primary navigation", children: NAV_ITEMS.map((item) => ((0, jsx_runtime_1.jsxs)("button", { className: `nav-button ${workspace === item.id ? 'active' : ''}`, onClick: () => setWorkspace(item.id), "aria-current": workspace === item.id ? 'page' : undefined, children: [(0, jsx_runtime_1.jsx)("span", { className: "nav-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: item.icon, size: 17 }) }), (0, jsx_runtime_1.jsx)("span", { children: item.label })] }, item.id))) }), (0, jsx_runtime_1.jsxs)("div", { className: "sidebar-footer", children: [(0, jsx_runtime_1.jsx)("div", { className: "sidebar-section-label", children: "SUPPORT" }), (0, jsx_runtime_1.jsxs)("button", { className: `nav-button ${workspace === 'help' ? 'active' : ''}`, onClick: () => setWorkspace('help'), "aria-current": workspace === 'help' ? 'page' : undefined, children: [(0, jsx_runtime_1.jsx)("span", { className: "nav-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "help", size: 17 }) }), (0, jsx_runtime_1.jsx)("span", { children: "Help & shortcuts" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "sidebar-operator-card", children: [(0, jsx_runtime_1.jsx)("span", { className: "operator-avatar", children: "WP" }), (0, jsx_runtime_1.jsxs)("span", { className: "operator-copy", children: [(0, jsx_runtime_1.jsx)("strong", { children: "Operator" }), (0, jsx_runtime_1.jsx)("small", { children: isOnAir ? 'Live session' : 'Ready to present' })] }), (0, jsx_runtime_1.jsx)("span", { className: `operator-status ${isOnAir ? 'live' : ''}` })] }), (0, jsx_runtime_1.jsxs)("button", { className: "live-button sidebar-go-live", onClick: goLive, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 15 }), " Go Live"] })] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "app-main", children: [renderRibbon(), (0, jsx_runtime_1.jsxs)("main", { className: "workspace", children: [workspace === 'console' && ((0, jsx_runtime_1.jsx)(ConsoleWorkspace_1.ConsoleWorkspace, { schedule: schedule, theme: theme, currentSlide: currentSlide, liveSlide: liveSlide, previewScene: previewScene, liveScene: liveScene, arrangement: arrangement, outputConfigs: outputConfigs, paneSizes: paneSizes, outputStates: outputStates, lockedOutputIds: lockedOutputIds, looks: looks, activeOutputWindows: activeOutputWindows, videoPreloadByCue: videoPreloadByCue, dragIndex: dragIndex, onDragStart: setDragIndex, onDrop: (idx) => { if (dragIndex != null)
-                                    void moveCurrentPlaylistCue(dragIndex, idx); setDragIndex(null); }, onScheduleItemClick: (content, cueId) => { void selectScheduleCue(content, cueId); }, onSetCueAutoAdvance: (cueId, seconds) => { void setCueAutoAdvance(cueId, seconds); }, onArrangementSectionSelect: selectArrangementSection, onAddScheduleItem: () => { void addCurrentPlaylistCue(); }, onQueueSong: () => { void queueSelectedSong(); }, onGoToEditor: () => setWorkspace('editor'), isOnAir: isOnAir, presentationPaused: presentationPaused, onGoLive: goLive, onClear: onClear, onLogo: onLogo, onBlack: onBlack, onFadeToBlack: onFadeToBlack, onTogglePause: togglePresentationPause, onEndLive: endLive, onStageMessage: () => { void sendStageMessage(); }, onStartStageTimer: () => { void startStageTimer(); }, onStopStageTimer: stopStageTimer, onToggleOutputLock: toggleOutputLock, productionOverlays: productionOverlays, mediaAssets: mediaAssets, onPublishOverlay: updateProductionOverlay, onClearProductionOverlays: clearProductionOverlays, onQuickEdit: applyQuickEdit })), workspace === 'library' && ((0, jsx_runtime_1.jsx)(LibraryWorkspace_1.LibraryWorkspace, { songs: songs, filteredSongs: filteredSongs, selectedSongId: selectedSongId, mediaAssets: mediaAssets, songSearchQuery: songSearchQuery, librarySort: librarySort, libraryViewMode: libraryViewMode, onSearchChange: setSongSearchQuery, onSortChange: setLibrarySort, onViewModeChange: setLibraryViewMode, onSelectSong: (id) => { setSelectedSongId(id); setWorkspace('editor'); }, onAddSong: async () => { const id = await addSong(); if (id)
-                                    setSelectedSongId(id); setWorkspace('editor'); }, onImportSongs: importSongs, onRenameSong: async (song) => {
+                                    void moveCurrentPlaylistCue(dragIndex, idx); setDragIndex(null); }, onScheduleItemClick: (content, cueId) => { void selectScheduleCue(content, cueId); }, onSetCueAutoAdvance: (cueId, seconds) => { void setCueAutoAdvance(cueId, seconds); }, onArrangementSectionSelect: selectArrangementSection, onAddScheduleItem: () => { void addCurrentPlaylistCue(); }, onQueueSong: () => { void queueSelectedSong(); }, onGoToEditor: () => setWorkspace('editor'), isOnAir: isOnAir, presentationPaused: presentationPaused, onGoLive: goLive, onClear: onClear, onLogo: onLogo, onBlack: onBlack, onFadeToBlack: onFadeToBlack, onTogglePause: togglePresentationPause, onEndLive: endLive, onStageMessage: () => { void sendStageMessage(); }, onStartStageTimer: () => { void startStageTimer(); }, onStopStageTimer: stopStageTimer, onToggleOutputLock: toggleOutputLock, productionOverlays: productionOverlays, mediaAssets: mediaAssets, onPublishOverlay: updateProductionOverlay, onClearProductionOverlays: clearProductionOverlays, onQuickEdit: applyQuickEdit })), workspace === 'library' && ((0, jsx_runtime_1.jsx)(LibraryWorkspace_1.LibraryWorkspace, { songs: songs, filteredSongs: filteredSongs, selectedSongId: selectedSongId, mediaAssets: mediaAssets, bibleCount: bibleCount, isOnAir: isOnAir, liveMediaPath: liveMediaPath, songSearchQuery: songSearchQuery, librarySort: librarySort, libraryViewMode: libraryViewMode, onSearchChange: setSongSearchQuery, onSortChange: setLibrarySort, onViewModeChange: setLibraryViewMode, onSelectSong: (id) => { setSelectedSongId(id); setWorkspace('editor'); }, onAddSong: async () => { const id = await addSong(); if (id)
+                                    setSelectedSongId(id); setWorkspace('editor'); }, onImportSongs: importSongs, onImportMedia: importMedia, onOpenMediaWorkspace: () => setWorkspace('media'), onRenameSong: async (song) => {
                                     const next = await showDialog({ type: 'prompt', title: 'Rename Song', defaultValue: song.title, confirmLabel: 'Rename' });
                                     if (typeof next === 'string' && next.trim()) {
                                         updateSongTitle(song.id, next.trim());
@@ -2232,7 +2369,7 @@ const AppInner = () => {
                                 }, onMoveSongSection: (from, to) => selectedSong && moveSongSection(selectedSong.id, from, to), onSetEditorDragIndex: setEditorDragIndex, onSetTransposeSteps: (fn) => setTransposeSteps(fn), onSetShowChords: (fn) => setShowChords(fn), onSetTheme: setTheme, onSetBgManagerTab: setBgManagerTab, onSetGradientStart: setGradientStart, onSetGradientEnd: setGradientEnd, onPickBackground: (asset) => {
                                     setTheme({ ...theme, backgroundImage: asset.path, gradient: '' });
                                     notify('Background selected', asset.name || 'Editor background updated', 'success');
-                                }, onAddBackground: addBackgroundAssets, onSaveSectionEdits: saveSectionEdits, onGoLive: goLive, onSaveTemplate: async () => {
+                                }, onAddBackground: addBackgroundAssets, onSaveSectionEdits: saveSectionEdits, onGoLive: goLive, isOnAir: isOnAir, onApplyToCurrentServiceItem: applyEditorToCurrentServiceItem, onSaveTemplate: async () => {
                                     const name = await showDialog({ type: 'prompt', title: 'Save Template', defaultValue: 'My Template', confirmLabel: 'Save' });
                                     if (typeof name === 'string' && name.trim())
                                         saveTemplate(name.trim());
@@ -2249,7 +2386,7 @@ const AppInner = () => {
                                     const activeConfig = configs.find((config) => config.id === activeOutputId);
                                     if (activeConfig?.resolution)
                                         setOutputResolution(activeConfig.resolution);
-                                }, onSyncUrlChange: setSyncUrl, onConnectSync: connectSync, onDisconnectSync: disconnectSync, onSetAspectRatio: setAspectRatio, onSetOverscanPercent: setOverscanPercent, onSetOutputResolution: setOutputResolution, onSetActiveOutputId: setActiveOutputId, onUpdateOutputConfig: updateOutputConfig, onUpdateLook: updateLook, onToggleNdi: toggleNdi, onApplyPreset: applyPreset, onResetDisplay: () => {
+                                }, onSyncUrlChange: setSyncUrl, onConnectSync: connectSync, onDisconnectSync: disconnectSync, onSetAspectRatio: setAspectRatioPersisted, onSetOverscanPercent: setOverscanPercentPersisted, onSetOutputResolution: setOutputResolution, onSetActiveOutputId: setActiveOutputId, onUpdateOutputConfig: updateOutputConfig, onUpdateLook: updateLook, onToggleNdi: toggleNdi, onApplyPreset: applyPreset, onResetDisplay: () => {
                                     setAspectRatio('16:9');
                                     setOverscanPercent(5);
                                     setOutputResolution('1920x1080');

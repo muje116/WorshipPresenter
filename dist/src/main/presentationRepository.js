@@ -257,6 +257,8 @@ function getOutputConfigs() {
             resolution: typeof settings.resolution === 'string' ? settings.resolution : row.id === 3 ? '1280x720' : '1920x1080',
             active: Boolean(row.active),
             displayId: typeof settings.displayId === 'number' ? settings.displayId : null,
+            aspectRatio: typeof settings.aspectRatio === 'string' ? settings.aspectRatio : '16:9',
+            overscanPercent: typeof settings.overscanPercent === 'number' ? Math.max(0, Math.min(20, settings.overscanPercent)) : 0,
         };
     });
 }
@@ -267,14 +269,18 @@ function saveOutputConfig(config) {
     const currentSettings = parseJson(current?.settings_json, {});
     const resolution = typeof config.resolution === 'string' && /^\d{2,5}x\d{2,5}$/.test(config.resolution) ? config.resolution : (typeof currentSettings.resolution === 'string' ? currentSettings.resolution : (config.id === 3 ? '1280x720' : '1920x1080'));
     const displayId = config.displayId === undefined ? (typeof currentSettings.displayId === 'number' ? currentSettings.displayId : null) : config.displayId;
+    const aspectRatio = typeof config.aspectRatio === 'string' && /^(16:9|4:3|21:9|FREE)$/.test(config.aspectRatio) ? config.aspectRatio : (typeof currentSettings.aspectRatio === 'string' ? currentSettings.aspectRatio : '16:9');
+    const overscanPercent = config.overscanPercent === undefined
+        ? (typeof currentSettings.overscanPercent === 'number' ? currentSettings.overscanPercent : 0)
+        : Math.max(0, Math.min(20, Number(config.overscanPercent) || 0));
     const name = String(config.name ?? current?.name ?? `Output ${config.id}`).trim().slice(0, 200) || `Output ${config.id}`;
     const role = String(config.role ?? current?.role ?? 'audience').slice(0, 80);
     const active = config.active === undefined ? (current ? Boolean(current.active) : true) : Boolean(config.active);
     db_1.db.prepare(`
     INSERT INTO show_outputs (id, name, role, active, settings_json) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET name = excluded.name, role = excluded.role, active = excluded.active, settings_json = excluded.settings_json
-  `).run(config.id, name, role, Number(active), JSON.stringify({ ...currentSettings, resolution, displayId }));
-    return { id: config.id, name, role, resolution, active, displayId };
+  `).run(config.id, name, role, Number(active), JSON.stringify({ ...currentSettings, resolution, displayId, aspectRatio, overscanPercent }));
+    return { id: config.id, name, role, resolution, active, displayId, aspectRatio, overscanPercent };
 }
 function getProjectLooks(projectId = 1) {
     const rows = db_1.db.prepare('SELECT output_id, config_json FROM show_looks WHERE project_id = ? AND output_id IS NOT NULL').all(projectId);

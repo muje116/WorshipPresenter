@@ -127,12 +127,12 @@ export const dbService = {
   },
 
   outputs: {
-    async getConfigs(): Promise<Array<{ id: number; role: string; resolution: string; active: boolean; name?: string; displayId?: number | null }>> {
+    async getConfigs(): Promise<Array<{ id: number; role: string; resolution: string; active: boolean; name?: string; displayId?: number | null; aspectRatio?: '16:9' | '4:3' | '21:9' | 'FREE'; overscanPercent?: number }>> {
       if (typeof window === 'undefined' || !window.worship?.outputs?.getConfigs) return []
       return window.worship.outputs.getConfigs()
     },
 
-    async saveConfig(config: { id: number; role?: string; resolution?: string; active?: boolean; name?: string; displayId?: number | null }): Promise<void> {
+    async saveConfig(config: { id: number; role?: string; resolution?: string; active?: boolean; name?: string; displayId?: number | null; aspectRatio?: string; overscanPercent?: number }): Promise<void> {
       if (typeof window === 'undefined' || !window.worship?.outputs?.saveConfig) return
       await window.worship.outputs.saveConfig(config)
     },

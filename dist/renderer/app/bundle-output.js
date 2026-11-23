@@ -14207,13 +14207,34 @@
     const layers = perOutLook.layers || ["background", "media", "slide_content"];
     const has = (layer) => layers.includes(layer);
     const hasVisibleProductionOverlay = has("announcements") && Boolean(state.announcementText?.trim()) || has("announcements") && Boolean(state.announcementImagePath?.trim()) || has("props_overlays") && Boolean(state.propsText?.trim()) || has("props_overlays") && Boolean(state.propsImagePath?.trim()) || has("lower_thirds") && Boolean(state.lowerThirdText?.trim()) || has("lower_thirds") && Boolean(state.lowerThirdImagePath?.trim()) || has("alerts") && Boolean(state.alertText?.trim()) || has("alerts") && Boolean(state.alertImagePath?.trim());
+    const geometry = state.geometry;
+    const overscan = Math.max(0, Math.min(20, Number(geometry?.overscanPercent) || 0));
+    const geometryRatio = geometry?.aspectRatio && geometry.aspectRatio !== "FREE" ? geometry.aspectRatio : null;
+    const geometryRatioValue = geometryRatio === "4:3" ? 4 / 3 : geometryRatio === "21:9" ? 21 / 9 : geometryRatio === "16:9" ? 16 / 9 : null;
+    const overscanScale = overscan > 0 ? ` scale(${1 + overscan / 100})` : "";
     return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
       "div",
       {
         "data-testid": "output-root",
-        style: {
+        "data-aspect-ratio": geometryRatio || "FREE",
+        style: geometryRatioValue ? {
+          position: "absolute",
+          top: "50%",
+          left: "50%",
+          width: `min(100vw, calc(100vh * ${geometryRatioValue}))`,
+          height: `min(100vh, calc(100vw / ${geometryRatioValue}))`,
+          transform: `translate(-50%, -50%)${overscanScale}`,
+          backgroundColor: bgColor,
+          color: textColor,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden"
+        } : {
           height: "100vh",
           width: "100%",
+          transform: overscan > 0 ? `scale(${1 + overscan / 100})` : void 0,
+          transformOrigin: "center",
           backgroundColor: bgColor,
           color: textColor,
           display: "flex",
