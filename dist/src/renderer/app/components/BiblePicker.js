@@ -213,6 +213,16 @@ const BiblePicker = ({ onQueueScripture }) => {
         const onKeyDown = (event) => {
             if (!verses.length)
                 return;
+            // Never steal keys from fields or from a focused control: Enter in the search box
+            // must search, and arrows in a select must change the option, not move the verse.
+            if (event.ctrlKey || event.metaKey || event.altKey)
+                return;
+            const node = event.target;
+            const tag = node?.tagName?.toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select' || node?.closest?.('[contenteditable="true"]'))
+                return;
+            if (event.key === 'Enter' && (tag === 'button' || tag === 'a' || node?.closest?.('button, a')))
+                return;
             if (event.key === 'ArrowDown') {
                 event.preventDefault();
                 if (!selectedVerse)
@@ -236,7 +246,7 @@ const BiblePicker = ({ onQueueScripture }) => {
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [verses, selectedVerse]);
+    }, [verses, selectedVerse, dualMode, secondTranslation, secondVerses, selectedTranslation]);
     const loadChapters = async (book, translationId) => {
         const requestId = chapterRequestRef.current + 1;
         chapterRequestRef.current = requestId;
@@ -529,14 +539,18 @@ const BiblePicker = ({ onQueueScripture }) => {
             console.error('Failed to add to schedule:', error);
         }
     };
+    const formatVerseForSharing = (verse) => {
+        const context = getVerseContext(verse);
+        const reference = `${context.book} ${context.chapter}:${verse.verse}`;
+        return { reference, text: `"${verse.text}" — ${reference} (${selectedTranslation.toUpperCase()})` };
+    };
     const copyVerse = async () => {
         if (!selectedVerse)
             return;
+        const { reference, text } = formatVerseForSharing(selectedVerse);
         try {
-            const context = getVerseContext(selectedVerse);
-            const text = `"${selectedVerse.text}" — ${context.book} ${context.chapter}:${selectedVerse.verse} (${selectedTranslation.toUpperCase()})`;
             await navigator.clipboard.writeText(text);
-            setToast({ title: 'Copied to clipboard', detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` });
+            setToast({ title: 'Copied to clipboard', detail: reference });
         }
         catch (error) {
             console.error('Failed to copy verse:', error);
@@ -546,12 +560,11 @@ const BiblePicker = ({ onQueueScripture }) => {
     const shareVerse = async () => {
         if (!selectedVerse)
             return;
+        const { reference, text } = formatVerseForSharing(selectedVerse);
         try {
-            const context = getVerseContext(selectedVerse);
-            const text = `"${selectedVerse.text}" — ${context.book} ${context.chapter}:${selectedVerse.verse} (${selectedTranslation.toUpperCase()})`;
             if (navigator.share) {
-                await navigator.share({ title: `${context.book} ${context.chapter}:${selectedVerse.verse}`, text });
-                setToast({ title: 'Shared', detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` });
+                await navigator.share({ title: reference, text });
+                setToast({ title: 'Shared', detail: reference });
             }
             else {
                 await navigator.clipboard.writeText(text);
@@ -559,7 +572,11 @@ const BiblePicker = ({ onQueueScripture }) => {
             }
         }
         catch (error) {
+            // Dismissing the native share sheet is not a failure worth reporting.
+            if (error?.name === 'AbortError')
+                return;
             console.error('Failed to share verse:', error);
+            setToast({ title: 'Share failed', detail: 'Could not share this verse' });
         }
     };
     const collectionItemFromVerse = (verse, context = getVerseContext(verse)) => {
@@ -712,7 +729,7 @@ const BiblePicker = ({ onQueueScripture }) => {
                                                         event.stopPropagation();
                                                         if (index + 1 < verses.length)
                                                             handleVerseSelect(verses[index + 1]);
-                                                    }, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "chevron", size: 13 }), " Next"] })) })] }, verse.verse)))) : ((0, jsx_runtime_1.jsxs)("div", { style: { textAlign: 'center', padding: 40, color: 'var(--text-muted)' }, children: [(0, jsx_runtime_1.jsx)("div", { style: { fontSize: '2rem', marginBottom: 8 }, children: "\uD83D\uDCD6" }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: '0.85rem' }, children: "Select a book and chapter to view verses" }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: '0.72rem', marginTop: 4 }, children: "Or search for specific text" })] }))] })] })] }), (0, jsx_runtime_1.jsxs)("aside", { className: "panel scripture-inspector", children: [(0, jsx_runtime_1.jsxs)("div", { className: "inspector-header", children: [(0, jsx_runtime_1.jsx)("h3", { className: "inspector-title", children: "Inspector" }), liveSlide && liveSlide.includes(selectedBook) && ((0, jsx_runtime_1.jsxs)("div", { className: "inspector-live-pill", children: [(0, jsx_runtime_1.jsx)("span", { className: "dot" }), " LIVE NOW"] }))] }), selectedVerse ? ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("div", { className: "verse-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "verse-card-label", children: "Currently Selected" }), (0, jsx_runtime_1.jsxs)("div", { className: "verse-card-ref", children: [selectedBook, " ", selectedChapter, ":", selectedVerse.verse] }), (0, jsx_runtime_1.jsxs)("div", { className: "verse-card-text", children: ["\"", selectedVerse.text, "\""] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "inspector-actions", children: [(0, jsx_runtime_1.jsxs)("div", { className: "inspector-button-row", children: [(0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: copyVerse, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "copy", size: 14 }), " Copy"] }), (0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: shareVerse, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "share", size: 14 }), " Share"] }), (0, jsx_runtime_1.jsxs)("button", { className: `ghost-button ${showThemeEditor ? 'active' : ''}`, onClick: () => setShowThemeEditor((open) => !open), children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "palette", size: 14 }), " Edit Theme"] })] }), showThemeEditor && ((0, jsx_runtime_1.jsxs)("div", { className: "scripture-theme-editor", children: [(0, jsx_runtime_1.jsxs)("label", { children: ["Font Size (", theme.fontSize, ")"] }), (0, jsx_runtime_1.jsx)("input", { type: "range", min: 28, max: 90, value: theme.fontSize, onChange: (event) => setTheme({ ...theme, fontSize: Number(event.target.value) }) }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-theme-colors", children: [(0, jsx_runtime_1.jsxs)("label", { children: ["Text ", (0, jsx_runtime_1.jsx)("input", { type: "color", value: theme.color, onChange: (event) => setTheme({ ...theme, color: event.target.value }) })] }), (0, jsx_runtime_1.jsxs)("label", { children: ["Background ", (0, jsx_runtime_1.jsx)("input", { type: "color", value: theme.bg, onChange: (event) => setTheme({ ...theme, bg: event.target.value }) })] })] }), (0, jsx_runtime_1.jsx)("div", { className: "scripture-theme-colors", children: (0, jsx_runtime_1.jsxs)("label", { children: ["Align", (0, jsx_runtime_1.jsxs)("select", { className: "input", value: theme.textAlign || 'center', onChange: (event) => setTheme({ ...theme, textAlign: event.target.value }), children: [(0, jsx_runtime_1.jsx)("option", { value: "left", children: "Left" }), (0, jsx_runtime_1.jsx)("option", { value: "center", children: "Center" }), (0, jsx_runtime_1.jsx)("option", { value: "right", children: "Right" })] })] }) }), (0, jsx_runtime_1.jsx)("small", { children: "Theme changes apply to the next verse you send to the projector." })] })), (0, jsx_runtime_1.jsxs)("button", { className: "send-projector-btn", onClick: sendToProjector, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 15 }), " Send to Projector"] }), (0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: addToSchedule, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "queue", size: 15 }), " Add to Schedule"] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "inspector-meta-grid", children: [(0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Word Count" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: wordCount })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Style" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: "Lyric Bold" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Motion" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: "Static" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Translation" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: selectedTranslation.toUpperCase() })] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "projection-preview", children: [(0, jsx_runtime_1.jsxs)("div", { className: "preview-text", children: [selectedVerse.text.slice(0, 80), selectedVerse.text.length > 80 ? '...' : '', dualMode && secondTranslation && secondTranslation !== selectedTranslation && (() => {
+                                                    }, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "chevron", size: 13 }), " Next"] })) })] }, verse.verse)))) : ((0, jsx_runtime_1.jsxs)("div", { style: { textAlign: 'center', padding: 40, color: 'var(--text-muted)' }, children: [(0, jsx_runtime_1.jsx)("div", { style: { fontSize: '2rem', marginBottom: 8 }, children: "\uD83D\uDCD6" }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: '0.85rem' }, children: "Select a book and chapter to view verses" }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: '0.72rem', marginTop: 4 }, children: "Or search for specific text" })] }))] })] })] }), (0, jsx_runtime_1.jsxs)("aside", { className: "panel scripture-inspector", children: [(0, jsx_runtime_1.jsxs)("div", { className: "inspector-header", children: [(0, jsx_runtime_1.jsx)("h3", { className: "inspector-title", children: "Inspector" }), liveSlide && liveSlide.includes(selectedBook) && ((0, jsx_runtime_1.jsxs)("div", { className: "inspector-live-pill", children: [(0, jsx_runtime_1.jsx)("span", { className: "dot" }), " LIVE NOW"] }))] }), selectedVerse ? ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("div", { className: "verse-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "verse-card-label", children: "Currently Selected" }), (0, jsx_runtime_1.jsxs)("div", { className: "verse-card-ref", children: [selectedBook, " ", selectedChapter, ":", selectedVerse.verse] }), (0, jsx_runtime_1.jsxs)("div", { className: "verse-card-text", children: ["\"", selectedVerse.text, "\""] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "inspector-actions", children: [(0, jsx_runtime_1.jsxs)("div", { className: "inspector-button-row", children: [(0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: copyVerse, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "copy", size: 14 }), " Copy"] }), (0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: shareVerse, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "share", size: 14 }), " Share"] }), (0, jsx_runtime_1.jsxs)("button", { className: `ghost-button ${showThemeEditor ? 'active' : ''}`, onClick: () => setShowThemeEditor((open) => !open), children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "palette", size: 14 }), " Edit Theme"] })] }), showThemeEditor && ((0, jsx_runtime_1.jsxs)("div", { className: "scripture-theme-editor", children: [(0, jsx_runtime_1.jsxs)("label", { children: ["Font Size (", theme.fontSize, ")"] }), (0, jsx_runtime_1.jsx)("input", { type: "range", min: 28, max: 90, value: theme.fontSize, onChange: (event) => setTheme({ ...theme, fontSize: Number(event.target.value) }) }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-theme-colors", children: [(0, jsx_runtime_1.jsxs)("label", { children: ["Text ", (0, jsx_runtime_1.jsx)("input", { type: "color", value: theme.color, onChange: (event) => setTheme({ ...theme, color: event.target.value }) })] }), (0, jsx_runtime_1.jsxs)("label", { children: ["Background ", (0, jsx_runtime_1.jsx)("input", { type: "color", value: theme.bg, onChange: (event) => setTheme({ ...theme, bg: event.target.value }) })] })] }), (0, jsx_runtime_1.jsx)("div", { className: "scripture-theme-colors", children: (0, jsx_runtime_1.jsxs)("label", { children: ["Align", (0, jsx_runtime_1.jsxs)("select", { className: "input", value: theme.textAlign || 'center', onChange: (event) => setTheme({ ...theme, textAlign: event.target.value }), children: [(0, jsx_runtime_1.jsx)("option", { value: "left", children: "Left" }), (0, jsx_runtime_1.jsx)("option", { value: "center", children: "Center" }), (0, jsx_runtime_1.jsx)("option", { value: "right", children: "Right" })] })] }) }), (0, jsx_runtime_1.jsx)("small", { children: "Theme changes apply immediately to all projected text, including the verse already on screen." })] })), (0, jsx_runtime_1.jsxs)("button", { className: "send-projector-btn", onClick: sendToProjector, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 15 }), " Send to Projector"] }), (0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: addToSchedule, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "queue", size: 15 }), " Add to Schedule"] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "inspector-meta-grid", children: [(0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Word Count" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: wordCount })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Style" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: "Lyric Bold" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Motion" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: "Static" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Translation" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: selectedTranslation.toUpperCase() })] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "projection-preview", children: [(0, jsx_runtime_1.jsxs)("div", { className: "preview-text", children: [selectedVerse.text.slice(0, 80), selectedVerse.text.length > 80 ? '...' : '', dualMode && secondTranslation && secondTranslation !== selectedTranslation && (() => {
                                                 const secondary = secondVerses.find((item) => item.verse === selectedVerse.verse);
                                                 if (!secondary?.text)
                                                     return null;

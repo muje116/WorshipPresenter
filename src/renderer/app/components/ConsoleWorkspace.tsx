@@ -99,6 +99,12 @@ type Props = {
 
 const OUTPUT_IDS = [1, 2, 3]
 
+const CONSOLE_TABS = [
+  { key: 'preview', label: 'Preview' },
+  { key: 'live', label: 'Live' },
+  { key: 'stage', label: 'Stage Display' },
+] as const
+
 const formatType = (type: string) => type.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 
 type QuickEditTarget = { key: string; label: string; text: string; name: string }
@@ -428,6 +434,17 @@ export const ConsoleWorkspace: React.FC<Props> = ({
     element?.scrollIntoView?.({ behavior: 'smooth', block: tab === 'stage' ? 'start' : 'center' })
   }
 
+  // Left/Right walk the monitor switcher, matching the visual left-to-right order.
+  const handleConsoleTabKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    const currentIndex = CONSOLE_TABS.findIndex((tab) => tab.key === consoleTab)
+    const offset = event.key === 'ArrowRight' ? 1 : -1
+    const next = CONSOLE_TABS[(currentIndex + offset + CONSOLE_TABS.length) % CONSOLE_TABS.length]
+    focusConsoleTab(next.key)
+    document.getElementById(`console-tab-${next.key}`)?.focus()
+  }
+
   const queueItems = schedule.slice(0, 4)
   const queueFallback = !queueItems.length && currentSlide
     ? [{ id: -1, type: 'Current slide', content: currentSlide }]
@@ -498,10 +515,19 @@ export const ConsoleWorkspace: React.FC<Props> = ({
             <h1>Presentation console</h1>
           </div>
           <div className="console-heading-right">
-            <div className="console-tabs" role="tablist" aria-label="Console monitors">
-              <button role="tab" aria-selected={consoleTab === 'preview'} className={`console-tab ${consoleTab === 'preview' ? 'active' : ''}`} onClick={() => focusConsoleTab('preview')}>Preview</button>
-              <button role="tab" aria-selected={consoleTab === 'live'} className={`console-tab ${consoleTab === 'live' ? 'active' : ''}`} onClick={() => focusConsoleTab('live')}>Live</button>
-              <button role="tab" aria-selected={consoleTab === 'stage'} className={`console-tab ${consoleTab === 'stage' ? 'active' : ''}`} onClick={() => focusConsoleTab('stage')}>Stage Display</button>
+            <div className="console-tabs" role="group" aria-label="Focus a console monitor" onKeyDown={handleConsoleTabKeys}>
+              {CONSOLE_TABS.map(({ key, label }) => (
+                <button
+                  key={key}
+                  id={`console-tab-${key}`}
+                  aria-pressed={consoleTab === key}
+                  aria-controls={key === 'stage' ? 'console-output-matrix' : `monitor-${key}`}
+                  className={`console-tab ${consoleTab === key ? 'active' : ''}`}
+                  onClick={() => focusConsoleTab(key)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
             <div className="stage-heading-meta">
               <span><AppIcon name="monitor" size={14} /> Output 1 · {output1?.resolution || '1920x1080'} · {formatType(output1?.role || 'extended')}</span>

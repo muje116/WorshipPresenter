@@ -15333,6 +15333,11 @@
     (0, import_react5.useEffect)(() => {
       const onKeyDown = (event) => {
         if (!verses.length) return;
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const node = event.target;
+        const tag = node?.tagName?.toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select" || node?.closest?.('[contenteditable="true"]')) return;
+        if (event.key === "Enter" && (tag === "button" || tag === "a" || node?.closest?.("button, a"))) return;
         if (event.key === "ArrowDown") {
           event.preventDefault();
           if (!selectedVerse) return handleVerseSelect(verses[0]);
@@ -15354,7 +15359,7 @@
       };
       window.addEventListener("keydown", onKeyDown);
       return () => window.removeEventListener("keydown", onKeyDown);
-    }, [verses, selectedVerse]);
+    }, [verses, selectedVerse, dualMode, secondTranslation, secondVerses, selectedTranslation]);
     const loadChapters = async (book, translationId) => {
       const requestId = chapterRequestRef.current + 1;
       chapterRequestRef.current = requestId;
@@ -15604,13 +15609,17 @@
         console.error("Failed to add to schedule:", error);
       }
     };
+    const formatVerseForSharing = (verse) => {
+      const context = getVerseContext(verse);
+      const reference = `${context.book} ${context.chapter}:${verse.verse}`;
+      return { reference, text: `"${verse.text}" \u2014 ${reference} (${selectedTranslation.toUpperCase()})` };
+    };
     const copyVerse = async () => {
       if (!selectedVerse) return;
+      const { reference, text } = formatVerseForSharing(selectedVerse);
       try {
-        const context = getVerseContext(selectedVerse);
-        const text = `"${selectedVerse.text}" \u2014 ${context.book} ${context.chapter}:${selectedVerse.verse} (${selectedTranslation.toUpperCase()})`;
         await navigator.clipboard.writeText(text);
-        setToast({ title: "Copied to clipboard", detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` });
+        setToast({ title: "Copied to clipboard", detail: reference });
       } catch (error) {
         console.error("Failed to copy verse:", error);
         setToast({ title: "Copy failed", detail: "Could not access clipboard" });
@@ -15618,18 +15627,19 @@
     };
     const shareVerse = async () => {
       if (!selectedVerse) return;
+      const { reference, text } = formatVerseForSharing(selectedVerse);
       try {
-        const context = getVerseContext(selectedVerse);
-        const text = `"${selectedVerse.text}" \u2014 ${context.book} ${context.chapter}:${selectedVerse.verse} (${selectedTranslation.toUpperCase()})`;
         if (navigator.share) {
-          await navigator.share({ title: `${context.book} ${context.chapter}:${selectedVerse.verse}`, text });
-          setToast({ title: "Shared", detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` });
+          await navigator.share({ title: reference, text });
+          setToast({ title: "Shared", detail: reference });
         } else {
           await navigator.clipboard.writeText(text);
           setToast({ title: "Copied to clipboard", detail: "Share text copied \u2014 paste to share" });
         }
       } catch (error) {
+        if (error?.name === "AbortError") return;
         console.error("Failed to share verse:", error);
+        setToast({ title: "Share failed", detail: "Could not share this verse" });
       }
     };
     const collectionItemFromVerse = (verse, context = getVerseContext(verse)) => {
@@ -16153,7 +16163,7 @@
                   /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "right", children: "Right" })
                 ] })
               ] }) }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "Theme changes apply to the next verse you send to the projector." })
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "Theme changes apply immediately to all projected text, including the verse already on screen." })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "send-projector-btn", onClick: sendToProjector, children: [
               /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "send", size: 15 }),
@@ -16433,6 +16443,9 @@
       setSelectedIds([]);
       lastClickedIdRef.current = null;
     };
+    (0, import_react6.useEffect)(() => {
+      clearSelection();
+    }, [activeFilter, currentFolderId, libraryView]);
     const updateAssetTags = async (ids, transform) => {
       for (const id of ids) {
         const asset = mediaAssets.find((item) => item.id === id);
@@ -16474,6 +16487,7 @@
     };
     const handleDeleteSelectedPermanently = async () => {
       if (!selectedIds.length) return;
+      if (!confirm(`Permanently delete ${selectedIds.length} asset(s)? This cannot be undone.`)) return;
       try {
         for (const id of selectedIds) await dbService.media.deleteAsset(id);
         await loadMediaAssets();
@@ -16573,6 +16587,15 @@
       return !archived && !trashed;
     }).filter((a) => !searchQuery || `${a.name || ""} ${Array.isArray(a.tags) ? a.tags.filter((tag) => !tag.startsWith("__")).join(" ") : ""}`.toLowerCase().includes(searchQuery.toLowerCase())).sort((a, b) => sortMode === "name" ? (a.name || "").localeCompare(b.name || "") : b.id - a.id);
     const selectedOptimization = selectedAsset ? getMediaOptimizationProfile(selectedAsset, previewMetadata) : null;
+    const visibleIdsKey = filteredAssets.map((asset) => asset.id).join(",");
+    (0, import_react6.useEffect)(() => {
+      const visible = new Set(filteredAssets.map((asset) => asset.id));
+      setSelectedIds((current) => {
+        const next = current.filter((id) => visible.has(id));
+        return next.length === current.length ? current : next;
+      });
+      setSelectedAsset((current) => current && !visible.has(current.id) ? null : current);
+    }, [visibleIdsKey]);
     const currentFolders = folders.filter((f) => f.parent_id === currentFolderId);
     const FILTER_ITEMS = [
       { key: "all", label: "All Media", icon: "media" },
@@ -16709,7 +16732,7 @@
           ] })
         ] }),
         viewMode === "grid" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-content-grid", children: [
-          currentFolders.map((folder) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "folder-card", onClick: () => setCurrentFolderId(folder.id), children: [
+          libraryView === "active" && currentFolders.map((folder) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "folder-card", onClick: () => setCurrentFolderId(folder.id), children: [
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "folder-icon-lg", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "folder", size: 25 }) }),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "folder-name", children: folder.name })
           ] }, `f-${folder.id}`)),
@@ -16751,7 +16774,7 @@
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: "0.72rem" }, children: 'Click "Import Media" to add files' })
           ] })
         ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-content-list", children: [
-          currentFolders.map((folder) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-list-item folder-row", onClick: () => setCurrentFolderId(folder.id), children: [
+          libraryView === "active" && currentFolders.map((folder) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-list-item folder-row", onClick: () => setCurrentFolderId(folder.id), children: [
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-list-thumb", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "folder", size: 18 }) }),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-list-info", children: [
               /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "media-list-name", children: folder.name }),
@@ -17025,6 +17048,11 @@
   var import_react7 = __toESM(require_react());
   var import_jsx_runtime7 = __toESM(require_jsx_runtime());
   var OUTPUT_IDS = [1, 2, 3];
+  var CONSOLE_TABS = [
+    { key: "preview", label: "Preview" },
+    { key: "live", label: "Live" },
+    { key: "stage", label: "Stage Display" }
+  ];
   var formatType = (type) => type.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
   var sceneQuickEditTargets = (scene) => scene ? scene.layers.flatMap((layer, layerIndex) => layer.elements.flatMap((element, elementIndex) => {
     if (element.type !== "text" && element.type !== "scripture" && element.type !== "overlay") return [];
@@ -17339,6 +17367,15 @@
       const element = document.getElementById(targetId);
       element?.scrollIntoView?.({ behavior: "smooth", block: tab === "stage" ? "start" : "center" });
     };
+    const handleConsoleTabKeys = (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const currentIndex = CONSOLE_TABS.findIndex((tab) => tab.key === consoleTab);
+      const offset = event.key === "ArrowRight" ? 1 : -1;
+      const next = CONSOLE_TABS[(currentIndex + offset + CONSOLE_TABS.length) % CONSOLE_TABS.length];
+      focusConsoleTab(next.key);
+      document.getElementById(`console-tab-${next.key}`)?.focus();
+    };
     const queueItems = schedule.slice(0, 4);
     const queueFallback = !queueItems.length && currentSlide ? [{ id: -1, type: "Current slide", content: currentSlide }] : queueItems;
     const output1 = outputConfigs.find((output) => output.id === 1);
@@ -17421,11 +17458,18 @@
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("h1", { children: "Presentation console" })
               ] }),
               /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "console-heading-right", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "console-tabs", role: "tablist", "aria-label": "Console monitors", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { role: "tab", "aria-selected": consoleTab === "preview", className: `console-tab ${consoleTab === "preview" ? "active" : ""}`, onClick: () => focusConsoleTab("preview"), children: "Preview" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { role: "tab", "aria-selected": consoleTab === "live", className: `console-tab ${consoleTab === "live" ? "active" : ""}`, onClick: () => focusConsoleTab("live"), children: "Live" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { role: "tab", "aria-selected": consoleTab === "stage", className: `console-tab ${consoleTab === "stage" ? "active" : ""}`, onClick: () => focusConsoleTab("stage"), children: "Stage Display" })
-                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "console-tabs", role: "group", "aria-label": "Focus a console monitor", onKeyDown: handleConsoleTabKeys, children: CONSOLE_TABS.map(({ key, label }) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                  "button",
+                  {
+                    id: `console-tab-${key}`,
+                    "aria-pressed": consoleTab === key,
+                    "aria-controls": key === "stage" ? "console-output-matrix" : `monitor-${key}`,
+                    className: `console-tab ${consoleTab === key ? "active" : ""}`,
+                    onClick: () => focusConsoleTab(key),
+                    children: label
+                  },
+                  key
+                )) }),
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "stage-heading-meta", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
                     /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AppIcon, { name: "monitor", size: 14 }),
@@ -17842,6 +17886,8 @@
     onDeleteSong
   }) => {
     const [category, setCategory] = (0, import_react8.useState)("songs");
+    const [mediaSearch, setMediaSearch] = (0, import_react8.useState)("");
+    const [mediaSort, setMediaSort] = (0, import_react8.useState)("name");
     const videoAssets = (0, import_react8.useMemo)(() => mediaAssets.filter((item) => item.type === "video"), [mediaAssets]);
     const imageAssets = (0, import_react8.useMemo)(() => mediaAssets.filter((item) => item.type === "image"), [mediaAssets]);
     const mediaCount = mediaAssets.length;
@@ -17871,9 +17917,19 @@
           return [];
       }
     }, [category, mediaAssets, videoAssets, imageAssets]);
+    const assetLabel = (asset) => asset.name || asset.path.split(/[\\/]/).pop() || "Untitled";
+    const visibleMediaAssets = (0, import_react8.useMemo)(() => {
+      const terms = mediaSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const matched = terms.length ? categoryAssets.filter((asset) => {
+        const haystack = `${assetLabel(asset)} ${asset.path} ${asset.type}`.toLowerCase();
+        return terms.every((term) => haystack.includes(term));
+      }) : categoryAssets;
+      return [...matched].sort((a, b) => mediaSort === "name" ? assetLabel(a).localeCompare(assetLabel(b)) : b.id - a.id);
+    }, [categoryAssets, mediaSearch, mediaSort]);
     const isMediaCategory = category !== "songs" && category !== "bibles";
     const handleCategoryClick = (key) => {
       setCategory(key);
+      setMediaSearch("");
     };
     const renderMediaGrid = () => {
       if (categoryAssets.length === 0) {
@@ -17891,13 +17947,43 @@
           ] })
         ] });
       }
-      return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "bento-grid", children: categoryAssets.map((asset) => {
+      if (visibleMediaAssets.length === 0) {
+        return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "library-empty-state", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "search", size: 40 }),
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("h3", { children: "No matches" }),
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("p", { children: [
+            "No assets match \u201C",
+            mediaSearch,
+            "\u201D. Try a different search term."
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { className: "soft-button", onClick: () => setMediaSearch(""), children: "Clear search" })
+        ] });
+      }
+      if (libraryViewMode === "list") {
+        return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "library-list", children: visibleMediaAssets.map((asset) => {
+          const isLive = Boolean(isOnAir && liveMediaPath && asset.path === liveMediaPath);
+          return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: `media-list-item ${isLive ? "selected" : ""}`, onClick: onOpenMediaWorkspace, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "media-list-thumb", children: asset.type === "image" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("img", { src: mediaFileUrl2(asset.path), alt: "", loading: "lazy", onError: (event) => {
+              event.currentTarget.style.display = "none";
+            } }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "play", size: 18 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "media-list-info", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "media-list-name", children: assetLabel(asset) }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "media-list-meta", children: [
+                asset.type,
+                isLive ? " \xB7 On air" : ""
+              ] })
+            ] }),
+            isLive && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "media-card-badge", children: "LIVE" })
+          ] }, asset.id);
+        }) });
+      }
+      return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "bento-grid", children: visibleMediaAssets.map((asset) => {
         const isLive = Boolean(isOnAir && liveMediaPath && asset.path === liveMediaPath);
         const thumb = asset.type === "image" ? mediaFileUrl2(asset.path) : void 0;
         return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "library-song-entry", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
           MediaCard,
           {
-            title: asset.name || asset.path.split(/[\\/]/).pop() || "Untitled",
+            title: assetLabel(asset),
             subtitle: `${asset.type}${isLive ? " \xB7 On air" : ""}`,
             thumbnail: thumb,
             badge: isLive ? "LIVE" : void 0,
@@ -18081,15 +18167,66 @@
               ] }),
               /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("h2", { children: category === "videos" ? "Videos" : category === "backgrounds" ? "Backgrounds" : "All Media" }),
               /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("p", { children: [
+                visibleMediaAssets.length,
+                " of ",
                 categoryAssets.length,
                 " asset",
                 categoryAssets.length !== 1 ? "s" : ""
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "toolbar-inline", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "soft-button", onClick: onImportMedia, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "upload", size: 14 }),
-              " Import Media"
-            ] }) })
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "toolbar-inline", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("label", { className: "input-with-icon", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "search", size: 15 }),
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                  "input",
+                  {
+                    value: mediaSearch,
+                    onChange: (event) => setMediaSearch(event.target.value),
+                    placeholder: "Search media...",
+                    className: "input",
+                    "aria-label": "Search media assets"
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "soft-button", onClick: onImportMedia, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "upload", size: 14 }),
+                " Import Media"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+                "select",
+                {
+                  className: "input",
+                  style: { width: 130 },
+                  value: mediaSort,
+                  "aria-label": "Sort media",
+                  onChange: (event) => setMediaSort(event.target.value),
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("option", { value: "name", children: "Sort: Name" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("option", { value: "recent", children: "Sort: Recent" })
+                  ]
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "view-toggle-group", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                  "button",
+                  {
+                    className: `view-toggle-btn ${libraryViewMode === "grid" ? "active" : ""}`,
+                    onClick: () => onViewModeChange("grid"),
+                    title: "Grid view",
+                    children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "grid", size: 15 })
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                  "button",
+                  {
+                    className: `view-toggle-btn ${libraryViewMode === "list" ? "active" : ""}`,
+                    onClick: () => onViewModeChange("list"),
+                    title: "List view",
+                    children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "list", size: 15 })
+                  }
+                )
+              ] })
+            ] })
           ] }),
           renderMediaGrid()
         ] })
@@ -21782,6 +21919,7 @@
               "button",
               {
                 className: `ratio-chip ${aspectRatio === ratio ? "active" : ""}`,
+                "aria-pressed": aspectRatio === ratio,
                 onClick: () => onSetAspectRatio(ratio),
                 children: ratio
               },
@@ -21792,7 +21930,7 @@
             "div",
             {
               className: "canvas-display-rect",
-              style: { aspectRatio: aspectRatio === "4:3" ? "4/3" : aspectRatio === "21:9" ? "21/9" : "16/9" },
+              style: aspectRatio === "FREE" ? { height: 200 } : { aspectRatio: aspectRatio === "4:3" ? "4/3" : aspectRatio === "21:9" ? "21/9" : "16/9" },
               children: [
                 /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { className: "canvas-active-pill", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dot", style: { width: 6, height: 6, borderRadius: "50%", background: "var(--tertiary)" } }),
@@ -22699,7 +22837,7 @@ ${line}`;
     const [gradientEnd, setGradientEnd] = import_react14.default.useState("#0f4c75");
     const [activeOutputId, setActiveOutputId] = import_react14.default.useState(1);
     const [aspectRatio, setAspectRatio] = import_react14.default.useState("16:9");
-    const [overscanPercent, setOverscanPercent] = import_react14.default.useState(5);
+    const [overscanPercent, setOverscanPercent] = import_react14.default.useState(0);
     const [outputResolution, setOutputResolution] = import_react14.default.useState("1920x1080");
     const [outputHardware] = import_react14.default.useState("Built-in Display");
     const [shortcutProfileState, setShortcutProfileState] = import_react14.default.useState(loadShortcutProfileState);
@@ -24771,9 +24909,10 @@ ${line}`;
               onToggleNdi: toggleNdi,
               onApplyPreset: applyPreset,
               onResetDisplay: () => {
-                setAspectRatio("16:9");
-                setOverscanPercent(5);
+                setAspectRatioPersisted("16:9");
+                setOverscanPercentPersisted(0);
                 setOutputResolution("1920x1080");
+                updateOutputConfig(activeOutputId, { resolution: "1920x1080" });
                 notify("Display reset", "Restored default geometry", "info");
               },
               onApplyDisplayChanges: () => {

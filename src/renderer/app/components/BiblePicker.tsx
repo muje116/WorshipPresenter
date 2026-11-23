@@ -213,6 +213,13 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!verses.length) return
+      // Never steal keys from fields or from a focused control: Enter in the search box
+      // must search, and arrows in a select must change the option, not move the verse.
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      const node = event.target as HTMLElement | null
+      const tag = node?.tagName?.toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || node?.closest?.('[contenteditable="true"]')) return
+      if (event.key === 'Enter' && (tag === 'button' || tag === 'a' || node?.closest?.('button, a'))) return
       if (event.key === 'ArrowDown') {
         event.preventDefault()
         if (!selectedVerse) return handleVerseSelect(verses[0])
@@ -234,7 +241,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [verses, selectedVerse])
+  }, [verses, selectedVerse, dualMode, secondTranslation, secondVerses, selectedTranslation])
 
   const loadChapters = async (book: string, translationId?: number) => {
     const requestId = chapterRequestRef.current + 1
@@ -508,13 +515,18 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     }
   }
 
+  const formatVerseForSharing = (verse: any) => {
+    const context = getVerseContext(verse)
+    const reference = `${context.book} ${context.chapter}:${verse.verse}`
+    return { reference, text: `"${verse.text}" — ${reference} (${selectedTranslation.toUpperCase()})` }
+  }
+
   const copyVerse = async () => {
     if (!selectedVerse) return
+    const { reference, text } = formatVerseForSharing(selectedVerse)
     try {
-      const context = getVerseContext(selectedVerse)
-      const text = `"${selectedVerse.text}" — ${context.book} ${context.chapter}:${selectedVerse.verse} (${selectedTranslation.toUpperCase()})`
       await navigator.clipboard.writeText(text)
-      setToast({ title: 'Copied to clipboard', detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` })
+      setToast({ title: 'Copied to clipboard', detail: reference })
     } catch (error) {
       console.error('Failed to copy verse:', error)
       setToast({ title: 'Copy failed', detail: 'Could not access clipboard' })
@@ -523,18 +535,20 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
 
   const shareVerse = async () => {
     if (!selectedVerse) return
+    const { reference, text } = formatVerseForSharing(selectedVerse)
     try {
-      const context = getVerseContext(selectedVerse)
-      const text = `"${selectedVerse.text}" — ${context.book} ${context.chapter}:${selectedVerse.verse} (${selectedTranslation.toUpperCase()})`
       if (navigator.share) {
-        await navigator.share({ title: `${context.book} ${context.chapter}:${selectedVerse.verse}`, text })
-        setToast({ title: 'Shared', detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` })
+        await navigator.share({ title: reference, text })
+        setToast({ title: 'Shared', detail: reference })
       } else {
         await navigator.clipboard.writeText(text)
         setToast({ title: 'Copied to clipboard', detail: 'Share text copied — paste to share' })
       }
     } catch (error) {
+      // Dismissing the native share sheet is not a failure worth reporting.
+      if ((error as Error)?.name === 'AbortError') return
       console.error('Failed to share verse:', error)
+      setToast({ title: 'Share failed', detail: 'Could not share this verse' })
     }
   }
 
@@ -1015,7 +1029,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
                       </select>
                     </label>
                   </div>
-                  <small>Theme changes apply to the next verse you send to the projector.</small>
+                  <small>Theme changes apply immediately to all projected text, including the verse already on screen.</small>
                 </div>
               )}
 

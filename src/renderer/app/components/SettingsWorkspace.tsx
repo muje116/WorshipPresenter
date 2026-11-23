@@ -890,6 +890,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
               <button
                 key={ratio}
                 className={`ratio-chip ${aspectRatio === ratio ? 'active' : ''}`}
+                aria-pressed={aspectRatio === ratio}
                 onClick={() => onSetAspectRatio(ratio)}
               >
                 {ratio}
@@ -900,7 +901,9 @@ export const SettingsWorkspace: React.FC<Props> = ({
         <div className="canvas-visualizer">
           <div
             className="canvas-display-rect"
-            style={{ aspectRatio: aspectRatio === '4:3' ? '4/3' : aspectRatio === '21:9' ? '21/9' : '16/9' }}
+            style={aspectRatio === 'FREE'
+              ? { height: 200 }
+              : { aspectRatio: aspectRatio === '4:3' ? '4/3' : aspectRatio === '21:9' ? '21/9' : '16/9' }}
           >
             <span className="canvas-active-pill">
               <span className="dot" style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--tertiary)' }} /> ACTIVE OUTPUT

@@ -280,6 +280,12 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
     lastClickedIdRef.current = null
   }
 
+  // Selection must not survive a change of context, or bulk actions would hit assets
+  // the operator can no longer see.
+  useEffect(() => {
+    clearSelection()
+  }, [activeFilter, currentFolderId, libraryView])
+
   const updateAssetTags = async (ids: number[], transform: (tags: MediaAsset['tags']) => string[]) => {
     for (const id of ids) {
       const asset = mediaAssets.find((item) => item.id === id)
@@ -319,6 +325,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
 
   const handleDeleteSelectedPermanently = async () => {
     if (!selectedIds.length) return
+    if (!confirm(`Permanently delete ${selectedIds.length} asset(s)? This cannot be undone.`)) return
     try {
       for (const id of selectedIds) await dbService.media.deleteAsset(id)
       await loadMediaAssets()
@@ -423,6 +430,18 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
     .filter(a => !searchQuery || `${a.name || ''} ${Array.isArray(a.tags) ? a.tags.filter((tag) => !tag.startsWith('__')).join(' ') : ''}`.toLowerCase().includes(searchQuery.toLowerCase()))
     .sort((a, b) => sortMode === 'name' ? (a.name || '').localeCompare(b.name || '') : b.id - a.id)
   const selectedOptimization = selectedAsset ? getMediaOptimizationProfile(selectedAsset, previewMetadata) : null
+
+  // Drop any selection/inspector target that has left the current view (trashed, archived,
+  // deleted, or filtered out) so the inspector never offers actions on a hidden asset.
+  const visibleIdsKey = filteredAssets.map((asset) => asset.id).join(',')
+  useEffect(() => {
+    const visible = new Set(filteredAssets.map((asset) => asset.id))
+    setSelectedIds((current) => {
+      const next = current.filter((id) => visible.has(id))
+      return next.length === current.length ? current : next
+    })
+    setSelectedAsset((current) => (current && !visible.has(current.id) ? null : current))
+  }, [visibleIdsKey])
 
   const currentFolders = folders.filter(f => f.parent_id === currentFolderId)
 
@@ -554,7 +573,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
         {viewMode === 'grid' ? (
           <div className="media-content-grid">
             {/* Folder cards */}
-            {currentFolders.map(folder => (
+            {libraryView === 'active' && currentFolders.map(folder => (
               <div key={`f-${folder.id}`} className="folder-card" onClick={() => setCurrentFolderId(folder.id)}>
               <span className="folder-icon-lg"><AppIcon name="folder" size={25} /></span>
                 <span className="folder-name">{folder.name}</span>
@@ -604,7 +623,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
           </div>
         ) : (
           <div className="media-content-list">
-            {currentFolders.map(folder => (
+            {libraryView === 'active' && currentFolders.map(folder => (
               <div key={`f-${folder.id}`} className="media-list-item folder-row" onClick={() => setCurrentFolderId(folder.id)}>
                 <div className="media-list-thumb"><AppIcon name="folder" size={18} /></div>
                 <div className="media-list-info">

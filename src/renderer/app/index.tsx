@@ -514,7 +514,7 @@ const AppInner: React.FC = () => {
   const [gradientEnd, setGradientEnd] = React.useState('#0f4c75')
   const [activeOutputId, setActiveOutputId] = React.useState(1)
   const [aspectRatio, setAspectRatio] = React.useState<'16:9' | '4:3' | '21:9' | 'FREE'>('16:9')
-  const [overscanPercent, setOverscanPercent] = React.useState(5)
+  const [overscanPercent, setOverscanPercent] = React.useState(0)
   const [outputResolution, setOutputResolution] = React.useState('1920x1080')
   const [outputHardware] = React.useState('Built-in Display')
   const [shortcutProfileState, setShortcutProfileState] = React.useState<ShortcutProfileState>(loadShortcutProfileState)
@@ -2624,9 +2624,10 @@ const AppInner: React.FC = () => {
               onToggleNdi={toggleNdi}
               onApplyPreset={applyPreset}
               onResetDisplay={() => {
-                setAspectRatio('16:9')
-                setOverscanPercent(5)
+                setAspectRatioPersisted('16:9')
+                setOverscanPercentPersisted(0)
                 setOutputResolution('1920x1080')
+                updateOutputConfig(activeOutputId, { resolution: '1920x1080' })
                 notify('Display reset', 'Restored default geometry', 'info')
               }}
               onApplyDisplayChanges={() => {

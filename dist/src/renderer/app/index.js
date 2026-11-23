@@ -513,7 +513,7 @@ const AppInner = () => {
     const [gradientEnd, setGradientEnd] = react_1.default.useState('#0f4c75');
     const [activeOutputId, setActiveOutputId] = react_1.default.useState(1);
     const [aspectRatio, setAspectRatio] = react_1.default.useState('16:9');
-    const [overscanPercent, setOverscanPercent] = react_1.default.useState(5);
+    const [overscanPercent, setOverscanPercent] = react_1.default.useState(0);
     const [outputResolution, setOutputResolution] = react_1.default.useState('1920x1080');
     const [outputHardware] = react_1.default.useState('Built-in Display');
     const [shortcutProfileState, setShortcutProfileState] = react_1.default.useState(loadShortcutProfileState);
@@ -2387,9 +2387,10 @@ const AppInner = () => {
                                     if (activeConfig?.resolution)
                                         setOutputResolution(activeConfig.resolution);
                                 }, onSyncUrlChange: setSyncUrl, onConnectSync: connectSync, onDisconnectSync: disconnectSync, onSetAspectRatio: setAspectRatioPersisted, onSetOverscanPercent: setOverscanPercentPersisted, onSetOutputResolution: setOutputResolution, onSetActiveOutputId: setActiveOutputId, onUpdateOutputConfig: updateOutputConfig, onUpdateLook: updateLook, onToggleNdi: toggleNdi, onApplyPreset: applyPreset, onResetDisplay: () => {
-                                    setAspectRatio('16:9');
-                                    setOverscanPercent(5);
+                                    setAspectRatioPersisted('16:9');
+                                    setOverscanPercentPersisted(0);
                                     setOutputResolution('1920x1080');
+                                    updateOutputConfig(activeOutputId, { resolution: '1920x1080' });
                                     notify('Display reset', 'Restored default geometry', 'info');
                                 }, onApplyDisplayChanges: () => {
                                     window?.worship?.outputs?.actions?.fullscreen?.();

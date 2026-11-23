@@ -67,6 +67,8 @@ export const LibraryWorkspace: React.FC<Props> = ({
   onDeleteSong,
 }) => {
   const [category, setCategory] = useState<LibraryCategory>('songs')
+  const [mediaSearch, setMediaSearch] = useState('')
+  const [mediaSort, setMediaSort] = useState<'name' | 'recent'>('name')
 
   const videoAssets = useMemo(() => mediaAssets.filter((item) => item.type === 'video'), [mediaAssets])
   const imageAssets = useMemo(() => mediaAssets.filter((item) => item.type === 'image'), [mediaAssets])
@@ -91,10 +93,26 @@ export const LibraryWorkspace: React.FC<Props> = ({
     }
   }, [category, mediaAssets, videoAssets, imageAssets])
 
+  const assetLabel = (asset: MediaAsset) => asset.name || asset.path.split(/[\\/]/).pop() || 'Untitled'
+
+  const visibleMediaAssets = useMemo(() => {
+    const terms = mediaSearch.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    const matched = terms.length
+      ? categoryAssets.filter((asset) => {
+          const haystack = `${assetLabel(asset)} ${asset.path} ${asset.type}`.toLowerCase()
+          return terms.every((term) => haystack.includes(term))
+        })
+      : categoryAssets
+    return [...matched].sort((a, b) => mediaSort === 'name'
+      ? assetLabel(a).localeCompare(assetLabel(b))
+      : b.id - a.id)
+  }, [categoryAssets, mediaSearch, mediaSort])
+
   const isMediaCategory = category !== 'songs' && category !== 'bibles'
 
   const handleCategoryClick = (key: LibraryCategory) => {
     setCategory(key)
+    setMediaSearch('')
   }
 
   const renderMediaGrid = () => {
@@ -111,15 +129,50 @@ export const LibraryWorkspace: React.FC<Props> = ({
       )
     }
 
+    if (visibleMediaAssets.length === 0) {
+      return (
+        <div className="library-empty-state">
+          <AppIcon name="search" size={40} />
+          <h3>No matches</h3>
+          <p>No assets match “{mediaSearch}”. Try a different search term.</p>
+          <button className="soft-button" onClick={() => setMediaSearch('')}>Clear search</button>
+        </div>
+      )
+    }
+
+    if (libraryViewMode === 'list') {
+      return (
+        <div className="library-list">
+          {visibleMediaAssets.map((asset) => {
+            const isLive = Boolean(isOnAir && liveMediaPath && asset.path === liveMediaPath)
+            return (
+              <div key={asset.id} className={`media-list-item ${isLive ? 'selected' : ''}`} onClick={onOpenMediaWorkspace}>
+                <div className="media-list-thumb">
+                  {asset.type === 'image'
+                    ? <img src={mediaFileUrl(asset.path)} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = 'none' }} />
+                    : <AppIcon name="play" size={18} />}
+                </div>
+                <div className="media-list-info">
+                  <div className="media-list-name">{assetLabel(asset)}</div>
+                  <div className="media-list-meta">{asset.type}{isLive ? ' · On air' : ''}</div>
+                </div>
+                {isLive && <span className="media-card-badge">LIVE</span>}
+              </div>
+            )
+          })}
+        </div>
+      )
+    }
+
     return (
       <div className="bento-grid">
-        {categoryAssets.map((asset) => {
+        {visibleMediaAssets.map((asset) => {
           const isLive = Boolean(isOnAir && liveMediaPath && asset.path === liveMediaPath)
           const thumb = asset.type === 'image' ? mediaFileUrl(asset.path) : undefined
           return (
             <div key={asset.id} className="library-song-entry">
               <MediaCard
-                title={asset.name || asset.path.split(/[\\/]/).pop() || 'Untitled'}
+                title={assetLabel(asset)}
                 subtitle={`${asset.type}${isLive ? ' · On air' : ''}`}
                 thumbnail={thumb}
                 badge={isLive ? 'LIVE' : undefined}
@@ -275,12 +328,48 @@ export const LibraryWorkspace: React.FC<Props> = ({
               <div className="library-title-block">
                 <span className="panel-eyebrow">MEDIA / {category.toUpperCase()}</span>
                 <h2>{category === 'videos' ? 'Videos' : category === 'backgrounds' ? 'Backgrounds' : 'All Media'}</h2>
-                <p>{categoryAssets.length} asset{categoryAssets.length !== 1 ? 's' : ''}</p>
+                <p>{visibleMediaAssets.length} of {categoryAssets.length} asset{categoryAssets.length !== 1 ? 's' : ''}</p>
               </div>
               <div className="toolbar-inline">
+                <label className="input-with-icon">
+                  <AppIcon name="search" size={15} />
+                  <input
+                    value={mediaSearch}
+                    onChange={(event) => setMediaSearch(event.target.value)}
+                    placeholder="Search media..."
+                    className="input"
+                    aria-label="Search media assets"
+                  />
+                </label>
                 <button className="soft-button" onClick={onImportMedia}>
                   <AppIcon name="upload" size={14} /> Import Media
                 </button>
+                <select
+                  className="input"
+                  style={{ width: 130 }}
+                  value={mediaSort}
+                  aria-label="Sort media"
+                  onChange={(event) => setMediaSort(event.target.value as 'name' | 'recent')}
+                >
+                  <option value="name">Sort: Name</option>
+                  <option value="recent">Sort: Recent</option>
+                </select>
+                <div className="view-toggle-group">
+                  <button
+                    className={`view-toggle-btn ${libraryViewMode === 'grid' ? 'active' : ''}`}
+                    onClick={() => onViewModeChange('grid')}
+                    title="Grid view"
+                  >
+                    <AppIcon name="grid" size={15} />
+                  </button>
+                  <button
+                    className={`view-toggle-btn ${libraryViewMode === 'list' ? 'active' : ''}`}
+                    onClick={() => onViewModeChange('list')}
+                    title="List view"
+                  >
+                    <AppIcon name="list" size={15} />
+                  </button>
+                </div>
               </div>
             </div>
             {renderMediaGrid()}
