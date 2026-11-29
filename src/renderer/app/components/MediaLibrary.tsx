@@ -106,6 +106,9 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
   const [libraryView, setLibraryView] = useState<'active' | 'trash' | 'archive'>('active')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const lastClickedIdRef = React.useRef<number | null>(null)
+  const [batchMetadataOpen, setBatchMetadataOpen] = useState(false)
+  const [batchTagsDraft, setBatchTagsDraft] = useState('')
+  const [batchFolderDraft, setBatchFolderDraft] = useState('')
 
   useEffect(() => {
     loadMediaAssets()
@@ -278,6 +281,9 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
   const clearSelection = () => {
     setSelectedIds([])
     lastClickedIdRef.current = null
+    setBatchMetadataOpen(false)
+    setBatchTagsDraft('')
+    setBatchFolderDraft('')
   }
 
   // Selection must not survive a change of context, or bulk actions would hit assets
@@ -349,10 +355,60 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
     } catch (error) { onNotify?.('Could not queue assets', String(error), 'warn') }
   }
 
+  const parseUserTags = (raw: string): string[] =>
+    raw.split(',').map((tag) => tag.trim()).filter(Boolean)
+
+  // Adds tags to an asset without dropping its system tags (__trashed / __archived)
+  // and without duplicating existing tags case-insensitively.
+  const mergeTags = (existing: MediaAsset['tags'], additions: string[]): string[] => {
+    const list = Array.isArray(existing) ? existing : []
+    const system = list.filter((tag) => tag.startsWith('__'))
+    const user = list.filter((tag) => !tag.startsWith('__'))
+    const seen = new Set(user.map((tag) => tag.toLowerCase()))
+    const merged = [...user]
+    for (const tag of additions) {
+      const key = tag.toLowerCase()
+      if (seen.has(key)) continue
+      if (merged.length >= 40) break
+      seen.add(key)
+      merged.push(tag)
+    }
+    return [...merged, ...system]
+  }
+
+  const handleApplyBatchMetadata = async () => {
+    if (!selectedIds.length) return
+    const additions = parseUserTags(batchTagsDraft).slice(0, 40)
+    const targetFolder = batchFolderDraft === ''
+      ? undefined
+      : batchFolderDraft === 'root' ? null : Number(batchFolderDraft)
+    if (!additions.length && targetFolder === undefined) {
+      onNotify?.('Nothing to apply', 'Add one or more tags, or choose a folder', 'warn')
+      return
+    }
+    try {
+      for (const id of selectedIds) {
+        const asset = mediaAssets.find((item) => item.id === id)
+        if (!asset) continue
+        const patch: { id: number; tags?: string[]; folderId?: number | null } = { id }
+        if (additions.length) patch.tags = mergeTags(asset.tags, additions)
+        if (targetFolder !== undefined) patch.folderId = targetFolder
+        await dbService.media.updateAsset(patch)
+      }
+      await loadMediaAssets()
+      await onMediaAssetsChanged?.()
+      const applied = [
+        additions.length ? `${additions.length} tag${additions.length === 1 ? '' : 's'}` : '',
+        targetFolder !== undefined ? 'folder' : '',
+      ].filter(Boolean).join(' + ')
+      onNotify?.('Metadata applied', `${applied} → ${selectedIds.length} asset(s)`, 'success')
+      clearSelection()
+    } catch (error) { onNotify?.('Metadata update failed', String(error), 'warn') }
+  }
+
   const saveMetadata = async () => {
     if (!selectedAsset) return
-    const systemTags = Array.isArray(selectedAsset.tags) ? selectedAsset.tags.filter((tag) => tag.startsWith('__')) : []
-    const tags = [...tagDraft.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 40), ...systemTags]
+    const tags = mergeTags(selectedAsset.tags, parseUserTags(tagDraft))
     try {
       await dbService.media.updateAsset({ id: selectedAsset.id, name: nameDraft, tags })
       const updated = { ...selectedAsset, name: nameDraft.trim() || selectedAsset.name, tags }
@@ -565,8 +621,52 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
                   </button>
                 </>
               )}
+              <button
+                className={`soft-button ${batchMetadataOpen ? 'active' : ''}`}
+                aria-expanded={batchMetadataOpen}
+                onClick={() => setBatchMetadataOpen((open) => !open)}
+              >
+                <AppIcon name="editor" size={13} /> Edit Metadata
+              </button>
               <button className="ghost-button" onClick={clearSelection}>Clear</button>
             </div>
+          </div>
+        )}
+
+        {selectedIds.length > 1 && batchMetadataOpen && (
+          <div className="media-batch-metadata" role="group" aria-label="Apply metadata to selected assets">
+            <label className="media-batch-field">
+              <span>Add tags</span>
+              <input
+                className="input"
+                value={batchTagsDraft}
+                onChange={(event) => setBatchTagsDraft(event.target.value)}
+                placeholder="e.g. Easter, Baptism, Loop"
+                aria-label="Tags to add to selected assets"
+              />
+            </label>
+            <label className="media-batch-field">
+              <span>Move to folder</span>
+              <select
+                className="input"
+                value={batchFolderDraft}
+                onChange={(event) => setBatchFolderDraft(event.target.value)}
+                aria-label="Folder for selected assets"
+              >
+                <option value="">Keep current folder</option>
+                <option value="root">Root (no folder)</option>
+                {folders.map((folder) => (
+                  <option key={folder.id} value={String(folder.id)}>{folder.name}</option>
+                ))}
+              </select>
+            </label>
+            <div className="media-batch-actions">
+              <button className="live-button" onClick={handleApplyBatchMetadata}>
+                <AppIcon name="check" size={13} /> Apply to {selectedIds.length}
+              </button>
+              <button className="ghost-button" onClick={() => setBatchMetadataOpen(false)}>Cancel</button>
+            </div>
+            <small>Tags are added to each asset; existing tags and Trash/Archive state are preserved.</small>
           </div>
         )}
 

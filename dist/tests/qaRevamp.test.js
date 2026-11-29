@@ -172,4 +172,75 @@ describe('Media gallery trash and archive views', () => {
         await (0, react_1.waitFor)(() => expect(react_1.screen.queryByDisplayValue('Keep')).toBeNull());
         expect(react_1.screen.queryByText('2 selected')).toBeNull();
     });
+    test('bulk metadata appends tags to every selected asset and preserves Trash state', async () => {
+        const updateAsset = mockMedia([
+            { id: 1, path: 'C:/media/keep.jpg', type: 'image', name: 'Keep', tags: ['Worship', '__trashed'] },
+            { id: 2, path: 'C:/media/other.jpg', type: 'image', name: 'Other', tags: ['worship', '__trashed'] },
+        ]);
+        const { container } = (0, react_1.render)((0, jsx_runtime_1.jsx)(MediaLibrary_1.MediaLibrary, { mediaType: "image", onMediaSelect: jest.fn() }));
+        // Metadata editing is available in Trash so items can be tagged before restoring.
+        await (0, react_1.act)(async () => { react_1.fireEvent.click(await react_1.screen.findByRole('button', { name: /Trash/i })); });
+        await react_1.screen.findByText('Keep');
+        await react_1.screen.findByText('Other');
+        await (0, react_1.act)(async () => { react_1.fireEvent.click(react_1.screen.getByText('Keep')); });
+        await (0, react_1.act)(async () => { react_1.fireEvent.click(react_1.screen.getByText('Other'), { ctrlKey: true }); });
+        expect(react_1.screen.getByText('2 selected')).toBeTruthy();
+        const commandBar = container.querySelector('.media-command-bar');
+        await (0, react_1.act)(async () => {
+            react_1.fireEvent.click(Array.from(commandBar.querySelectorAll('button')).find((b) => /Edit Metadata/i.test(b.textContent || '')));
+        });
+        await (0, react_1.act)(async () => {
+            react_1.fireEvent.change(react_1.screen.getByLabelText('Tags to add to selected assets'), { target: { value: 'Easter, worship, Baptism' } });
+        });
+        await (0, react_1.act)(async () => {
+            react_1.fireEvent.click(react_1.screen.getByRole('button', { name: /Apply to 2/i }));
+        });
+        await (0, react_1.waitFor)(() => expect(updateAsset).toHaveBeenCalledTimes(2));
+        // Existing tags are kept, duplicates are skipped case-insensitively, system tags survive.
+        expect(updateAsset).toHaveBeenCalledWith({ id: 1, tags: ['Worship', 'Easter', 'Baptism', '__trashed'] });
+        expect(updateAsset).toHaveBeenCalledWith({ id: 2, tags: ['worship', 'Easter', 'Baptism', '__trashed'] });
+    });
+    test('bulk metadata can move the selection into a folder', async () => {
+        const updateAsset = mockMedia([
+            { id: 1, path: 'C:/media/keep.jpg', type: 'image', name: 'Keep', tags: [] },
+            { id: 2, path: 'C:/media/other.jpg', type: 'image', name: 'Other', tags: [] },
+        ]);
+        const { container } = (0, react_1.render)((0, jsx_runtime_1.jsx)(MediaLibrary_1.MediaLibrary, { mediaType: "image", onMediaSelect: jest.fn() }));
+        await react_1.screen.findByText('Keep');
+        await (0, react_1.act)(async () => { react_1.fireEvent.click(react_1.screen.getByText('Keep')); });
+        await (0, react_1.act)(async () => { react_1.fireEvent.click(react_1.screen.getByText('Other'), { ctrlKey: true }); });
+        const commandBar = container.querySelector('.media-command-bar');
+        await (0, react_1.act)(async () => {
+            react_1.fireEvent.click(Array.from(commandBar.querySelectorAll('button')).find((b) => /Edit Metadata/i.test(b.textContent || '')));
+        });
+        await (0, react_1.act)(async () => {
+            react_1.fireEvent.change(react_1.screen.getByLabelText('Folder for selected assets'), { target: { value: '9' } });
+        });
+        await (0, react_1.act)(async () => {
+            react_1.fireEvent.click(react_1.screen.getByRole('button', { name: /Apply to 2/i }));
+        });
+        await (0, react_1.waitFor)(() => expect(updateAsset).toHaveBeenCalledTimes(2));
+        expect(updateAsset).toHaveBeenCalledWith({ id: 1, folderId: 9 });
+        expect(updateAsset).toHaveBeenCalledWith({ id: 2, folderId: 9 });
+    });
+    test('bulk metadata with nothing filled in reports instead of writing', async () => {
+        const updateAsset = mockMedia([
+            { id: 1, path: 'C:/media/keep.jpg', type: 'image', name: 'Keep', tags: [] },
+            { id: 2, path: 'C:/media/other.jpg', type: 'image', name: 'Other', tags: [] },
+        ]);
+        const onNotify = jest.fn();
+        const { container } = (0, react_1.render)((0, jsx_runtime_1.jsx)(MediaLibrary_1.MediaLibrary, { mediaType: "image", onMediaSelect: jest.fn(), onNotify: onNotify }));
+        await react_1.screen.findByText('Keep');
+        await (0, react_1.act)(async () => { react_1.fireEvent.click(react_1.screen.getByText('Keep')); });
+        await (0, react_1.act)(async () => { react_1.fireEvent.click(react_1.screen.getByText('Other'), { ctrlKey: true }); });
+        const commandBar = container.querySelector('.media-command-bar');
+        await (0, react_1.act)(async () => {
+            react_1.fireEvent.click(Array.from(commandBar.querySelectorAll('button')).find((b) => /Edit Metadata/i.test(b.textContent || '')));
+        });
+        await (0, react_1.act)(async () => {
+            react_1.fireEvent.click(react_1.screen.getByRole('button', { name: /Apply to 2/i }));
+        });
+        expect(updateAsset).not.toHaveBeenCalled();
+        expect(onNotify).toHaveBeenCalledWith('Nothing to apply', expect.any(String), 'warn');
+    });
 });

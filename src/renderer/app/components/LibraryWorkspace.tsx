@@ -344,6 +344,9 @@ export const LibraryWorkspace: React.FC<Props> = ({
                 <button className="soft-button" onClick={onImportMedia}>
                   <AppIcon name="upload" size={14} /> Import Media
                 </button>
+                <button className="soft-button" onClick={onOpenMediaWorkspace} title="Select assets in the Media gallery to edit tags and folders in bulk">
+                  <AppIcon name="editor" size={14} /> Batch Metadata
+                </button>
                 <select
                   className="input"
                   style={{ width: 130 }}

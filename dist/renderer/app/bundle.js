@@ -16290,6 +16290,9 @@
     const [libraryView, setLibraryView] = (0, import_react6.useState)("active");
     const [selectedIds, setSelectedIds] = (0, import_react6.useState)([]);
     const lastClickedIdRef = import_react6.default.useRef(null);
+    const [batchMetadataOpen, setBatchMetadataOpen] = (0, import_react6.useState)(false);
+    const [batchTagsDraft, setBatchTagsDraft] = (0, import_react6.useState)("");
+    const [batchFolderDraft, setBatchFolderDraft] = (0, import_react6.useState)("");
     (0, import_react6.useEffect)(() => {
       loadMediaAssets();
       loadFolders();
@@ -16442,6 +16445,9 @@
     const clearSelection = () => {
       setSelectedIds([]);
       lastClickedIdRef.current = null;
+      setBatchMetadataOpen(false);
+      setBatchTagsDraft("");
+      setBatchFolderDraft("");
     };
     (0, import_react6.useEffect)(() => {
       clearSelection();
@@ -16513,10 +16519,54 @@
         onNotify?.("Could not queue assets", String(error), "warn");
       }
     };
+    const parseUserTags = (raw) => raw.split(",").map((tag) => tag.trim()).filter(Boolean);
+    const mergeTags = (existing, additions) => {
+      const list = Array.isArray(existing) ? existing : [];
+      const system = list.filter((tag) => tag.startsWith("__"));
+      const user = list.filter((tag) => !tag.startsWith("__"));
+      const seen = new Set(user.map((tag) => tag.toLowerCase()));
+      const merged = [...user];
+      for (const tag of additions) {
+        const key = tag.toLowerCase();
+        if (seen.has(key)) continue;
+        if (merged.length >= 40) break;
+        seen.add(key);
+        merged.push(tag);
+      }
+      return [...merged, ...system];
+    };
+    const handleApplyBatchMetadata = async () => {
+      if (!selectedIds.length) return;
+      const additions = parseUserTags(batchTagsDraft).slice(0, 40);
+      const targetFolder = batchFolderDraft === "" ? void 0 : batchFolderDraft === "root" ? null : Number(batchFolderDraft);
+      if (!additions.length && targetFolder === void 0) {
+        onNotify?.("Nothing to apply", "Add one or more tags, or choose a folder", "warn");
+        return;
+      }
+      try {
+        for (const id of selectedIds) {
+          const asset = mediaAssets.find((item) => item.id === id);
+          if (!asset) continue;
+          const patch = { id };
+          if (additions.length) patch.tags = mergeTags(asset.tags, additions);
+          if (targetFolder !== void 0) patch.folderId = targetFolder;
+          await dbService.media.updateAsset(patch);
+        }
+        await loadMediaAssets();
+        await onMediaAssetsChanged?.();
+        const applied = [
+          additions.length ? `${additions.length} tag${additions.length === 1 ? "" : "s"}` : "",
+          targetFolder !== void 0 ? "folder" : ""
+        ].filter(Boolean).join(" + ");
+        onNotify?.("Metadata applied", `${applied} \u2192 ${selectedIds.length} asset(s)`, "success");
+        clearSelection();
+      } catch (error) {
+        onNotify?.("Metadata update failed", String(error), "warn");
+      }
+    };
     const saveMetadata = async () => {
       if (!selectedAsset) return;
-      const systemTags = Array.isArray(selectedAsset.tags) ? selectedAsset.tags.filter((tag) => tag.startsWith("__")) : [];
-      const tags = [...tagDraft.split(",").map((tag) => tag.trim()).filter(Boolean).slice(0, 40), ...systemTags];
+      const tags = mergeTags(selectedAsset.tags, parseUserTags(tagDraft));
       try {
         await dbService.media.updateAsset({ id: selectedAsset.id, name: nameDraft, tags });
         const updated = { ...selectedAsset, name: nameDraft.trim() || selectedAsset.name, tags };
@@ -16728,8 +16778,61 @@
                 " Delete Permanently"
               ] })
             ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+              "button",
+              {
+                className: `soft-button ${batchMetadataOpen ? "active" : ""}`,
+                "aria-expanded": batchMetadataOpen,
+                onClick: () => setBatchMetadataOpen((open) => !open),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "editor", size: 13 }),
+                  " Edit Metadata"
+                ]
+              }
+            ),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { className: "ghost-button", onClick: clearSelection, children: "Clear" })
           ] })
+        ] }),
+        selectedIds.length > 1 && batchMetadataOpen && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-batch-metadata", role: "group", "aria-label": "Apply metadata to selected assets", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "media-batch-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "Add tags" }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "input",
+              {
+                className: "input",
+                value: batchTagsDraft,
+                onChange: (event) => setBatchTagsDraft(event.target.value),
+                placeholder: "e.g. Easter, Baptism, Loop",
+                "aria-label": "Tags to add to selected assets"
+              }
+            )
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "media-batch-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "Move to folder" }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+              "select",
+              {
+                className: "input",
+                value: batchFolderDraft,
+                onChange: (event) => setBatchFolderDraft(event.target.value),
+                "aria-label": "Folder for selected assets",
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "", children: "Keep current folder" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "root", children: "Root (no folder)" }),
+                  folders.map((folder) => /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: String(folder.id), children: folder.name }, folder.id))
+                ]
+              }
+            )
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-batch-actions", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { className: "live-button", onClick: handleApplyBatchMetadata, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(AppIcon, { name: "check", size: 13 }),
+              " Apply to ",
+              selectedIds.length
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { className: "ghost-button", onClick: () => setBatchMetadataOpen(false), children: "Cancel" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { children: "Tags are added to each asset; existing tags and Trash/Archive state are preserved." })
         ] }),
         viewMode === "grid" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "media-content-grid", children: [
           libraryView === "active" && currentFolders.map((folder) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "folder-card", onClick: () => setCurrentFolderId(folder.id), children: [
@@ -18191,6 +18294,10 @@
               /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "soft-button", onClick: onImportMedia, children: [
                 /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "upload", size: 14 }),
                 " Import Media"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { className: "soft-button", onClick: onOpenMediaWorkspace, title: "Select assets in the Media gallery to edit tags and folders in bulk", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AppIcon, { name: "editor", size: 14 }),
+                " Batch Metadata"
               ] }),
               /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
                 "select",

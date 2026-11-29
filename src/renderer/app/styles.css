@@ -5799,6 +5799,61 @@ textarea:focus-visible,
   flex-wrap: wrap;
 }
 
+.media-batch-metadata {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr) auto;
+  align-items: end;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid rgba(143, 167, 255, 0.28);
+  border-radius: var(--radius-md);
+  background: rgba(10, 25, 43, 0.68);
+}
+
+.media-batch-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.media-batch-field .input {
+  min-height: 32px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  font-size: 0.78rem;
+}
+
+.media-batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.media-batch-metadata > small {
+  grid-column: 1 / -1;
+  color: #7085a2;
+  font-size: 0.64rem;
+  line-height: 1.4;
+}
+
+@media (max-width: 820px) {
+  .media-batch-metadata {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .media-batch-actions > button {
+    flex: 1 1 auto;
+  }
+}
+
 .asset-card.multi-selected,
 .media-list-item.multi-selected {
   outline: 2px solid var(--primary);

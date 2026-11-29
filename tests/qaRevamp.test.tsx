@@ -207,4 +207,94 @@ describe('Media gallery trash and archive views', () => {
     await waitFor(() => expect(screen.queryByDisplayValue('Keep')).toBeNull())
     expect(screen.queryByText('2 selected')).toBeNull()
   })
+
+  test('bulk metadata appends tags to every selected asset and preserves Trash state', async () => {
+    const updateAsset = mockMedia([
+      { id: 1, path: 'C:/media/keep.jpg', type: 'image', name: 'Keep', tags: ['Worship', '__trashed'] },
+      { id: 2, path: 'C:/media/other.jpg', type: 'image', name: 'Other', tags: ['worship', '__trashed'] },
+    ])
+
+    const { container } = render(<MediaLibrary mediaType="image" onMediaSelect={jest.fn()} />)
+
+    // Metadata editing is available in Trash so items can be tagged before restoring.
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /Trash/i })) })
+    await screen.findByText('Keep')
+    await screen.findByText('Other')
+
+    await act(async () => { fireEvent.click(screen.getByText('Keep')) })
+    await act(async () => { fireEvent.click(screen.getByText('Other'), { ctrlKey: true }) })
+    expect(screen.getByText('2 selected')).toBeTruthy()
+
+    const commandBar = container.querySelector('.media-command-bar') as HTMLElement
+    await act(async () => {
+      fireEvent.click(Array.from(commandBar.querySelectorAll('button')).find((b) => /Edit Metadata/i.test(b.textContent || ''))!)
+    })
+
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Tags to add to selected assets'), { target: { value: 'Easter, worship, Baptism' } })
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Apply to 2/i }))
+    })
+
+    await waitFor(() => expect(updateAsset).toHaveBeenCalledTimes(2))
+
+    // Existing tags are kept, duplicates are skipped case-insensitively, system tags survive.
+    expect(updateAsset).toHaveBeenCalledWith({ id: 1, tags: ['Worship', 'Easter', 'Baptism', '__trashed'] })
+    expect(updateAsset).toHaveBeenCalledWith({ id: 2, tags: ['worship', 'Easter', 'Baptism', '__trashed'] })
+  })
+
+  test('bulk metadata can move the selection into a folder', async () => {
+    const updateAsset = mockMedia([
+      { id: 1, path: 'C:/media/keep.jpg', type: 'image', name: 'Keep', tags: [] },
+      { id: 2, path: 'C:/media/other.jpg', type: 'image', name: 'Other', tags: [] },
+    ])
+
+    const { container } = render(<MediaLibrary mediaType="image" onMediaSelect={jest.fn()} />)
+    await screen.findByText('Keep')
+
+    await act(async () => { fireEvent.click(screen.getByText('Keep')) })
+    await act(async () => { fireEvent.click(screen.getByText('Other'), { ctrlKey: true }) })
+
+    const commandBar = container.querySelector('.media-command-bar') as HTMLElement
+    await act(async () => {
+      fireEvent.click(Array.from(commandBar.querySelectorAll('button')).find((b) => /Edit Metadata/i.test(b.textContent || ''))!)
+    })
+
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Folder for selected assets'), { target: { value: '9' } })
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Apply to 2/i }))
+    })
+
+    await waitFor(() => expect(updateAsset).toHaveBeenCalledTimes(2))
+    expect(updateAsset).toHaveBeenCalledWith({ id: 1, folderId: 9 })
+    expect(updateAsset).toHaveBeenCalledWith({ id: 2, folderId: 9 })
+  })
+
+  test('bulk metadata with nothing filled in reports instead of writing', async () => {
+    const updateAsset = mockMedia([
+      { id: 1, path: 'C:/media/keep.jpg', type: 'image', name: 'Keep', tags: [] },
+      { id: 2, path: 'C:/media/other.jpg', type: 'image', name: 'Other', tags: [] },
+    ])
+    const onNotify = jest.fn()
+
+    const { container } = render(<MediaLibrary mediaType="image" onMediaSelect={jest.fn()} onNotify={onNotify} />)
+    await screen.findByText('Keep')
+
+    await act(async () => { fireEvent.click(screen.getByText('Keep')) })
+    await act(async () => { fireEvent.click(screen.getByText('Other'), { ctrlKey: true }) })
+
+    const commandBar = container.querySelector('.media-command-bar') as HTMLElement
+    await act(async () => {
+      fireEvent.click(Array.from(commandBar.querySelectorAll('button')).find((b) => /Edit Metadata/i.test(b.textContent || ''))!)
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Apply to 2/i }))
+    })
+
+    expect(updateAsset).not.toHaveBeenCalled()
+    expect(onNotify).toHaveBeenCalledWith('Nothing to apply', expect.any(String), 'warn')
+  })
 })
