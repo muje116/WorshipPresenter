@@ -5,7 +5,7 @@ export function localMediaPath(value: string): string {
     if (process.platform !== 'win32' && /^\\\\/.test(value)) return value.replace(/\\/g, '/')
     return value
   }
-  const raw = value.replace(/^file:\/\//i, '').replace(/^file:/i, '').replace(/\\/g, '/')
+  const raw = value.replace(/^file:\/\//i, '').replace(/^file:/i, '').replace(/%5c/gi, '/').replace(/\\/g, '/')
   const decode = (part: string) => part.replace(/(?:%[0-9a-f]{2})+/gi, (match) => { try { return decodeURIComponent(match) } catch { return match } })
   if (raw.startsWith('//') && !raw.startsWith('///')) { const [host, ...segments] = raw.slice(2).split('/'); if (host && host.toLowerCase() !== 'localhost') return process.platform === 'win32' ? `\\\\${host}\\${decode(segments.join('/')).replace(/\//g, '\\')}` : `//${host}/${decode(segments.join('/'))}`; return decode(`/${segments.join('/')}`) }
   if (raw.startsWith('/') || /^[a-z]:\//i.test(raw)) {
