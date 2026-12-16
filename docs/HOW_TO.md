@@ -4,14 +4,20 @@
 
 1. Connect the projector, TV, monitor, or other display to the computer.
 2. Open WorshipPresenter and go to Settings.
-3. Check Detected Displays.
-4. Choose Go Live Here to open one fullscreen output on a selected display.
-5. Choose Go Live on All Secondary to open fullscreen outputs on every non-primary display.
-6. Use Show to bring a hidden output window back.
-7. Use Fullscreen to toggle presentation mode.
-8. Use Resize for a windowed output preview.
+3. Check **Detected Displays** and select an output card. The card’s **Display** dropdown assigns that output to a connected physical display; **Routing enabled** controls whether it is included when no output windows are open.
+4. Choose **Go Live Here** to open or reuse a fullscreen output on a selected display, or **Window Here** for a windowed preview.
+5. Choose **Go Live on All Secondary** to open fullscreen outputs on every non-primary display.
+6. Use **Show** to bring a hidden output window back, **Fullscreen** to toggle presentation mode, and **Resize** for a windowed preview.
+7. Select an output, set resolution, aspect ratio and overscan, then choose **Apply Changes**. Assignments and geometry are saved locally; a configured output is reopened on its assigned display when available.
 
-When an external display is detected while the app is running, WorshipPresenter automatically creates or restores a fullscreen output on that display.
+When an external display is detected while the app is running, WorshipPresenter automatically creates or restores a fullscreen output on that display. Browser preview opens output tabs, not physical monitors; use the desktop app for native monitor assignment and fullscreen.
+
+## Searching and Presenting Scripture and Songs
+
+- In **Scripture**, type a reference (`John 3:16`, `Jn 3:16-18`, `Psalm 23:1`) or verse words. Results update as you type; only matching verses remain in the list. Press Enter to select an exact reference without sending it live.
+- Clicking a verse sends it live immediately unless **Send live on click** is unchecked or presentation is paused. The inspector and preview show the same selection.
+- Select multiple verses with checkboxes, Ctrl/⌘-click, or Shift-click for a range. The selected verses are shown together as a passage; **Send selected** sends them explicitly and **Select all visible** selects the current results.
+- In **Library**, search matches song titles, artists, and lyrics/section text instantly. Clear the search to restore the full list.
 
 ## Bible Downloads and Imports
 

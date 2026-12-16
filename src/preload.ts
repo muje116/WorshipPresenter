@@ -5,7 +5,7 @@ import type { VerseMatch } from './shared/scriptureMatching'
 import type { LiveNotesSession, LiveNotesSummary, SpeechEngineStatus, SpeechTranscription } from './shared/liveScripture'
 
 type OutputAPI = {
-  onOutputState: (cb: (payload: any) => void) => void
+  onOutputState: (cb: (payload: any) => void) => void | (() => void)
   setState: (outId: number, state: any) => void
   setLocked: (outId: number, locked: boolean) => void
   setOverlayState: (outId: number, payload: { role: string; look?: OutputLook; overlays: Partial<ProductionOverlayState> }) => void
@@ -18,7 +18,7 @@ type OutputAPI = {
     media: (action: 'play' | 'pause' | 'stop' | 'seek' | 'mute' | 'unmute', seconds?: number) => Promise<{ outputCount: number }>
   }
   windowControl: (outId: number, action: string, bounds?: { width?: number; height?: number; x?: number; y?: number }) => void
-  createWindow: (displayId?: number, fullScreen?: boolean) => Promise<{ id: number }>
+  createWindow: (displayId?: number, fullScreen?: boolean, outId?: number) => Promise<{ id: number }>
   createForDisplays: (displayIds: number[], fullScreen?: boolean) => Promise<{ ids: number[] }>
   destroyWindow: (outId: number) => Promise<{ success: boolean }>
   list: () => Promise<any[]>
@@ -272,7 +272,7 @@ const api: API = {
     deleteAsset: (args) => ipcRenderer.invoke('media.deleteAsset', args),
   },
   outputs: {
-    onOutputState: (cb) => ipcRenderer.on('output-state', (_e, payload) => cb(payload)),
+    onOutputState: (cb) => { const listener = (_e: unknown, payload: any) => cb(payload); ipcRenderer.on('output-state', listener); return () => { ipcRenderer.removeListener('output-state', listener) } },
     setState: (outId: number, state: any) => ipcRenderer.send('output-set-state', { outId, state }),
     setLocked: (outId: number, locked: boolean) => ipcRenderer.send('output-set-locked', { outId, locked }),
     setOverlayState: (outId: number, payload) => ipcRenderer.send('output-set-overlay-state', { outId, ...payload }),
@@ -286,7 +286,7 @@ const api: API = {
     },
     windowControl: (outId: number, action: string, bounds?: { width?: number; height?: number; x?: number; y?: number }) =>
       ipcRenderer.send('output-window-control', { outId, action, bounds }),
-    createWindow: (displayId?: number, fullScreen?: boolean) => ipcRenderer.invoke('outputs.createWindow', { displayId, fullScreen }),
+    createWindow: (displayId?: number, fullScreen?: boolean, outId?: number) => ipcRenderer.invoke('outputs.createWindow', { displayId, fullScreen }),
     createForDisplays: (displayIds: number[], fullScreen?: boolean) => ipcRenderer.invoke('outputs.createForDisplays', { displayIds, fullScreen }),
     destroyWindow: (outId: number) => ipcRenderer.invoke('outputs.destroyWindow', outId),
     list: () => ipcRenderer.invoke('outputs.list'),

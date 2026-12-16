@@ -5,6 +5,7 @@ import { registerOperatorWindow, registerOutputWindows, setupIPC } from './ipc'
 import { createOutputWindow, getOutputWindowsArray, getDisplayInfo, createOrShowOutputOnDisplay, recoverDisconnectedOutputs } from './windowManager'
 import { stopOscInput } from './osc'
 import { stopSpeechEngine } from './liveScripture'
+import { getOutputConfigs } from './presentationRepository'
 
 let mainWindow: BrowserWindow | null = null
 let splashWindow: BrowserWindow | null = null
@@ -103,19 +104,28 @@ async function createWindows() {
   // Create output windows on non-primary displays by default
   const displays = screen.getAllDisplays()
   const nonPrimary = displays.filter(d => d.id !== screen.getPrimaryDisplay().id)
-  const createdIds: number[] = []
-
+  const configured = getOutputConfigs().filter((config) => config.active && config.displayId != null && displays.some((display) => display.id === config.displayId))
+  const usedDisplays = new Set<number>()
+  if (configured.length) {
+    for (const config of configured) {
+      if (config.displayId == null) continue
+      const display = displays.find((item) => item.id === config.displayId)
+      if (!display) continue
+      createOutputWindow(display.id, { fullScreen: display.id !== screen.getPrimaryDisplay().id, outId: config.id })
+      usedDisplays.add(display.id)
+    }
+  }
   if (nonPrimary.length > 0) {
     for (const display of nonPrimary) {
-      const outId = createOutputWindow(display.id, { fullScreen: true })
-      createdIds.push(outId)
+      if (!usedDisplays.has(display.id)) createOrShowOutputOnDisplay(display.id, true)
     }
-  } else {
-    // No secondary displays found - create two output windows on primary
-    const outId = createOutputWindow(null)
-    createdIds.push(outId)
-    const outId2 = createOutputWindow(null)
-    createdIds.push(outId2)
+  } else if (!configured.length) {
+    createOutputWindow(null)
+    createOutputWindow(null)
+  }
+  if (configured.length && !configured.some((config) => config.role !== 'stage') && !nonPrimary.some((display) => !usedDisplays.has(display.id))) {
+    const audience = getOutputConfigs().find((config) => config.active && config.role !== 'stage' && config.displayId == null)
+    if (audience) createOutputWindow(null, { outId: audience.id })
   }
 
   // Register output windows with IPC

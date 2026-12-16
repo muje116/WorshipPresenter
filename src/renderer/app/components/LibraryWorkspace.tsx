@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { AppIcon, Panel, MediaCard, Chip } from './ui'
 import type { IconName } from './ui'
+import { filterSongs } from '../services/songSearch'
 
 type Song = { id: number; title: string; artist?: string; sections: any[] }
 type MediaAsset = { id: number; path: string; type: string; name?: string; folderId?: number | null }
@@ -69,6 +70,7 @@ export const LibraryWorkspace: React.FC<Props> = ({
   const [category, setCategory] = useState<LibraryCategory>('songs')
   const [mediaSearch, setMediaSearch] = useState('')
   const [mediaSort, setMediaSort] = useState<'name' | 'recent'>('name')
+  const visibleSongs = useMemo(() => filterSongs(filteredSongs, songSearchQuery), [filteredSongs, songSearchQuery])
 
   const videoAssets = useMemo(() => mediaAssets.filter((item) => item.type === 'video'), [mediaAssets])
   const imageAssets = useMemo(() => mediaAssets.filter((item) => item.type === 'image'), [mediaAssets])
@@ -240,7 +242,7 @@ export const LibraryWorkspace: React.FC<Props> = ({
               <div className="library-title-block">
                 <span className="panel-eyebrow">SONGS / ALL SONGS</span>
                 <h2>Song Library</h2>
-                <p>{filteredSongs.length} arrangements <span>•</span> {songs.length} total</p>
+                <p role="status">{visibleSongs.length} of {songs.length} songs{songSearchQuery.trim() ? ` matching “${songSearchQuery.trim()}”` : ''}</p>
               </div>
               <div className="toolbar-inline">
                 <label className="input-with-icon">
@@ -252,6 +254,7 @@ export const LibraryWorkspace: React.FC<Props> = ({
                     className="input"
                     aria-label="Search songs or lyrics"
                   />
+                  {songSearchQuery && <button className="text-button" aria-label="Clear song search" onClick={() => onSearchChange('')}>×</button>}
                 </label>
                 <button className="soft-button" onClick={onImportSongs}>
                   <AppIcon name="upload" size={14} /> Import Songs
@@ -288,11 +291,12 @@ export const LibraryWorkspace: React.FC<Props> = ({
             </div>
 
             <div className={libraryViewMode === 'grid' ? 'bento-grid' : 'library-list'}>
-              {filteredSongs.map((song) => (
+              {!visibleSongs.length && <div className="library-empty-state"><AppIcon name="search" size={36} /><h3>{songSearchQuery.trim() ? 'No songs match your search' : 'No songs yet'}</h3><p>{songSearchQuery.trim() ? 'Try a title, artist, or lyric.' : 'Add or import a song to start your library.'}</p>{songSearchQuery.trim() && <button className="soft-button" onClick={() => onSearchChange('')}>Clear search</button>}</div>}
+              {visibleSongs.map((song) => (
                 <div key={song.id} className="library-song-entry">
                   <MediaCard
                     title={song.title || 'Untitled Song'}
-                    subtitle={`${song.sections.length} sections`}
+                    subtitle={`${song.artist ? `${song.artist} · ` : ''}${song.sections.length} sections`}
                     active={song.id === selectedSongId}
                     onClick={() => onSelectSong(song.id)}
                   />

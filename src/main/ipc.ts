@@ -5,6 +5,7 @@ import { importOsisBibleFromFile } from './osisLoader'
 import { importEasyWorshipBibleFromFile } from './easyWorshipBibleLoader'
 import { importBibleXmlFromFile } from './bibleXmlLoader'
 import { parseGetbibleFormat, parseGetbibleV2Format, parseThiagoFormat } from './bibleCatalog'
+import { searchBibleVerses } from './bibleSearch'
 import { assertSpeechOperator, deleteLiveNotes, exportLiveNotes, getLiveNotes, invalidateScriptureMatcher, listLiveNotes, matchScripture, saveLiveNotes, setupSpeechEngine, speechStatus, startSpeechEngine, stopSpeechEngine, transcribeSpeech } from './liveScripture'
 import type { LiveNotesSession } from '../shared/liveScripture'
 import { createOutputWindow, destroyOutputWindow, getOutputWindowList, assignOutputToDisplay, getOutputWindowsArray, getOutputWindows, getDisplayInfo, createOrShowOutputOnDisplay, markOutputStateSent, updateOutputPerformance } from './windowManager'
@@ -24,6 +25,7 @@ let ipcRegistered = false
 let activeRemoteProjectId: number | null = null
 const outputStateCache = new Map<number, any>()
 const lockedOutputIds = new Set<number>()
+let latestAudienceState: any = null
 const ndiUnavailableReason = 'Native NDI output is not available in this build because no NDI SDK adapter is installed.'
 let overrideAction: 'BLACK' | 'LOGO' | null = null
 let outputFadeTimer: ReturnType<typeof setTimeout> | null = null
@@ -450,9 +452,9 @@ export function setupIPC() {
     return getOutputWindowList()
   })
 
-  ipcMain.handle('outputs.createWindow', async (_ev, args?: number | { displayId?: number; fullScreen?: boolean }) => {
+  ipcMain.handle('outputs.createWindow', async (_ev, args?: number | { displayId?: number; fullScreen?: boolean; outId?: number }) => {
     const displayId = typeof args === 'number' ? args : args?.displayId
-    const outId = createOutputWindow(displayId, { fullScreen: typeof args === 'object' ? Boolean(args.fullScreen) : false })
+    const outId = createOutputWindow(displayId, { fullScreen: typeof args === 'object' ? Boolean(args.fullScreen) : false, outId: typeof args === 'object' ? args.outId : undefined })
     outputWindows = getOutputWindowsArray()
     return { id: outId }
   })
@@ -1021,6 +1023,8 @@ export function setupIPC() {
     else if (action === 'close') target.hide()
     else if (action === 'show') target.show()
     else if (action === 'toggle-fullscreen') target.setFullScreen(!target.isFullScreen())
+    else if (action === 'fullscreen') target.setFullScreen(true)
+    else if (action === 'windowed') target.setFullScreen(false)
     else if (action === 'resize' && payload.bounds?.width && payload.bounds?.height) {
       const [x, y] = target.getPosition()
       target.setBounds({
@@ -1071,13 +1075,37 @@ export function setupIPC() {
     }
   })
 
+  ipcMain.on('output-ready', (event, rawOutId: number) => {
+    const outId = Number(rawOutId)
+    const target = getOutputWindows().get(outId)
+    if (!target || target.isDestroyed() || target.webContents.id !== event?.sender?.id) return
+    let cached = outputStateCache.get(outId)
+    if (!cached) {
+      const source = latestAudienceState || [...outputStateCache.values()].reverse().find((item) => item?.role !== 'stage' && item?.slideTitle && item.slideTitle !== 'Idle')
+      const config = getOutputConfigs().find((item) => item.id === outId)
+      const role = config?.role === 'stage' ? 'stage' : config?.role === 'key-fill' ? 'key-fill' : 'audience'
+      cached = source ? { ...source, role, geometry: { aspectRatio: config?.aspectRatio || '16:9', overscanPercent: config?.overscanPercent || 0, resolution: config?.resolution || '1920x1080' } } : { slideTitle: 'Idle', role }
+      if (role === 'stage' && source) {
+        const passage = source.scene?.metadata?.generatedBy === 'scripture' ? source.scene.layers?.flatMap((layer: any) => layer.elements || []).filter((element: any) => element.type === 'scripture' && element.name !== 'Reference').map((element: any) => String(element.content?.text || '')).join('\n') : ''
+        cached.stage = source.stage || { currentText: passage ? `${source.slideTitle || ''}\n${passage}` : source.slideTitle || '' }
+      }
+      if (role !== 'stage') { delete cached.stage; delete cached.stageLayout }
+    }
+    const state = overrideAction === 'BLACK' ? { ...cached, mode: 'black' } : overrideAction === 'LOGO' ? { ...cached, mode: 'logo', slideTitle: 'Church Logo' } : cached
+    target.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() })
+  })
+
   // State updates to outputs (operator can push a new slide state)
   ipcMain.on('output-set-state', (_ev, payload: { outId: number; state: any }) => {
+    if (!payload || !Number.isSafeInteger(Number(payload.outId)) || !payload.state) return
+    const outId = Number(payload.outId)
     const windows = getOutputWindows()
-    const target = windows.get(payload.outId)
-    outputStateCache.set(payload.outId, payload.state)
-    if (lockedOutputIds.has(payload.outId)) return
-    markOutputStateSent(payload.outId)
+    const target = windows.get(outId)
+    if (target && !target.isDestroyed() && target.webContents.id === _ev?.sender?.id) return
+    outputStateCache.set(outId, payload.state)
+    if (payload.state.role !== 'stage' && payload.state.slideTitle && payload.state.slideTitle !== 'Idle') latestAudienceState = payload.state
+    if (lockedOutputIds.has(outId)) return
+    markOutputStateSent(outId)
     const state = overrideAction === 'BLACK'
       ? { ...payload.state, mode: 'black' }
       : overrideAction === 'LOGO'
@@ -1085,12 +1113,12 @@ export function setupIPC() {
         : payload.state
 
     if (target && !target.isDestroyed()) {
-      sendOscOutputFeedback(payload.outId, state)
-      target.webContents.send('output-state', { outputId: payload.outId, state, sentAt: Date.now() })
+      sendOscOutputFeedback(outId, state)
+      target.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() })
     }
 
     try {
-      broadcastState({ outId: payload.outId, state })
+      broadcastState({ outId, state })
     } catch {
       // ignore if sync server isn't running
     }
@@ -1394,10 +1422,10 @@ function registerBibleHandlers() {
   ipcMain.handle('bibles.getVerses', async (_ev, args: { book: string; chapter: number; translationId?: number }) => {
     const { book, chapter, translationId } = args
     try {
-      let sql = 'SELECT verse, text FROM verses WHERE book = ? AND chapter = ? ORDER BY verse'
+      let sql = 'SELECT book, chapter, verse, text FROM verses WHERE book = ? AND chapter = ? ORDER BY verse'
       const params: any[] = [book, chapter]
       if (translationId) {
-        sql = 'SELECT v.verse, v.text FROM verses v WHERE v.bible_id = ? AND v.book = ? AND v.chapter = ? ORDER BY v.verse'
+        sql = 'SELECT v.book, v.chapter, v.verse, v.text FROM verses v WHERE v.bible_id = ? AND v.book = ? AND v.chapter = ? ORDER BY v.verse'
         params.unshift(translationId)
       }
       return db.prepare(sql).all(...params)
@@ -1407,73 +1435,8 @@ function registerBibleHandlers() {
   })
 
   ipcMain.handle('bibles.search', async (_ev, args: { query: string; translationId?: number }) => {
-    const { query, translationId } = args
-    if (!query || !query.trim()) return []
-    const terms = query
-      .trim()
-      .replace(/["']/g, '')
-      .split(/\s+/)
-      .map((term) => term.trim())
-      .filter(Boolean)
-    if (!terms.length) return []
-
-    const ftsTerms = terms
-      .map((term) => term.replace(/[^a-z0-9_]/gi, ''))
-      .filter(Boolean)
-
-    try {
-      if (ftsTerms.length) {
-        const matchQuery = ftsTerms.map((term) => `${term}*`).join(' AND ')
-        let sql = `
-          SELECT v.book, v.chapter, v.verse, v.text
-          FROM verses v
-          JOIN verses_fts f ON v.id = f.rowid
-          WHERE f.text MATCH ?
-          ORDER BY v.book, v.chapter, v.verse
-          LIMIT 100
-        `
-        const params: any[] = [matchQuery]
-        if (translationId) {
-          sql = `
-            SELECT v.book, v.chapter, v.verse, v.text
-            FROM verses v
-            JOIN verses_fts f ON v.id = f.rowid
-            WHERE v.bible_id = ? AND f.text MATCH ?
-            ORDER BY v.book, v.chapter, v.verse
-            LIMIT 100
-          `
-          params.unshift(translationId)
-        }
-        const ftsResults = db.prepare(sql).all(...params)
-        if (ftsResults.length) return ftsResults
-      }
-    } catch (e) {
-      console.error('Bible search FTS5 failed, falling back to partial text search:', e)
-    }
-
-    try {
-      const likeConditions = terms.map(() => 'LOWER(v.text) LIKE ?').join(' AND ')
-      let sql = `
-        SELECT v.book, v.chapter, v.verse, v.text
-        FROM verses v
-        WHERE ${likeConditions}
-        ORDER BY v.book, v.chapter, v.verse
-        LIMIT 100
-      `
-      const params: any[] = terms.map((term) => `%${term.toLowerCase()}%`)
-      if (translationId) {
-        sql = `
-          SELECT v.book, v.chapter, v.verse, v.text
-          FROM verses v
-          WHERE v.bible_id = ? AND ${likeConditions}
-          ORDER BY v.book, v.chapter, v.verse
-          LIMIT 100
-        `
-        params.unshift(translationId)
-      }
-      return db.prepare(sql).all(...params)
-    } catch {
-      return []
-    }
+    try { return searchBibleVerses(db, String(args?.query || ''), args?.translationId) }
+    catch (error) { console.error('Bible search failed:', error); return [] }
   })
+
 }

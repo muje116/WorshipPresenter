@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react'
 import { useStore } from '../store'
 import { dbService } from '../services/db'
 import { AppIcon } from './ui'
+import type { ScriptureVerse } from '../../../shared/scriptureMatching'
+import { formatScriptureSelection, matchingBibleBooks, parseScriptureSearch, scriptureVerseKey } from '../../../shared/scriptureSearch'
+import { bibleApi, browserBible, searchBible } from '../services/browserBible'
 
 declare const window: any
 
@@ -51,7 +54,6 @@ const NT_BOOKS = [
   'Jude', 'Revelation'
 ]
 
-const ALL_BOOKS = [...OT_BOOKS, ...NT_BOOKS]
 
 const uniqueTranslations = (items: Translation[]): Translation[] => {
   const seen = new Set<string>()
@@ -63,7 +65,10 @@ const uniqueTranslations = (items: Translation[]): Translation[] => {
   }).map((item) => ({ ...item, code: String(item.code).trim().toUpperCase() }))
 }
 
-export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; text: string; reference: string; translation?: string }) => Promise<void> | void; onOpenLiveScripture?: () => void; onSendVerse?: (verse: { book: string; chapter: number; verse: number; text: string }, translation: string) => boolean | void }> = ({ onQueueScripture, onOpenLiveScripture, onSendVerse }) => {
+type PickerVerse = ScriptureVerse & { translation?: string; secondaryTranslation?: string; secondaryText?: string }
+type VerseSelection = { book: string; chapter: number; verse: number; endVerse?: number; reference?: string; text: string }
+
+export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; text: string; reference: string; translation?: string }) => Promise<void> | void; onOpenLiveScripture?: () => void; onPreviewVerse?: (verse: VerseSelection, translation: string) => boolean | void; onSendVerse?: (verse: VerseSelection, translation: string) => boolean | void }> = ({ onQueueScripture, onOpenLiveScripture, onPreviewVerse, onSendVerse }) => {
   const setCurrentSlide = useStore((state) => state.setCurrentSlide)
   const setLiveSlide = useStore((state) => state.setLiveSlide)
   const liveSlide = useStore((state) => state.liveSlide)
@@ -92,7 +97,11 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   const [showOnlinePanel, setShowOnlinePanel] = useState(false)
   const [isSearching, setIsSearching] = useState(false)
   const [dualMode, setDualMode] = useState(false)
-  const [selectedVerse, setSelectedVerse] = useState<any | null>(null)
+  const [selectedVerse, setSelectedVerseState] = useState<PickerVerse | null>(null)
+  const [selectedVerses, setSelectedVerses] = useState<PickerVerse[]>([])
+  const [clickToLive, setClickToLive] = useState(() => { try { return localStorage.getItem('worship-scripture-click-live') !== 'false' } catch { return true } })
+  const [searchCompleted, setSearchCompleted] = useState(false)
+  const [searchError, setSearchError] = useState('')
   const [otExpanded, setOtExpanded] = useState(true)
   const [ntExpanded, setNtExpanded] = useState(false)
   const [toast, setToast] = useState<{ title: string; detail?: string } | null>(null)
@@ -101,6 +110,16 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   const chapterRequestRef = React.useRef(0)
   const verseRequestRef = React.useRef(0)
   const secondVerseRequestRef = React.useRef(0)
+  const searchRequestRef = React.useRef(0)
+  const searchTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const searchQueryRef = React.useRef('')
+  const selectionAnchor = React.useRef<string>('')
+  const selectedRef = React.useRef<PickerVerse[]>([])
+  selectedRef.current = selectedVerses
+  const setSelectedVerse = (verse: PickerVerse | null) => { setSelectedVerseState(verse); setSelectedVerses(verse ? [verse] : []); if (!verse) selectionAnchor.current = '' }
+  const selection = formatScriptureSelection(selectedVerses)
+  const visibleVerses = searchQuery.trim() ? searchResults : verses
+  const bookSuggestions = matchingBibleBooks(searchQuery)
 
   const refreshCollections = async (preferredId?: number) => {
     try {
@@ -121,7 +140,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   useEffect(() => { void refreshCollections() }, [])
 
   const refreshTranslations = async () => {
-    const translationsList = await window.worship.bibles.listTranslations()
+    const translationsList = await (bibleApi()?.listTranslations ? bibleApi().listTranslations() : browserBible.listTranslations())
     const nextTranslations = uniqueTranslations(translationsList || [])
     setTranslations(nextTranslations)
     if (!nextTranslations.length) {
@@ -142,7 +161,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     const loadBibleData = async () => {
       try {
         await refreshTranslations()
-        const sources = await window.worship.bibles.getOnlineSources()
+        const sources = await (bibleApi()?.getOnlineSources ? bibleApi().getOnlineSources() : browserBible.getOnlineSources())
         if (sources?.length) {
           setOnlineSources(sources)
         }
@@ -205,49 +224,35 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     if (pendingVerseNumber == null || !verses.length) return
     const verse = verses.find((item) => item.verse === pendingVerseNumber)
     if (verse) {
-      handleVerseSelect(verse)
+      handleVerseSelect(verse, undefined, false)
       setPendingVerseNumber(null)
     }
   }, [pendingVerseNumber, verses])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!verses.length) return
-      // Never steal keys from fields or from a focused control: Enter in the search box
-      // must search, and arrows in a select must change the option, not move the verse.
-      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (!visibleVerses.length || event.ctrlKey || event.metaKey || event.altKey) return
       const node = event.target as HTMLElement | null
       const tag = node?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || node?.closest?.('[contenteditable="true"]')) return
-      if (event.key === 'Enter' && (tag === 'button' || tag === 'a' || node?.closest?.('button, a'))) return
-      if (event.key === 'ArrowDown') {
+      if (tag === 'button' || tag === 'a' || node?.closest?.('button, a')) return
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
-        if (!selectedVerse) return handleVerseSelect(verses[0])
-        const currentIndex = verses.findIndex((item) => item.verse === selectedVerse.verse)
-        const nextIndex = Math.min(verses.length - 1, currentIndex + 1)
-        handleVerseSelect(verses[nextIndex])
+        const currentIndex = selectedVerse ? visibleVerses.findIndex((item) => scriptureVerseKey(withContext(item)) === scriptureVerseKey(selectedVerse)) : -1
+        const nextIndex = currentIndex < 0 ? 0 : event.key === 'ArrowDown' ? Math.min(visibleVerses.length - 1, currentIndex + 1) : Math.max(0, currentIndex - 1)
+        handleVerseSelect(visibleVerses[nextIndex], { shift: event.shiftKey }, false)
       }
-      if (event.key === 'ArrowUp') {
-        event.preventDefault()
-        if (!selectedVerse) return handleVerseSelect(verses[0])
-        const currentIndex = verses.findIndex((item) => item.verse === selectedVerse.verse)
-        const prevIndex = Math.max(0, currentIndex - 1)
-        handleVerseSelect(verses[prevIndex])
-      }
-      if (event.key === 'Enter' && selectedVerse) {
-        event.preventDefault()
-        sendToProjector()
-      }
+      if (event.key === 'Enter' && selectedVerse) { event.preventDefault(); void sendToProjector() }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [verses, selectedVerse, dualMode, secondTranslation, secondVerses, selectedTranslation])
+  }, [visibleVerses, selectedVerse, selectedVerses, dualMode, secondTranslation, secondVerses, selectedTranslation, clickToLive])
 
   const loadChapters = async (book: string, translationId?: number) => {
     const requestId = chapterRequestRef.current + 1
     chapterRequestRef.current = requestId
     try {
-      const chaptersList = await window.worship.bibles.getChapters(book, translationId)
+      const chaptersList = await (bibleApi()?.getChapters ? bibleApi().getChapters(book, translationId) : browserBible.getChapters(book))
       if (requestId !== chapterRequestRef.current) return
       if (chaptersList && chaptersList.length) {
         setChapters(chaptersList)
@@ -269,7 +274,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     verseRequestRef.current = requestId
     try {
       const translation = translations.find((item) => item.code === translationCode)
-      const versesList = await window.worship.bibles.getVerses(book, chapter, translation?.id)
+      const versesList = await (bibleApi()?.getVerses ? bibleApi().getVerses(book, chapter, translation?.id) : browserBible.getVerses(book, chapter))
       if (requestId === verseRequestRef.current) setVerses(versesList || [])
     } catch (error) {
       console.error('Failed to load verses:', error)
@@ -282,7 +287,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     secondVerseRequestRef.current = requestId
     try {
       const translation = translations.find((item) => item.code === translationCode)
-      const versesList = await window.worship.bibles.getVerses(book, chapter, translation?.id)
+      const versesList = await (bibleApi()?.getVerses ? bibleApi().getVerses(book, chapter, translation?.id) : browserBible.getVerses(book, chapter))
       if (requestId === secondVerseRequestRef.current) setSecondVerses(versesList || [])
     } catch (error) {
       console.error('Failed to load second verses:', error)
@@ -290,32 +295,54 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     }
   }
 
-  const handleSearch = async () => {
-    if (!searchQuery.trim()) return
-    const ref = searchQuery.trim().match(/^(.+?)\s+(\d+)(?::(\d+))?$/)
-    if (ref) {
-      const [, rawBook, rawChapter, rawVerse] = ref
-      const matchedBook = ALL_BOOKS.find((book) => book.toLowerCase() === rawBook.toLowerCase())
-      if (matchedBook) {
-        setSelectedBook(matchedBook)
-        setSelectedChapter(Number(rawChapter))
-        setSearchResults([])
-        if (rawVerse) setPendingVerseNumber(Number(rawVerse))
-        return
-      }
-    }
-    setIsSearching(true)
+  const runSearch = async (raw: string, selectReference = false) => {
+    const query = raw.trim()
+    const request = ++searchRequestRef.current
+    if (!query) { setSearchResults([]); setIsSearching(false); setSearchCompleted(false); setSearchError(''); return [] }
+    setIsSearching(true); setSearchCompleted(false); setSearchError('')
     try {
-      const translation = translations.find(t => t.code === selectedTranslation)
-      const results = await window.worship.bibles.search(searchQuery, translation?.id)
+      const translation = translations.find((item) => item.code === selectedTranslation)
+      const parsed = parseScriptureSearch(query)
+      let results: PickerVerse[] = []
+      if (bibleApi()?.search || !window.worship) results = await searchBible(query, translation?.id)
+      else if (parsed?.kind === 'reference') {
+        const chapter = await (bibleApi()?.getVerses ? bibleApi().getVerses(parsed.book, parsed.chapter || 1, translation?.id) : [])
+        results = (chapter || []).filter((verse: PickerVerse) => !parsed.verses || parsed.verses.includes(Number(verse.verse))).map((verse: PickerVerse) => ({ ...verse, book: verse.book || parsed.book, chapter: verse.chapter || parsed.chapter || 1 }))
+      } else results = verses.filter((verse) => query.toLowerCase().split(/\s+/).every((term: string) => String(verse.text || '').toLowerCase().includes(term)))
+      if (request !== searchRequestRef.current || searchQueryRef.current.trim() !== query) return []
       setSearchResults(results || [])
+      setSearchCompleted(true)
+      if (selectReference && parsed?.kind === 'reference' && parsed.verses?.length && results.length) {
+        setSelectedBook(parsed.book); setSelectedChapter(parsed.chapter || 1); applySelection(results, false)
+      }
+      return results || []
     } catch (error) {
-      console.error('Search failed:', error)
-      setSearchResults([])
-    } finally {
-      setIsSearching(false)
-    }
+      if (request === searchRequestRef.current) { setSearchResults([]); setSearchCompleted(true); setSearchError((error as Error).message || 'Search failed') }
+      return []
+    } finally { if (request === searchRequestRef.current) setIsSearching(false) }
   }
+
+  const changeSearch = (value: string) => {
+    if (value.trim() !== searchQueryRef.current.trim()) setSelectedVerse(null)
+    searchQueryRef.current = value
+    searchRequestRef.current++
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
+    setSearchQuery(value); setSearchError(''); setSearchCompleted(false); setSearchResults([]); setIsSearching(Boolean(value.trim()))
+  }
+
+  const handleSearch = () => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
+    void runSearch(searchQueryRef.current, true)
+  }
+
+  useEffect(() => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
+    if (!searchQuery.trim()) { searchRequestRef.current++; setSearchResults([]); setIsSearching(false); setSearchCompleted(false); return }
+    searchTimerRef.current = setTimeout(() => { void runSearch(searchQuery) }, 140)
+    return () => { if (searchTimerRef.current) clearTimeout(searchTimerRef.current) }
+  }, [searchQuery, selectedTranslation, translations])
+
+  useEffect(() => () => { searchRequestRef.current++; if (searchTimerRef.current) clearTimeout(searchTimerRef.current) }, [])
 
   const handleDownloadOnline = async (source: OnlineSource) => {
     if (!source) return
@@ -443,90 +470,108 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     }
   }
 
-  const getVerseContext = (verse: any) => ({
-    book: verse?.book || selectedBook,
-    chapter: Number(verse?.chapter || selectedChapter),
-  })
-
-  const buildVerseSlide = (verse: any): string => {
-    const context = getVerseContext(verse)
-    const mainLabel = selectedTranslation.toUpperCase() || 'TEXT'
-    const lines = [
-      `${context.book} ${context.chapter}:${verse.verse}`,
-      `${mainLabel}: ${verse.text}`,
-    ]
+  const getVerseContext = (verse: any) => ({ book: verse?.book || selectedBook, chapter: Number(verse?.chapter || selectedChapter) })
+  const withContext = (verse: any): PickerVerse => ({ ...verse, ...getVerseContext(verse), verse: Number(verse.verse) })
+  const secondaryFor = (verse: PickerVerse): PickerVerse | undefined => {
+    if (verse.secondaryText) return { ...verse, text: verse.secondaryText }
+    if (verse.book === selectedBook && verse.chapter === selectedChapter) return secondVerses.find((item) => Number(item.verse) === verse.verse)
+    return undefined
+  }
+  const buildSelectionSlide = (items: PickerVerse[]): string => {
+    const formatted = formatScriptureSelection(items)
+    if (!formatted.verses.length) return ''
+    const lines = [formatted.reference, `${selectedTranslation.toUpperCase() || 'TEXT'}: ${formatted.text}`]
     if (dualMode && secondTranslation && secondTranslation !== selectedTranslation) {
-      const secondary = secondVerses.find((item) => item.verse === verse.verse)
-      if (secondary?.text) lines.push(`${secondTranslation.toUpperCase()}: ${secondary.text}`)
+      const secondary = formatted.verses.map((verse) => { const match = secondaryFor(verse); return match ? { ...verse, text: match.text } : null }).filter((verse): verse is PickerVerse => Boolean(verse))
+      if (secondary.length) lines.push(`${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}`)
     }
     return lines.join('\n\n')
   }
-
-  const handleVerseSelect = (verse: any) => {
-    const context = getVerseContext(verse)
-    setSelectedVerse(verse)
-    if (verse?.book) setSelectedBook(context.book)
-    if (verse?.chapter) setSelectedChapter(context.chapter)
-    setCurrentSlide(buildVerseSlide(verse))
+  const buildVerseSlide = (verse: any): string => buildSelectionSlide([withContext(verse)])
+  const selectionEndVerse = (items: PickerVerse[]): number | undefined => {
+    if (items.length < 2) return undefined
+    const first = items[0]
+    return items.every((item, index) => item.book === first.book && item.chapter === first.chapter && item.verse === first.verse + index) ? items[items.length - 1].verse : undefined
   }
 
-  const sendVerseToProjector = async (verse: any) => {
-    if (!verse) return
-    const context = getVerseContext(verse)
-    const slideText = buildVerseSlide(verse)
+  const previewSelection = (items: PickerVerse[]) => {
+    const formatted = formatScriptureSelection(items)
+    if (!formatted.verses.length) return
+    if (onPreviewVerse) onPreviewVerse({ ...formatted.verses[0], reference: formatted.reference, endVerse: selectionEndVerse(formatted.verses), text: formatted.text }, selectedTranslation)
+    else setCurrentSlide(buildSelectionSlide(items))
+  }
+
+  const applySelection = (items: PickerVerse[], live = false) => {
+    const formatted = formatScriptureSelection(items.map(withContext))
+    const next = formatted.verses
+    setSelectedVerses(next)
+    setSelectedVerseState(next[0] || null)
+    if (next[0]) selectionAnchor.current = scriptureVerseKey(next[0])
+    if (next.length) previewSelection(next)
+    if (live && clickToLive && next.length) void sendVerseToProjector(next)
+  }
+
+  const handleVerseSelect = (verse: any, modifiers: { toggle?: boolean; shift?: boolean } = {}, live = true) => {
+    const item = withContext(verse)
+    const key = scriptureVerseKey(item)
+    if (item.book) setSelectedBook(item.book)
+    if (item.chapter) setSelectedChapter(item.chapter)
+    let next: PickerVerse[] = [item]
+    if (modifiers.toggle) {
+      const current = selectedRef.current
+      next = current.some((entry) => scriptureVerseKey(entry) === key) ? current.filter((entry) => scriptureVerseKey(entry) !== key) : [...current, item]
+      selectionAnchor.current = key
+    } else if (modifiers.shift && selectionAnchor.current) {
+      const anchor = visibleVerses.findIndex((entry) => scriptureVerseKey(withContext(entry)) === selectionAnchor.current)
+      const target = visibleVerses.findIndex((entry) => scriptureVerseKey(withContext(entry)) === key)
+      if (anchor >= 0 && target >= 0) next = visibleVerses.slice(Math.min(anchor, target), Math.max(anchor, target) + 1).map(withContext)
+    } else selectionAnchor.current = key
+    const formatted = formatScriptureSelection(next)
+    setSelectedVerses(formatted.verses)
+    setSelectedVerseState(item)
+    if (!next.length) { setSelectedVerseState(null); return }
+    previewSelection(formatted.verses)
+    if (live && clickToLive) void sendVerseToProjector(formatted.verses)
+  }
+
+  const sendVerseToProjector = async (input?: PickerVerse | PickerVerse[]) => {
+    const items = Array.isArray(input) ? input : input ? [withContext(input)] : selectedVerses
+    const formatted = formatScriptureSelection(items)
+    if (!formatted.verses.length) return
+    const first = formatted.verses[0]
+    const slideText = buildSelectionSlide(formatted.verses)
     if (onSendVerse) {
-      const secondary = dualMode && secondTranslation && secondTranslation !== selectedTranslation ? secondVerses.find((item) => item.verse === verse.verse) : undefined
-      const text = secondary?.text ? `${selectedTranslation.toUpperCase()}: ${verse.text}\n\n${secondTranslation.toUpperCase()}: ${secondary.text}` : String(verse.text || '')
-      const result = onSendVerse({ book: context.book, chapter: context.chapter, verse: Number(verse.verse), text }, secondary?.text ? `${selectedTranslation} / ${secondTranslation}` : selectedTranslation)
+      const secondary = dualMode && secondTranslation && secondTranslation !== selectedTranslation ? formatted.verses.map((verse) => { const match = secondaryFor(verse); return match ? { ...verse, text: match.text } : null }).filter((verse): verse is PickerVerse => Boolean(verse)) : []
+      const text = secondary.length ? `${selectedTranslation.toUpperCase()}: ${formatted.text}\n\n${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}` : formatted.text
+      const result = onSendVerse({ ...first, reference: formatted.reference, endVerse: selectionEndVerse(formatted.verses), text }, secondary.length ? `${selectedTranslation} / ${secondTranslation}` : selectedTranslation)
       if (result === false) { setToast({ title: 'Presentation paused', detail: 'Resume before sending scripture live' }); return }
-      setToast({ title: 'Verse sent live', detail: `${context.book} ${context.chapter}:${verse.verse} · ${selectedTranslation.toUpperCase()}` })
+      setToast({ title: formatted.verses.length > 1 ? 'Passage sent live' : 'Verse sent live', detail: `${formatted.reference} · ${selectedTranslation.toUpperCase()}` })
       return
     }
-    setCurrentSlide(slideText)
-    setLiveSlide(slideText)
-    let OUTPUT_IDS = [1, 2]
-    try {
-      const windows = await window?.worship?.outputs?.list?.()
-      if (Array.isArray(windows) && windows.length) {
-        OUTPUT_IDS = windows.map((item: any) => Number(item.id)).filter(Boolean)
-      }
-    } catch {
-      // keep fallback outputs
-    }
-    OUTPUT_IDS.forEach((id) => window?.worship?.outputs?.setState?.(id, { slideTitle: slideText }))
-    setToast({ title: 'Verse sent live', detail: `${context.book} ${context.chapter}:${verse.verse} · ${selectedTranslation.toUpperCase()}` })
+    setCurrentSlide(slideText); setLiveSlide(slideText)
+    let outputIds = [1, 2]
+    try { const windows = await window?.worship?.outputs?.list?.(); if (Array.isArray(windows) && windows.length) outputIds = windows.map((item) => Number(item.id)).filter(Boolean) } catch { /* fallback */ }
+    outputIds.forEach((id) => window?.worship?.outputs?.setState?.(id, { slideTitle: slideText }))
+    setToast({ title: formatted.verses.length > 1 ? 'Passage sent live' : 'Verse sent live', detail: `${formatted.reference} · ${selectedTranslation.toUpperCase()}` })
   }
 
-  const sendToProjector = async () => {
-    await sendVerseToProjector(selectedVerse)
-  }
-
-  const handleVerseDoubleClick = (verse: any) => {
-    handleVerseSelect(verse)
-    void sendVerseToProjector(verse)
-  }
+  const sendToProjector = async () => { await sendVerseToProjector(selectedVerses) }
+  const handleVerseDoubleClick = (verse: any) => { if (!selectedVerses.length) handleVerseSelect(verse, {}, false); void sendVerseToProjector(selectedVerses.length ? selectedVerses : [withContext(verse)]) }
 
   const addToSchedule = async () => {
-    if (!selectedVerse) return
+    if (!selectedVerses.length) return
     try {
-      const context = getVerseContext(selectedVerse)
-      const content = buildVerseSlide(selectedVerse)
-      if (onQueueScripture) await onQueueScripture({ title: `${context.book} ${context.chapter}:${selectedVerse.verse}`, text: content, reference: `${context.book} ${context.chapter}:${selectedVerse.verse}`, translation: selectedTranslation })
-      else {
-        await dbService.schedule.addItem('scripture', content)
-        const nextItems = await dbService.schedule.getItems()
-        useStore.setState({ schedule: nextItems })
-      }
-      setToast({ title: 'Added to schedule', detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` })
-    } catch (error) {
-      console.error('Failed to add to schedule:', error)
-    }
+      const formatted = formatScriptureSelection(selectedVerses)
+      const content = buildSelectionSlide(selectedVerses)
+      if (onQueueScripture) await onQueueScripture({ title: formatted.reference, text: content, reference: formatted.reference, translation: selectedTranslation })
+      else { await dbService.schedule.addItem('scripture', content); useStore.setState({ schedule: await dbService.schedule.getItems() }) }
+      setToast({ title: 'Added to schedule', detail: formatted.reference })
+    } catch (error) { console.error('Failed to add to schedule:', error) }
   }
 
   const formatVerseForSharing = (verse: any) => {
-    const context = getVerseContext(verse)
-    const reference = `${context.book} ${context.chapter}:${verse.verse}`
-    return { reference, text: `"${verse.text}" — ${reference} (${selectedTranslation.toUpperCase()})` }
+    const formatted = formatScriptureSelection(selectedVerses.length ? selectedVerses : [withContext(verse)])
+    return { reference: formatted.reference, text: `"${formatted.text}" — ${formatted.reference} (${selectedTranslation.toUpperCase()})` }
   }
 
   const copyVerse = async () => {
@@ -597,8 +642,8 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   }
 
   const saveSelectedVerseToCollection = async () => {
-    if (!selectedVerse) return
-    await saveVersesToCollection([collectionItemFromVerse(selectedVerse)])
+    if (!selectedVerses.length) return
+    await saveVersesToCollection(selectedVerses.map((verse) => collectionItemFromVerse(verse)))
   }
 
   const saveChapterToCollection = async () => {
@@ -650,7 +695,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
 
   const openCollectionItem = (item: ScriptureCollectionItem) => {
     setScriptureView('reader')
-    setSearchResults([])
+    changeSearch('')
     setSelectedBook(item.book)
     setSelectedChapter(item.chapter)
     if (translations.some((translation) => translation.code === item.translation)) {
@@ -688,7 +733,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     }
   }
 
-  const wordCount = selectedVerse ? selectedVerse.text.split(/\s+/).filter(Boolean).length : 0
+  const wordCount = selectedVerses.reduce((count, verse) => count + String(verse.text || '').split(/\s+/).filter(Boolean).length, 0)
 
   return (
     <div className="workspace-grid workspace-scripture">
@@ -796,7 +841,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
         {otExpanded && (
           <div className="book-list">
             {OT_BOOKS.map(book => (
-              <button key={book} className={`book-item ${selectedBook === book ? 'active' : ''}`} onClick={() => { setSelectedBook(book); setSelectedVerse(null); setSearchResults([]) }}>
+              <button key={book} className={`book-item ${selectedBook === book ? 'active' : ''}`} onClick={() => { setSelectedBook(book); setSelectedChapter(1); setSelectedVerse(null); changeSearch('') }}>
                 {book}
               </button>
             ))}
@@ -810,7 +855,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
         {ntExpanded && (
           <div className="book-list">
             {NT_BOOKS.map(book => (
-              <button key={book} className={`book-item ${selectedBook === book ? 'active' : ''}`} onClick={() => { setSelectedBook(book); setSelectedVerse(null); setSearchResults([]) }}>
+              <button key={book} className={`book-item ${selectedBook === book ? 'active' : ''}`} onClick={() => { setSelectedBook(book); setSelectedChapter(1); setSelectedVerse(null); changeSearch('') }}>
                 {book}
               </button>
             ))}
@@ -863,10 +908,12 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
           <input
             className="scripture-search-input"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-            placeholder={`${selectedBook} 1:1`}
+            onChange={(e) => changeSearch(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSearch() } if (e.key === 'Escape') changeSearch('') }}
+            placeholder={`${selectedBook} 1:1 · Search verses or references`}
+            aria-label="Search verses or references"
           />
+          {searchQuery && <button className="text-button" aria-label="Clear verse search" onClick={() => changeSearch('')}>×</button>}
           <select
             className="translation-selector"
             value={selectedTranslation}
@@ -900,10 +947,14 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
             <option value="">Choose a collection</option>
             {scriptureCollections.map((collection) => <option key={collection.id} value={collection.id}>{collection.name}</option>)}
           </select></label>
-          <button className="soft-button" disabled={!selectedVerse || !selectedCollectionId} onClick={() => { void saveSelectedVerseToCollection() }}>Save verse</button>
+          <button className="soft-button" disabled={!selectedVerses.length || !selectedCollectionId} onClick={() => { void saveSelectedVerseToCollection() }}>{selectedVerses.length > 1 ? 'Save selected' : 'Save verse'}</button>
           <button className="soft-button" disabled={!verses.length || !selectedCollectionId} onClick={() => { void saveChapterToCollection() }}>Save chapter</button>
           <button className="text-button" onClick={() => { setCollectionDraft({ name: '' }); setScriptureView('collections') }}>New collection</button>
+          <label className="scripture-click-live"><input type="checkbox" checked={clickToLive} onChange={(event) => { setClickToLive(event.target.checked); try { localStorage.setItem('worship-scripture-click-live', String(event.target.checked)) } catch { /* storage may be unavailable */ } }} /> Send live on click</label>
         </div>
+        {searchQuery.trim() && <div className="scripture-search-status" role="status" aria-live="polite">{isSearching ? 'Searching verses…' : searchError ? `Search failed: ${searchError}` : searchCompleted ? `${searchResults.length} verse${searchResults.length === 1 ? '' : 's'} found${searchResults.length === 100 ? ' (showing first 100)' : ''}` : ''}</div>}
+        {searchQuery.trim() && bookSuggestions.length > 1 && <div className="scripture-book-suggestions" aria-label="Matching books">{bookSuggestions.map((book) => <button key={book} className="soft-button" onClick={() => { setSelectedBook(book); setSelectedChapter(1); setSelectedVerse(null); changeSearch('') }}>{book}</button>)}</div>}
+        {selectedVerses.length > 0 && <div className="scripture-selection-toolbar"><span aria-live="polite">{selectedVerses.length} verse{selectedVerses.length === 1 ? '' : 's'} selected</span><button className="soft-button" disabled={!visibleVerses.length} onClick={() => { const items = visibleVerses.map(withContext); setSelectedVerses(items); setSelectedVerseState(items[0] || null); previewSelection(items) }}>Select all visible</button><button className="text-button" onClick={() => setSelectedVerse(null)}>Clear selection</button><button className="soft-button" onClick={() => { void sendToProjector() }}><AppIcon name="send" size={13} /> Send selected</button></div>}
 
         {/* Book title and chapter chips */}
         <h2 className="scripture-book-title">{selectedBook}</h2>
@@ -911,77 +962,32 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
 
         <div className="chapter-chip-grid">
           {chapters.map(ch => (
-            <button key={ch} className={`chapter-chip ${selectedChapter === ch ? 'active' : ''}`} onClick={() => { setSelectedChapter(ch); setSelectedVerse(null); setSearchResults([]) }}>
+            <button key={ch} className={`chapter-chip ${selectedChapter === ch ? 'active' : ''}`} onClick={() => { setSelectedChapter(ch); setSelectedVerse(null); changeSearch('') }}>
               {ch}
             </button>
           ))}
         </div>
 
         {/* Verse reader */}
-        <div className="verse-reader">
-          {/* Chapter / Translation label */}
-          {verses.length > 0 && (
-            <div className="verse-chapter-label">
-              <span className="verse-chapter-pill">Chapter {selectedChapter}</span>
-              <span className="verse-chapter-pill">{selectedTranslation.toUpperCase()}</span>
+        <div className="verse-reader" role="listbox" aria-label="Bible verses" aria-multiselectable="true">
+          {verses.length > 0 && !searchQuery.trim() && <div className="verse-chapter-label"><span className="verse-chapter-pill">Chapter {selectedChapter}</span><span className="verse-chapter-pill">{selectedTranslation.toUpperCase()}</span></div>}
+          {visibleVerses.length > 0 ? visibleVerses.map((verse, index) => {
+            const item = withContext(verse)
+            const key = scriptureVerseKey(item)
+            const isSelected = selectedVerses.some((entry) => scriptureVerseKey(entry) === key)
+            return <div key={key} className={`verse-row ${isSelected ? 'selected' : ''}`} role="option" aria-selected={isSelected} tabIndex={0}
+              onClick={(event) => handleVerseSelect(item, { toggle: event.ctrlKey || event.metaKey, shift: event.shiftKey })}
+              onDoubleClick={() => handleVerseDoubleClick(item)}
+              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); handleVerseSelect(item, { toggle: event.key === ' ' || event.ctrlKey || event.metaKey, shift: event.shiftKey }) } }}
+              title="Click to show live · Ctrl/⌘ to toggle · Shift for a range">
+              <input className="verse-selection-checkbox" type="checkbox" checked={isSelected} aria-label={`Select verse ${item.book} ${item.chapter}:${item.verse}`} onClick={(event) => event.stopPropagation()} onChange={() => handleVerseSelect(item, { toggle: true })} />
+              <span className="verse-number">{item.verse}</span>
+              <div className="verse-row-body">{searchQuery.trim() && <div className="verse-result-reference">{item.book} {item.chapter}:{item.verse}</div>}<div className="verse-text">{item.text}</div>{dualMode && secondVerses.length > 0 && secondaryFor(item)?.text && <div className="verse-text-secondary">{secondaryFor(item)?.text}</div>}</div>
+              <div className="verse-row-hotkeys">{isSelected ? <button className="soft-button" aria-label={`Send ${item.book} ${item.chapter}:${item.verse} live`} onClick={(event) => { event.stopPropagation(); void sendToProjector() }}><AppIcon name="send" size={13} /> Live</button> : <button className="soft-button" aria-label={`Next after verse ${item.verse}`} onClick={(event) => { event.stopPropagation(); if (index + 1 < visibleVerses.length) handleVerseSelect(visibleVerses[index + 1], {}, false) }}><AppIcon name="chevron" size={13} /> Next</button>}</div>
             </div>
-          )}
-
-          {/* Search Results */}
-          {searchResults.length > 0 ? (
-            searchResults.map((result, idx) => (
-              <div
-                key={idx}
-                className={`verse-row ${selectedVerse === result ? 'selected' : ''}`}
-                onClick={() => handleVerseSelect(result)}
-                onDoubleClick={() => handleVerseDoubleClick(result)}
-                title="Click to preview · double-click to send live"
-              >
-                <span className="verse-number">{result.verse}</span>
-                <div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--primary)', marginBottom: 4 }}>{result.book} {result.chapter}:{result.verse}</div>
-                  <div className="verse-text">{result.text}</div>
-                </div>
-              </div>
-            ))
-          ) : verses.length > 0 ? (
-            verses.map((verse, index) => (
-              <div
-                key={verse.verse}
-                className={`verse-row ${selectedVerse?.verse === verse.verse ? 'selected' : ''}`}
-                onClick={() => handleVerseSelect(verse)}
-                onDoubleClick={() => handleVerseDoubleClick(verse)}
-                title="Click to preview · double-click to send live"
-              >
-                <span className="verse-number">{verse.verse}</span>
-                <div style={{ flex: 1 }}>
-                  <div className="verse-text">{verse.text}</div>
-                  {dualMode && secondVerses.length > 0 && (
-                    <div className="verse-text-secondary">
-                      {secondVerses.find(v => v.verse === verse.verse)?.text}
-                    </div>
-                  )}
-                </div>
-                <div className="verse-row-hotkeys">
-                  {selectedVerse?.verse === verse.verse ? (
-                    <button className="soft-button" onClick={(event) => { event.stopPropagation(); sendToProjector() }}><AppIcon name="send" size={13} /> Live</button>
-                  ) : (
-                    <button className="soft-button" onClick={(event) => {
-                      event.stopPropagation()
-                      if (index + 1 < verses.length) handleVerseSelect(verses[index + 1])
-                    }}><AppIcon name="chevron" size={13} /> Next</button>
-                  )}
-                </div>
-              </div>
-            ))
-          ) : (
-            <div style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
-              <div style={{ fontSize: '2rem', marginBottom: 8 }}>📖</div>
-              <div style={{ fontSize: '0.85rem' }}>Select a book and chapter to view verses</div>
-              <div style={{ fontSize: '0.72rem', marginTop: 4 }}>Or search for specific text</div>
-            </div>
-          )}
+          }) : searchQuery.trim() && !isSearching ? <div className="scripture-empty"><AppIcon name="search" size={30} /><strong>{searchError ? 'Could not search verses' : 'No matching verses'}</strong><span>{searchError || 'Try another word, phrase, or reference such as John 3:16.'}</span></div> : !searchQuery.trim() ? <div className="scripture-empty"><AppIcon name="scripture" size={30} /><strong>Select a book and chapter to view verses</strong><span>Or search for a reference or verse text.</span></div> : null}
         </div>
+
         </>}
       </section>
 
@@ -998,8 +1004,8 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
           <>
             <div className="verse-card">
               <div className="verse-card-label">Currently Selected</div>
-              <div className="verse-card-ref">{selectedBook} {selectedChapter}:{selectedVerse.verse}</div>
-              <div className="verse-card-text">"{selectedVerse.text}"</div>
+              <div className="verse-card-ref">{selection.reference || `${selectedBook} ${selectedChapter}:${selectedVerse.verse}`}</div>
+              <div className="verse-card-text">"{selection.text || selectedVerse.text}"</div>
             </div>
 
             <div className="inspector-actions">
@@ -1043,7 +1049,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
               )}
 
               <button className="send-projector-btn" onClick={sendToProjector}>
-                <AppIcon name="send" size={15} /> Send to Projector
+                <AppIcon name="send" size={15} /> {selectedVerses.length > 1 ? 'Send passage to projector' : 'Send to Projector'}
               </button>
 
               <button className="ghost-button" onClick={addToSchedule}>
@@ -1072,7 +1078,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
 
             <div className="projection-preview">
               <div className="preview-text">
-                {selectedVerse.text.slice(0, 80)}{selectedVerse.text.length > 80 ? '...' : ''}
+                {(selection.text || selectedVerse.text).slice(0, 160)}{(selection.text || selectedVerse.text).length > 160 ? '...' : ''}
                 {dualMode && secondTranslation && secondTranslation !== selectedTranslation && (() => {
                   const secondary = secondVerses.find((item) => item.verse === selectedVerse.verse)
                   if (!secondary?.text) return null

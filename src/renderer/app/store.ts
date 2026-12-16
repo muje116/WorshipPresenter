@@ -22,7 +22,7 @@ export type Theme = {
   textBoxHeight?: number
 }
 export type OutputRole = 'primary' | 'extended' | 'stage' | 'key-fill'
-export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean; aspectRatio?: '16:9' | '4:3' | '21:9' | 'FREE'; overscanPercent?: number }
+export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean; aspectRatio?: '16:9' | '4:3' | '21:9' | 'FREE'; overscanPercent?: number; displayId?: number | null }
 
 export type DisplayInfo = {
   id: number
@@ -235,9 +235,11 @@ export const useStore = create<Store>((set, get) => ({
   })(),
   updateOutputConfig: (id, patch) => set((state) => ({
     outputConfigs: (() => {
-      const next = state.outputConfigs.map((item) => (item.id === id ? { ...item, ...patch } : item))
-      const updated = next.find((item) => item.id === id)
-      if (updated) dbService.outputs.saveConfig(updated).catch((err) => console.error('Failed to persist output configuration:', err))
+      const found = state.outputConfigs.find((item) => item.id === id)
+      if (found && Object.entries(patch).every(([key, value]) => (found as any)[key] === value)) return state.outputConfigs
+      const updated = { id, role: (id === 3 ? 'stage' : 'extended') as OutputRole, resolution: '1920x1080', active: true, ...(found || {}), ...patch }
+      const next = found ? state.outputConfigs.map((item) => item.id === id ? updated : item) : [...state.outputConfigs, updated]
+      dbService.outputs.saveConfig(updated).catch((err) => console.error('Failed to persist output configuration:', err))
       return next
     })()
   })),

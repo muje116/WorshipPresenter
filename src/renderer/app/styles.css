@@ -8932,3 +8932,27 @@ textarea:focus-visible,
     order: 1;
   }
 }
+
+/* Live verse search and multi-selection */
+.scripture-search-bar { flex-wrap: wrap; }
+.scripture-search-bar .scripture-search-input { min-width: 150px; }
+.scripture-search-status { padding: 7px 16px; color: var(--text-muted); font-size: .72rem; }
+.scripture-book-suggestions, .scripture-selection-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 6px 14px; }
+.scripture-selection-toolbar { border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: .7rem; }
+.scripture-selection-toolbar span { margin-right: auto; }
+.scripture-selection-toolbar .soft-button, .scripture-book-suggestions .soft-button { min-height: 27px; padding: 3px 8px; font-size: .64rem; }
+.scripture-click-live { margin-left: auto; white-space: nowrap; }
+.verse-row { cursor: pointer; }
+.verse-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.verse-row-body { flex: 1; min-width: 0; }
+.verse-selection-checkbox { width: 16px; height: 16px; accent-color: var(--primary); flex: 0 0 16px; cursor: pointer; }
+.verse-result-reference { margin-bottom: 4px; color: var(--primary); font-size: .72rem; font-weight: 700; }
+.scripture-empty { display: grid; justify-items: center; gap: 8px; padding: 34px 15px; color: var(--text-muted); text-align: center; font-size: .8rem; }
+.scripture-empty strong { color: var(--text); }
+.verse-card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .scripture-search-bar .translation-selector { min-width: 100px; } .scripture-selection-toolbar { gap: 5px; } .verse-row { gap: 8px; } .verse-row-hotkeys { display: none; } }
+.output-display-label { display: flex; flex-direction: column; gap: 4px; color: var(--text-muted); font-size: .7rem; }
+.settings-browser-note { margin: 0 0 10px; color: var(--text-muted); font-size: .8rem; }
+.browser-output-fullscreen { position: absolute; z-index: 100; right: 12px; top: 12px; border: 1px solid #6b7ba0; background: #17213c; color: #fff; border-radius: 6px; padding: 6px 10px; opacity: .65; cursor: pointer; }
+.browser-output-fullscreen:hover, .browser-output-fullscreen:focus-visible { opacity: 1; }
+:fullscreen .browser-output-fullscreen { display: none; }

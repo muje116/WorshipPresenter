@@ -40,6 +40,8 @@ const BOOKS: Array<[string, string[]]> = [
   ['3 John', ['3 jn', '3 jhn', '3john', 'iii john']], ['Jude', ['jud', 'jd']], ['Revelation', ['rev', 're', 'revelations', 'apocalypse']],
 ]
 
+export const BIBLE_BOOK_NAMES = BOOKS.map(([name]) => name)
+
 const NUMBER_WORDS: Record<string, number> = {
   zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
@@ -55,7 +57,10 @@ const aliases = BOOKS.flatMap(([name, values]) => [name, ...values].map((alias) 
   .sort((a, b) => b.alias.length - a.alias.length)
 const catalogKey = (value: string) => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[\s_.-]/g, '')
 const catalogNames = new Map(aliases.map(({ alias, name }) => [catalogKey(alias), name]))
-export const canonicalBibleBook = (value: string): string | undefined => catalogNames.get(catalogKey(String(value || '')))
+export const canonicalBibleBook = (value: string): string | undefined => {
+  const raw = String(value || '').trim().toLowerCase().replace(/^(first|second|third|1st|2nd|3rd)\s+/, (_match, prefix: string) => `${prefix === 'first' || prefix === '1st' ? '1' : prefix === 'second' || prefix === '2nd' ? '2' : '3'} `)
+  return catalogNames.get(catalogKey(raw))
+}
 const bookPattern = [...new Set([...aliases.map(({ alias }) => alias), ...BOOKS.filter(([name]) => /^[123] /.test(name)).map(([name]) => name.slice(2))])]
   .sort((a, b) => b.length - a.length).map((alias) => alias.split(' ').map(escapeRegex).join('\\s+')).join('|')
 const wordNumber = Object.keys(NUMBER_WORDS).sort((a, b) => b.length - a.length).join('|')

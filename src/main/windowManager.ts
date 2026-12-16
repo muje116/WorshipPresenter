@@ -6,7 +6,6 @@ type OutputHealthStatus = 'loading' | 'ready' | 'unresponsive' | 'crashed' | 'lo
 type OutputPerformance = { framesPerSecond: number; renderLatencyMs: number | null; measuredAt: number }
 type OutputHealth = { status: OutputHealthStatus; lastStateUpdateAt: number | null; lastError?: string; performance?: OutputPerformance }
 const outputHealth = new Map<number, OutputHealth>()
-let nextOutputId = 1
 
 const outputPreloadPath = path.join(__dirname, '../preload-output.js')
 const rendererOutputEntryPath = path.join(__dirname, '../../renderer/app/output.html')
@@ -14,6 +13,7 @@ const rendererOutputEntryPath = path.join(__dirname, '../../renderer/app/output.
 type CreateOutputOptions = {
   fullScreen?: boolean
   show?: boolean
+  outId?: number
 }
 
 export function getDisplayInfo() {
@@ -35,9 +35,16 @@ export function getDisplayInfo() {
 }
 
 export function createOutputWindow(displayId?: number | null, options: CreateOutputOptions = {}): number {
-  const outId = nextOutputId++
+  const requested = options.outId
+  if (Number.isSafeInteger(requested) && Number(requested) > 0 && Number(requested) <= 64) {
+    const existing = outputWindows.get(Number(requested))
+    if (existing && !existing.isDestroyed()) { if (displayId != null) assignOutputToDisplay(Number(requested), displayId); if (options.fullScreen) existing.setFullScreen(true); existing.show(); return Number(requested) }
+  }
+  const validRequested = Number.isSafeInteger(requested) && Number(requested) > 0 && Number(requested) <= 64
+  let outId = validRequested ? Number(requested) : 1
+  if (!validRequested) { while (outputWindows.has(outId) && outId <= 64) outId++; if (outId > 64) throw new Error('No output window IDs are available.') }
   outputHealth.set(outId, { status: 'loading', lastStateUpdateAt: null })
-  let targetDisplay = displayId
+  let targetDisplay = displayId != null
     ? screen.getAllDisplays().find(d => d.id === displayId)
     : undefined
 
@@ -156,7 +163,11 @@ export function assignOutputToDisplay(outId: number, displayId: number): boolean
   const allDisplays = screen.getAllDisplays()
   const target = allDisplays.find(d => d.id === displayId)
   if (!target) return false
-  w.setBounds(target.workArea)
+  const wasFullscreen = w.isFullScreen()
+  if (wasFullscreen) w.setFullScreen(false)
+  w.setBounds(target.bounds)
+  if (wasFullscreen) w.setFullScreen(true)
+  w.show()
   return true
 }
 
@@ -189,8 +200,9 @@ export function createOrShowOutputOnDisplay(displayId: number, fullScreen = true
     const w = outputWindows.get(existing.id)
     const target = screen.getAllDisplays().find(d => d.id === displayId)
     if (w && !w.isDestroyed()) {
-      if (target) w.setBounds(target.workArea)
+      if (target) w.setBounds(target.bounds)
       if (fullScreen) w.setFullScreen(true)
+      else if (w.isFullScreen()) w.setFullScreen(false)
       w.show()
       return existing.id
     }

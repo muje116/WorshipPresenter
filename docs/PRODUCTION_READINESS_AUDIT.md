@@ -1,6 +1,6 @@
 # WorshipPresenter production-readiness audit
 
-Audit date: 2026-12-16. Scope: the assigned implementation branch, existing Electron/React/SQLite application, and the requested Live Scripture workflow. This document distinguishes implemented behavior, verification, and external release blockers. It does not claim that untested hardware or licensed integrations are production-ready.
+Audit date: 2026-12-16. Scope: the assigned implementation branch, existing Electron/React/SQLite application, and the requested Live Scripture, instant search, multi-verse presentation, and display-routing workflows. This document distinguishes implemented behavior, verification, and external release blockers. It does not claim that untested hardware or licensed integrations are production-ready.
 
 ## Executive assessment
 
@@ -17,7 +17,9 @@ Audit date: 2026-12-16. Scope: the assigned implementation branch, existing Elec
 | Capture | Operator-only microphone permission; selectable input for local capture; default system microphone for browser recognition; live meter; disconnect/denied-device handling; stop releases tracks. |
 | Transcription | Local loopback Whisper with 16 kHz PCM, overlapping-window transcript assembly, interim/final updates, retry and model status; browser recognition fallback with interim flush and reconnect. |
 | Recognition | English aliases, spoken chapter/verse numbers, ranges, numbered books, and distinctive quotations. Explicit references can auto-display; ambiguous or weak quotations require approval. |
-| Presentation | Detected scripture uses the canonical scene/output flow, including output Looks, stage text, active output routing, and pause/black/logo handling. BiblePicker send-to-live uses the same flow. |
+| Presentation | Detected scripture and BiblePicker clicks use the canonical scene/output flow, including output Looks, stage text, active output routing, and pause/black/logo handling. Verse search filters as you type; checkboxes, Ctrl/⌘, and Shift select passages; a click sends live by default with an explicit opt-out. |
+| Song search | Library search filters title, artist, and lyrics instantly and shows a zero-results state. |
+| Display routing | Native display assignment, configured output reuse, fullscreen/window controls, persisted geometry, dynamic output Looks, and output-ready state replay are implemented. Browser preview opens output tabs and cannot assign physical monitors. |
 | Notes | Deterministic extractive notes, editable operator notes, SQLite project-scoped sessions/history, browser local-storage fallback, and Markdown/text/JSON export. No audio is persisted. |
 | Offline data | KJV: 31,102 verses across 66 books, bundled and repaired on startup. Bible download/import invalidates matcher caches. Fixed a Bible download SQL placeholder mismatch and the chapter-array catalog parser; downloads are catalog-allowlisted, size/time bounded, and deduplicated. |
 | Packaging/privacy | Tightened CSP, packaged local speech scripts, macOS microphone/camera usage descriptions and entitlements, and an explicit in-app local engine installer. |
@@ -45,10 +47,10 @@ Audit date: 2026-12-16. Scope: the assigned implementation branch, existing Elec
 ## Verification and known constraints
 
 - `npm run typecheck`: passes.
-- `npm test -- --runInBand`: passes; the repository includes 15 suites / 59 tests after the Live Scripture additions, including real SQLite seeding/repair/notes, catalog security, and mocked microphone/browser service behavior.
+- `npm test -- --runInBand`: passes; 20 suites / 75 tests, including real SQLite seeding/repair/notes and Bible search, catalog security, mocked microphone/browser service behavior, verse/song filtering and selection, output state replay, and mocked native display assignment.
 - `npm run build`: passes; generated `dist` output is not part of this change and is rebuilt by `npm start`/`npm run preview`.
 - `python -m py_compile scripts/whisper_server.py`: passes. The multilingual Whisper `base` model/dependencies are not downloaded in this sandbox; Python 3.10+ and internet are required for first setup. `WORSHIP_WHISPER_MODEL` can select a larger model.
 - `npm audit --omit=dev`: 0 vulnerabilities. Full audit: 10 moderate, 0 low/high/critical; all remaining entries are development-only Electron packaging dependencies. The baseline full audit was 52 (2 low/30 moderate/17 high/3 critical); baseline production was 2 (1 high/1 moderate).
-- `npm run test:browser`: passed in headless Chromium (KJV reference and quotation, preview/live, notes/history, and a 390 px responsive layout). It can start the browser preview itself; a physical microphone is not used by this smoke test.
+- `npm run test:browser`: passed in headless Chromium (KJV reference and quotation, preview/live, notes/history, a 390 px responsive layout, instant verse/song filtering, multi-selection, and browser output routing). It can start the browser preview itself; a physical microphone is not used by this smoke test.
 - `npm run test:e2e`: attempted; all five existing Electron tests were blocked before launch because the Electron binary download failed (`fetch failed`) in this sandbox. Physical microphone/OS permission and native output acceptance remain unverified.
 - KJV source: [thiagobodruk/bible](https://github.com/thiagobodruk/bible), MIT dataset license (included under `assets/bibles/LICENSE.txt`). The KJV is a public-domain candidate in the United States; rights and publisher permissions for other translations/jurisdictions must be checked independently.

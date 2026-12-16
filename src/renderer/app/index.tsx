@@ -2,6 +2,8 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { useStore, THEME_PRESETS } from './store'
 import { dbService } from './services/db'
+import { filterSongs } from './services/songSearch'
+import { browserOutputs } from './services/browserOutput'
 import { presentationService } from './services/presentations'
 import { useUpcomingVideoPreloads } from './services/videoPreloader'
 import { DEFAULT_PRODUCTION_OVERLAYS, DEFAULT_STAGE_LAYOUT, MediaPlaybackSettings, OutputLook, PresentationScene, ProductionOverlayState, ProjectWorkspace, ShowCue, ShowMacro, ShowProject, ShowTimer, StageDisplayLayout } from '../../shared/presentation'
@@ -739,7 +741,7 @@ const AppInner: React.FC = () => {
     if (typeof window !== 'undefined' && window.worship?.outputs?.list) {
       window.worship.outputs.list().then((list: any) => setActiveOutputWindows(list || [])).catch(() => {})
     }
-    return []
+    return typeof window !== 'undefined' && !window.worship ? browserOutputs.list() : []
   })
 
   const refreshMediaAssets = React.useCallback(async () => {
@@ -784,17 +786,7 @@ const AppInner: React.FC = () => {
           : [],
       })).filter((section) => section.text)
     : []
-  const songSearchTerms = songSearchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const filteredSongs = songs
-    .filter((song) => {
-      if (!songSearchTerms.length) return true
-      const searchableText = [
-        song.title,
-        song.artist,
-        ...(song.sections || []).map((section) => richTextToPlainText(section.text || '')),
-      ].filter(Boolean).join(' ').toLowerCase()
-      return songSearchTerms.every((term) => searchableText.includes(term))
-    })
+  const filteredSongs = filterSongs(songs, songSearchQuery)
     .sort((a, b) => (librarySort === 'name' ? a.title.localeCompare(b.title) : b.sections.length - a.sections.length))
 
   // ── Effects ────────────────────────────────────────────────────────────────
@@ -837,11 +829,12 @@ const AppInner: React.FC = () => {
 
   React.useEffect(() => {
     if (isOutput) return
-    if (!window?.worship?.outputs?.onOutputState) return
-    window.worship.outputs.onOutputState((payload: any) => {
+    const onState = (payload: any) => {
       if (!payload?.outputId) return
       setOutputStates((prev) => ({ ...prev, [payload.outputId]: payload.state || {} }))
-    })
+    }
+    if (window?.worship?.outputs?.onOutputState) { const cleanup = window.worship.outputs.onOutputState(onState); return typeof cleanup === 'function' ? cleanup : undefined }
+    if (!window.worship) return browserOutputs.onState(onState)
   }, [isOutput])
 
   React.useEffect(() => {
@@ -1026,6 +1019,8 @@ const AppInner: React.FC = () => {
         if (window.worship?.displays?.getAll) {
           const d = await window.worship.displays.getAll()
           if (d?.length) setDisplays(d)
+        } else if (!window.worship && window.screen) {
+          setDisplays([{ id: 1, label: 'Browser display', bounds: { x: 0, y: 0, width: window.screen.width, height: window.screen.height }, size: { width: window.screen.width, height: window.screen.height }, workArea: { x: 0, y: 0, width: window.screen.availWidth, height: window.screen.availHeight }, isPrimary: true, scaleFactor: window.devicePixelRatio || 1, internal: true, rotation: 0, touchSupport: 'unknown', displayFrequency: 60 }])
         }
         if (window.worship?.app?.getVersion) {
           const v = await window.worship.app.getVersion()
@@ -1059,11 +1054,22 @@ const AppInner: React.FC = () => {
         if (window.worship?.outputs?.list) {
           const list = await window.worship.outputs.list()
           setActiveOutputWindows(list || [])
-        }
+        } else if (!window.worship) setActiveOutputWindows(browserOutputs.list())
       } catch {}
     }
     refresh()
   }, [displays, isOutput])
+
+  React.useEffect(() => {
+    if (isOutput) return
+    for (const output of activeOutputWindows) {
+      const id = Number(output.id)
+      if (!Number.isSafeInteger(id) || id < 1) continue
+      const config = outputConfigs.find((item) => item.id === id)
+      if (!config) updateOutputConfig(id, { role: id === 3 ? 'stage' : 'extended', resolution: '1920x1080', active: true, displayId: output.displayId })
+
+    }
+  }, [isOutput, activeOutputWindows, outputConfigs])
 
   React.useEffect(() => {
     if (isOutput) return
@@ -1092,7 +1098,7 @@ const AppInner: React.FC = () => {
   ) => {
     const targetOutputIds = activeOutputWindows.length
       ? activeOutputWindows.map((item: any) => Number(item.id)).filter(Boolean)
-      : OUTPUT_IDS
+      : outputConfigs.filter((item) => item.active).map((item) => item.id).length ? outputConfigs.filter((item) => item.active).map((item) => item.id) : OUTPUT_IDS
     const slideHtml = hasRichTextMarkup(slideTitle) ? getRichTextHtml(slideTitle) : undefined
     const activePlaylist = projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId)
     const cueIndex = activePlaylist?.cues.findIndex((cue) => cue.id === cueId) ?? -1
@@ -1126,7 +1132,7 @@ const AppInner: React.FC = () => {
     }
     targetOutputIds.forEach((id) => {
       const config = outputConfigs.find((item) => item.id === id)
-      const role = config?.role || 'audience'
+      const role = config?.role === 'stage' ? 'stage' : config?.role === 'key-fill' ? 'key-fill' : 'audience'
       const outputState: Record<string, unknown> = {
         ...state,
         role,
@@ -1150,17 +1156,19 @@ const AppInner: React.FC = () => {
         delete outputState.stage
         delete outputState.stageLayout
       }
-      window?.worship?.outputs?.setState?.(id, outputState)
+      if (window?.worship?.outputs?.setState) window.worship.outputs.setState(id, outputState)
+      else if (!window.worship) browserOutputs.setState(id, outputState)
     })
   }
 
   const publishProductionOverlays = (overlays: Partial<ProductionOverlayState>) => {
     const targetOutputIds = activeOutputWindows.length
       ? activeOutputWindows.map((item: any) => Number(item.id)).filter(Boolean)
-      : OUTPUT_IDS
+      : outputConfigs.filter((item) => item.active).map((item) => item.id).length ? outputConfigs.filter((item) => item.active).map((item) => item.id) : OUTPUT_IDS
     targetOutputIds.forEach((id) => {
       const role = outputConfigs.find((item) => item.id === id)?.role || 'audience'
-      window?.worship?.outputs?.setOverlayState?.(id, { role, look: looks[id], overlays })
+      if (window?.worship?.outputs?.setOverlayState) window.worship.outputs.setOverlayState(id, { role, look: looks[id], overlays })
+      else if (!window.worship) { const current = browserOutputs.getState(id)?.state || {}; browserOutputs.setState(id, { ...current, role, look: looks[id], ...overlays }) }
     })
   }
 
@@ -1286,22 +1294,26 @@ const AppInner: React.FC = () => {
   }
 
   const onBlack = () => {
-    window?.worship?.outputs?.actions?.black?.()
+    if (window?.worship?.outputs?.actions?.black) window.worship.outputs.actions.black()
+    else if (!window.worship) browserOutputs.action('BLACK')
     setIsOnAir(true)
     notify('Black screen enabled', 'Outputs set to black', 'warn')
   }
   const onFadeToBlack = () => {
-    window?.worship?.outputs?.actions?.fadeToBlack?.()
+    if (window?.worship?.outputs?.actions?.fadeToBlack) window.worship.outputs.actions.fadeToBlack()
+    else if (!window.worship) { browserOutputs.action('FADE_TO_BLACK'); window.setTimeout(() => browserOutputs.action('BLACK'), 800) }
     setIsOnAir(true)
     notify('Fading to black', 'Outputs will fade out, then hold black', 'warn')
   }
   const onLogo = () => {
-    window?.worship?.outputs?.actions?.logo?.()
+    if (window?.worship?.outputs?.actions?.logo) window.worship.outputs.actions.logo()
+    else if (!window.worship) browserOutputs.action('LOGO')
     setIsOnAir(true)
     notify('Logo mode', 'Outputs switched to logo standby', 'info')
   }
   const onClear = () => {
-    window?.worship?.outputs?.actions?.clear?.()
+    if (window?.worship?.outputs?.actions?.clear) window.worship.outputs.actions.clear()
+    else if (!window.worship) browserOutputs.action('CLEAR')
     sendLiveState(liveSlide, liveScene, liveCueId)
     notify('Cleared output mode', 'Live slide restored', 'success')
   }
@@ -1829,11 +1841,14 @@ const AppInner: React.FC = () => {
           const result = await window?.worship?.outputs?.actions?.media?.(mediaAction, seconds)
           if (!result?.outputCount) throw new Error('No output windows are open for media transport.')
         } else if (type === 'output.black') {
-          window?.worship?.outputs?.actions?.black?.()
+          if (window?.worship?.outputs?.actions?.black) window.worship.outputs.actions.black()
+          else if (!window.worship) browserOutputs.action('BLACK')
         } else if (type === 'output.logo') {
-          window?.worship?.outputs?.actions?.logo?.()
+          if (window?.worship?.outputs?.actions?.logo) window.worship.outputs.actions.logo()
+          else if (!window.worship) browserOutputs.action('LOGO')
         } else if (type === 'output.clear') {
-          window?.worship?.outputs?.actions?.clear?.()
+          if (window?.worship?.outputs?.actions?.clear) window.worship.outputs.actions.clear()
+          else if (!window.worship) browserOutputs.action('CLEAR')
           sendLiveState(liveSlide, liveScene, liveCueId)
         } else if (type === 'stage.message') {
           const message = String(value || '')
@@ -2592,7 +2607,7 @@ const AppInner: React.FC = () => {
             />
           )}
 
-          {workspace === 'scripture' && <BiblePicker onQueueScripture={queueScripture} onOpenLiveScripture={() => setWorkspace('live-scripture')} onSendVerse={(verse, translation) => presentDetectedScripture({ reference: `${verse.book} ${verse.chapter}:${verse.verse}`, book: verse.book, chapter: verse.chapter, verse: verse.verse, text: verse.text, kind: 'reference', confidence: 1, matchedWords: 0 }, translation)} />}
+          {workspace === 'scripture' && <BiblePicker onQueueScripture={queueScripture} onOpenLiveScripture={() => setWorkspace('live-scripture')} onPreviewVerse={(verse, translation) => previewDetectedScripture({ reference: verse.reference || `${verse.book} ${verse.chapter}:${verse.verse}`, book: verse.book, chapter: verse.chapter, verse: verse.verse, endVerse: verse.endVerse, text: verse.text, kind: 'reference', confidence: 1, matchedWords: 0 }, translation)} onSendVerse={(verse, translation) => presentDetectedScripture({ reference: verse.reference || `${verse.book} ${verse.chapter}:${verse.verse}`, book: verse.book, chapter: verse.chapter, verse: verse.verse, endVerse: verse.endVerse, text: verse.text, kind: 'reference', confidence: 1, matchedWords: 0 }, translation)} />}
 
           <div className="live-workspace-host" hidden={workspace !== 'live-scripture'}>
             <LiveScriptureWorkspace projectId={activeProjectId} presentationPaused={presentationPaused} onPreview={previewDetectedScripture} onPresent={presentDetectedScripture} onStatusChange={setSpeechState} onNotify={notify} onQueue={async (match, translation) => { try { await queueScripture({ title: match.reference, text: match.text, reference: match.reference, translation }); notify('Scripture queued', `${match.reference} · ${translation}`, 'success') } catch (error) { notify('Could not queue scripture', String(error), 'warn') } }} />
@@ -2674,9 +2689,16 @@ const AppInner: React.FC = () => {
                 updateOutputConfig(activeOutputId, { resolution: '1920x1080' })
                 notify('Display reset', 'Restored default geometry', 'info')
               }}
-              onApplyDisplayChanges={() => {
-                window?.worship?.outputs?.actions?.fullscreen?.()
-                notify('Display applied', `${outputResolution} ${aspectRatio}`, 'success')
+              onApplyDisplayChanges={async () => {
+                const config = outputConfigs.find((item) => item.id === activeOutputId)
+                const target = activeOutputWindows.find((item) => item.id === activeOutputId)
+                if (target?.displayId != null && config?.displayId != null && target.displayId !== config.displayId) await window?.worship?.outputs?.assignToDisplay?.(activeOutputId, config.displayId)
+                if (window?.worship?.outputs?.windowControl && target) window.worship.outputs.windowControl(activeOutputId, 'fullscreen')
+                else if (window?.worship?.outputs?.createWindow && !target) { await window.worship.outputs.createWindow(config?.displayId ?? undefined, true, activeOutputId); const list = await window.worship.outputs.list(); setActiveOutputWindows(list || []) }
+                else if (!window.worship && !target) { if (browserOutputs.open(activeOutputId)) { browserOutputs.action('FULLSCREEN', activeOutputId); setActiveOutputWindows(browserOutputs.list()) } }
+                else if (!window.worship) browserOutputs.action('FULLSCREEN', activeOutputId)
+                if (liveSlide && liveScene) sendLiveState(liveSlide, liveScene, liveCueId)
+                notify('Display applied', `${outputResolution} ${aspectRatio} · Output ${activeOutputId}`, 'success')
               }}
               onLogoImageChange={setLogoImage}
               onPickLogoFile={pickLogoFile}
@@ -2685,7 +2707,7 @@ const AppInner: React.FC = () => {
                 if (window.worship?.outputs?.list) {
                   const list = await window.worship.outputs.list()
                   setActiveOutputWindows(list || [])
-                }
+                } else if (!window.worship) setActiveOutputWindows(browserOutputs.list())
               }}
             />
           )}

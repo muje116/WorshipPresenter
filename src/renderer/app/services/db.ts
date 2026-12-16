@@ -1,16 +1,19 @@
 import { Song, Section, ScheduleItem, Theme } from '../store'
 import { OutputLook, StageDisplayLayout } from '../../../shared/presentation'
+import { browserSongs, hasBrowserStorage } from './browserSongs'
 
 declare const window: any
 
 export const dbService = {
   songs: {
     async getAll(): Promise<Song[]> {
+      if (hasBrowserStorage()) return browserSongs.getAll()
       if (typeof window === 'undefined' || !window.worship?.songs?.getAll) return []
       return window.worship.songs.getAll()
     },
 
     async importMany(songs: Array<{ title: string; artist?: string; tempo?: number; key?: string; sections: Array<{ type: string; text: string }> }>): Promise<Song[]> {
+      if (hasBrowserStorage()) return browserSongs.importMany(songs)
       if (typeof window === 'undefined' || !window.worship?.songs?.importMany) {
         return songs.map((song, index) => ({
           ...song,
@@ -22,6 +25,7 @@ export const dbService = {
     },
 
     async create(title: string, artist?: string, tempo?: number, key?: string): Promise<Song> {
+      if (hasBrowserStorage()) return browserSongs.create(title, artist)
       if (typeof window === 'undefined' || !window.worship?.songs?.create) {
         return { id: Date.now(), title, artist, sections: [{ id: 1, type: 'Verse', text: '[C]Verse text' }] }
       }
@@ -29,16 +33,19 @@ export const dbService = {
     },
 
     async updateTitle(id: number, title: string): Promise<void> {
+      if (hasBrowserStorage()) return browserSongs.updateTitle(id, title)
       if (typeof window === 'undefined' || !window.worship?.songs?.updateTitle) return
       return window.worship.songs.updateTitle({ id, title })
     },
 
     async delete(id: number): Promise<void> {
+      if (hasBrowserStorage()) return browserSongs.delete(id)
       if (typeof window === 'undefined' || !window.worship?.songs?.delete) return
       return window.worship.songs.delete({ id })
     },
 
     async addSection(songId: number, type: string, text: string): Promise<Section> {
+      if (hasBrowserStorage()) return browserSongs.addSection(songId, type, text)
       if (typeof window === 'undefined' || !window.worship?.songs?.addSection) {
         return { id: Date.now(), type, text }
       }
@@ -46,16 +53,19 @@ export const dbService = {
     },
 
     async updateSection(songId: number, sectionId: number, patch: { type?: string; text?: string }): Promise<void> {
+      if (hasBrowserStorage()) return browserSongs.updateSection(songId, sectionId, patch)
       if (typeof window === 'undefined' || !window.worship?.songs?.updateSection) return
       return window.worship.songs.updateSection({ songId, sectionId, ...patch })
     },
 
     async deleteSection(songId: number, sectionId: number): Promise<void> {
+      if (hasBrowserStorage()) return browserSongs.deleteSection(songId, sectionId)
       if (typeof window === 'undefined' || !window.worship?.songs?.deleteSection) return
       return window.worship.songs.deleteSection({ songId, sectionId })
     },
 
     async moveSections(songId: number, sectionIds: number[]): Promise<void> {
+      if (hasBrowserStorage()) return browserSongs.moveSections(songId, sectionIds)
       if (typeof window === 'undefined' || !window.worship?.songs?.moveSections) return
       return window.worship.songs.moveSections({ songId, sectionIds })
     }

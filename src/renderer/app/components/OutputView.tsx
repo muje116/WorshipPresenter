@@ -1,5 +1,6 @@
 import React from 'react'
 import { useStore } from '../store'
+import { browserOutputs } from '../services/browserOutput'
 import { FitText } from './RichText'
 import { AUDIO_BUSES, AudioBus, DEFAULT_STAGE_LAYOUT, OutputAudioMix, OutputLook, OutputSlice, OutputSliceRect, PresentationElement, PresentationScene, formatPlaybackTime, presentationElementFillStyle, presentationElementFilter, presentationFillAnimation, presentationFillAnimationDuration, presentationFillLayerBackground, presentationFillLayers, presentationMaskClipPath, StageDisplayLayout } from '../../../shared/presentation'
 
@@ -571,7 +572,7 @@ const StageOutput: React.FC<{ state: State; outId: number; logoImage?: string }>
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [])
-  if (state.mode === 'black') return <div style={{ position: 'fixed', inset: 0, background: '#000' }} />
+  if (state.mode === 'black') return <div data-testid="black-mode" style={{ position: 'fixed', inset: 0, background: '#000' }} />
   if (state.mode === 'logo') return <div style={{ position: 'fixed', inset: 0, background: '#05080e', display: 'grid', placeItems: 'center' }}>{logoImage ? <img src={toFileUrl(logoImage) || logoImage} alt="Church logo" style={{ maxWidth: '45%', maxHeight: '45%', objectFit: 'contain' }} /> : <strong style={{ color: '#fff', fontSize: '6vh' }}>Church Logo</strong>}</div>
   const layout = state.stageLayout || DEFAULT_STAGE_LAYOUT
   const scale = layout.fontScale || 1
@@ -587,6 +588,7 @@ const StageOutput: React.FC<{ state: State; outId: number; logoImage?: string }>
   const timerPrefix = stageTimer?.mode === 'elapsed' ? 'ELAPSED' : stageTimer?.label || 'TIMER'
   const clock = new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   return <div data-testid="stage-output" style={{ position: 'fixed', inset: 0, display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gap: '1.5vh', padding: '2vh 2vw', background: '#101827', color: '#f1f5fb', fontFamily: 'Manrope, sans-serif', overflow: 'hidden' }}>
+    {!(window as any).worship && typeof document !== 'undefined' && !document.fullscreenElement && <button className="browser-output-fullscreen" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)}>Fullscreen</button>}
     <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,.16)', paddingBottom: '1vh' }}>
       <div><strong style={{ fontSize: `${2.2 * scale}vh`, letterSpacing: '.12em' }}>STAGE DISPLAY</strong><span style={{ marginLeft: 18, color: '#aebbd0', fontSize: `${1.7 * scale}vh` }}>Output {outId} {state.stage?.progress ? `· Cue ${state.stage.progress.current} of ${state.stage.progress.total}` : ''}</span></div>
       <div style={{ display: 'flex', gap: '2vw', alignItems: 'center', color: '#b9c7da', fontSize: `${2 * scale}vh` }}>{layout.showClock && <span>{clock}</span>}{layout.showTimer && timerSeconds !== null && <strong style={{ color: timerPrefix === 'ELAPSED' ? '#9aaaff' : timerSeconds <= 60 ? '#ffcf70' : '#9aaaff', fontVariantNumeric: 'tabular-nums' }}>{timerPrefix} · {Math.floor(timerSeconds / 60)}:{String(timerSeconds % 60).padStart(2, '0')}</strong>}</div>
@@ -620,19 +622,19 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
   const renderedLatencyRef = React.useRef<number | null>(null)
 
   React.useEffect(() => {
-    if ((window as any).worship?.outputs?.onOutputState) {
-      (window as any).worship.outputs.onOutputState((payload: any) => {
-        if (payload?.outputId === outId && payload?.state) {
-          stateSentAtRef.current = Number.isFinite(Number(payload.sentAt)) ? Number(payload.sentAt) : Date.now()
-          stateReceivedAtRef.current = performance.now()
-          setState(payload.state)
-        }
-      })
+    const api = (window as any).worship?.outputs
+    const local = !api && typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)
+    const unsubscribe: Array<() => void> = []
+    const applyState = (payload: any) => {
+      if (payload?.outputId === outId && payload?.state) {
+        stateSentAtRef.current = Number.isFinite(Number(payload.sentAt)) ? Number(payload.sentAt) : Date.now()
+        stateReceivedAtRef.current = performance.now()
+        setState(payload.state)
+      }
     }
-    if ((window as any).worship?.outputs?.onOutputAction) {
-      (window as any).worship.outputs.onOutputAction((payload: any) => {
+    const onAction = (payload: any) => {
         const action = payload?.action
-        if (!action) return
+        if (!action || (payload.outputId != null && payload.outputId !== outId)) return
         if (action === 'BLACK') {
           setState((prev) => ({ ...prev, mode: 'black' }))
         } else if (action === 'FADE_TO_BLACK') {
@@ -641,19 +643,18 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
           setState((prev) => ({ ...prev, mode: 'logo' }))
         } else if (action === 'CLEAR') {
           setState((prev) => ({ ...prev, mode: undefined }))
+        } else if (action === 'FULLSCREEN') {
+          if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined)
+          else void document.documentElement.requestFullscreen?.().catch(() => undefined)
         }
-      })
     }
-    if ((window as any).worship?.outputs?.onOutputMediaAction) {
-      (window as any).worship.outputs.onOutputMediaAction((payload: { action?: string; seconds?: number }) => {
-        pendingMediaActions.current.push(payload)
-        setMediaActionVersion((version) => version + 1)
-      })
-    }
-    // Initialize
-    if ((window as any).worship?.outputs?.setState) {
-      (window as any).worship.outputs.setState(outId, { slideTitle: 'Idle' })
-    }
+    const onMedia = (payload: { action?: string; seconds?: number }) => { pendingMediaActions.current.push(payload); setMediaActionVersion((version) => version + 1) }
+    if (typeof api?.onOutputState === 'function') { const cleanup = api.onOutputState(applyState); if (typeof cleanup === 'function') unsubscribe.push(cleanup) }
+    if (typeof api?.onOutputAction === 'function') { const cleanup = api.onOutputAction(onAction); if (typeof cleanup === 'function') unsubscribe.push(cleanup) }
+    if (typeof api?.onOutputMediaAction === 'function') { const cleanup = api.onOutputMediaAction(onMedia); if (typeof cleanup === 'function') unsubscribe.push(cleanup) }
+    if (local) { unsubscribe.push(browserOutputs.onState(applyState), browserOutputs.onAction(onAction)); const cached = browserOutputs.getState(outId); if (cached) applyState(cached); browserOutputs.ready(outId) }
+    if (typeof api?.ready === 'function') api.ready(outId)
+    return () => unsubscribe.forEach((cleanup) => cleanup())
   }, [outId])
 
   React.useLayoutEffect(() => {
@@ -718,7 +719,6 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
   }, [mediaActionVersion, state.scene, state.mediaPath, state.mode])
 
   const mode = state?.mode
-  if (state.role === 'stage') return <StageOutput state={state} outId={outId} logoImage={logoImage} />
   const keyFill = state.role === 'key-fill'
   const perOutLook = state.look || storedLook
   const slide = state?.slideTitle ?? 'Idle'
@@ -747,6 +747,8 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
       videoRef.current.volume = fallbackAudioGain
     }
   }, [mediaPlayback.playbackRate, state?.mediaPath, fallbackAudioGain])
+
+  if (state.role === 'stage') return <StageOutput state={state} outId={outId} logoImage={logoImage} />
 
   // Check if background is a video
   const inferredType = state?.mediaType || (bgImage && (bgImage.endsWith('.mp4') || bgImage.endsWith('.mov') || bgImage.endsWith('.webm') || bgImage.endsWith('.mkv') || bgImage.endsWith('.avi') ? 'video' : 'image'))
@@ -802,6 +804,7 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
         overflow: 'hidden'
       }}
     >
+      {!(window as any).worship && typeof document !== 'undefined' && !document.fullscreenElement && <button className="browser-output-fullscreen" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)}>Fullscreen</button>}
       {state.scene ? <SceneRenderer key={`${state.scene.id ?? 'scene'}-${state.scene.cueId ?? state.scene.title}`} scene={state.scene} mode={mode} logoImage={logoImage} look={perOutLook} playAudio keyFill={keyFill} /> : <>
       {/* Layer: background/image */}
       {has('background') && bgImageUrl && !isVideo && (

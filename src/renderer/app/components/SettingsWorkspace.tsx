@@ -1,5 +1,6 @@
 import React from 'react'
 import { AppIcon } from './ui'
+import { browserOutputs } from '../services/browserOutput'
 import { AUDIO_BUSES, AudioBus, OutputAudioMix, OutputLook, OutputSlice, OutputSliceRect, StageDisplayLayout } from '../../../shared/presentation'
 import { ShortcutAction, ShortcutProfileState, SHORTCUT_ACTIONS, shortcutDisplayName, shortcutFromKeyboardEvent } from '../../../shared/shortcuts'
 
@@ -19,7 +20,7 @@ const LAYER_META: Record<string, { icon: string; label: string }> = {
 }
 
 export type OutputRole = 'primary' | 'extended' | 'stage' | 'key-fill'
-export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean }
+export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean; displayId?: number | null; aspectRatio?: '16:9' | '4:3' | '21:9' | 'FREE'; overscanPercent?: number }
 
 type Look = OutputLook
 type RemoteStatus = { enabled: boolean; lanEnabled: boolean; port: number; token: string; roleTokens: { operator: string; stage: string; monitor: string }; addresses: string[] }
@@ -91,7 +92,7 @@ type Props = {
   onToggleNdi: () => void
   onApplyPreset: (preset: ThemePreset) => void
   onResetDisplay: () => void
-  onApplyDisplayChanges: () => void
+  onApplyDisplayChanges: () => void | Promise<void>
   onLogoImageChange: (path: string) => void
   onPickLogoFile: () => void
   onNotify: (title: string, detail?: string, tone?: 'info' | 'success' | 'warn') => void
@@ -104,8 +105,6 @@ type Props = {
   onUpdateShortcutBinding: (action: ShortcutAction, binding: string) => void
   onRefreshSharedData: () => Promise<void>
 }
-
-const OUTPUT_IDS = [1, 2]
 
 export const SettingsWorkspace: React.FC<Props> = ({
   theme,
@@ -159,6 +158,13 @@ export const SettingsWorkspace: React.FC<Props> = ({
   onRefreshSharedData,
 }) => {
   const [activeSettingsSection, setActiveSettingsSection] = React.useState('display')
+  const outputIds = [...new Set([...outputConfigs.map((item) => item.id), ...activeOutputWindows.map((item) => Number(item.id)).filter(Boolean)])].sort((a, b) => a - b)
+  const isBrowser = !window.worship
+  const handleWindowControl = (id: number, action: string, bounds?: { width?: number; height?: number }) => {
+    if (window.worship?.outputs?.windowControl) window.worship.outputs.windowControl(id, action, bounds)
+    else if (isBrowser) { if (action === 'close') browserOutputs.close(id); else if (action === 'show') browserOutputs.open(id); else if (action === 'toggle-fullscreen') browserOutputs.action('FULLSCREEN', id); else if (action === 'resize') onNotify('Browser window size', 'Resize the browser tab manually; native window sizing is available in Electron.', 'info') }
+    onRefreshOutputWindows()
+  }
   const [remotePort, setRemotePort] = React.useState(remoteStatus.port || 9090)
   const [remoteLanEnabled, setRemoteLanEnabled] = React.useState(remoteStatus.lanEnabled)
   const [recordingShortcut, setRecordingShortcut] = React.useState<ShortcutAction | null>(null)
@@ -230,40 +236,47 @@ export const SettingsWorkspace: React.FC<Props> = ({
     setShortcutError('')
   }
 
-  const handleCreateOutput = async (displayId?: number, fullScreen = false) => {
-    if (window.worship?.outputs?.createWindow) {
-      await window.worship.outputs.createWindow(displayId, fullScreen)
-      onRefreshOutputWindows()
-      onNotify('Output created', `New output window created`, 'success')
+  const handleCreateOutput = async (displayId?: number, fullScreen = false, requestedId?: number) => {
+    const existing = requestedId ? activeOutputWindows.find((item) => Number(item.id) === requestedId) : activeOutputWindows.find((item) => displayId != null && Number(item.displayId) === displayId)
+    if (existing) {
+      if (displayId != null && existing.displayId !== displayId && window.worship?.outputs?.assignToDisplay) await window.worship.outputs.assignToDisplay(existing.id, displayId)
+      if (displayId != null) onUpdateOutputConfig(existing.id, { displayId, active: true })
+      if (window.worship?.outputs?.windowControl) { window.worship.outputs.windowControl(existing.id, 'show'); if (fullScreen && !existing.isFullScreen) window.worship.outputs.windowControl(existing.id, 'toggle-fullscreen') }
+      else if (isBrowser) { if (!browserOutputs.open(existing.id)) { onNotify('Popup blocked', 'Allow popups, then try again.', 'warn'); return } if (fullScreen) browserOutputs.action('FULLSCREEN', existing.id) }
+      onRefreshOutputWindows(); onNotify('Output ready', `Output ${existing.id}${fullScreen ? ' opened for fullscreen' : ' shown'}`, 'success'); return
     }
+    if (window.worship?.outputs?.createWindow) {
+      const result = await window.worship.outputs.createWindow(displayId, fullScreen, requestedId)
+      if (result?.id) { onUpdateOutputConfig(result.id, { displayId, active: true }); onSetActiveOutputId(result.id) }
+      onRefreshOutputWindows(); onNotify('Output created', `Output ${result?.id || requestedId || ''} ${fullScreen ? 'opened fullscreen' : 'created'}`, 'success')
+    } else if (isBrowser) {
+      const id = requestedId || Math.max(0, ...outputIds) + 1
+      if (!browserOutputs.open(id)) { onNotify('Popup blocked', 'Allow popups for this site to open an output tab.', 'warn'); return }
+      if (fullScreen) browserOutputs.action('FULLSCREEN', id)
+      onUpdateOutputConfig(id, { displayId: displayId ?? 1, active: true }); onSetActiveOutputId(id); onRefreshOutputWindows(); onNotify('Output opened', `Output ${id} opened in a browser tab. Use Fullscreen on that tab if needed.`, 'success')
+    } else onNotify('Native displays unavailable', 'Open the desktop app to manage physical displays.', 'warn')
   }
 
   const handleCreateForDisplays = async (displayIds: number[]) => {
-    if (!displayIds.length) {
-      onNotify('No secondary display', 'Connect a projector or monitor first', 'warn')
-      return
-    }
+    if (!displayIds.length) { onNotify('No secondary display', 'Connect a projector or monitor first', 'warn'); return }
     if (window.worship?.outputs?.createForDisplays) {
-      await window.worship.outputs.createForDisplays(displayIds, true)
-      onRefreshOutputWindows()
-      onNotify('Live outputs ready', `${displayIds.length} display(s) opened fullscreen`, 'success')
-    }
+      const result = await window.worship.outputs.createForDisplays(displayIds, true)
+      if (Array.isArray(result?.ids)) result.ids.forEach((id: number, index: number) => onUpdateOutputConfig(id, { displayId: displayIds[index], active: true }))
+      onRefreshOutputWindows(); onNotify('Live outputs ready', `${displayIds.length} display(s) opened fullscreen`, 'success')
+    } else if (isBrowser) await handleCreateOutput(displayIds[0], true)
   }
 
   const handleDestroyOutput = async (outId: number) => {
-    if (window.worship?.outputs?.destroyWindow) {
-      await window.worship.outputs.destroyWindow(outId)
-      onRefreshOutputWindows()
-      onNotify('Output removed', `Output window ${outId} closed`, 'info')
-    }
+    if (window.worship?.outputs?.destroyWindow) { await window.worship.outputs.destroyWindow(outId); onRefreshOutputWindows(); onNotify('Output removed', `Output window ${outId} closed`, 'info') }
+    else if (isBrowser) { browserOutputs.close(outId); onRefreshOutputWindows(); onNotify('Output removed', `Output window ${outId} closed`, 'info') }
   }
 
   const handleAssignOutput = async (outId: number, displayId: number) => {
     if (window.worship?.outputs?.assignToDisplay) {
-      await window.worship.outputs.assignToDisplay(outId, displayId)
-      onRefreshOutputWindows()
-      onNotify('Output assigned', `Output ${outId} moved to display`, 'success')
-    }
+      const result = await window.worship.outputs.assignToDisplay(outId, displayId)
+      if (result?.success === false) { onNotify('Assignment failed', 'Open the output window and select a connected display.', 'warn'); return }
+      onUpdateOutputConfig(outId, { displayId }); onRefreshOutputWindows(); onNotify('Output assigned', `Output ${outId} moved to display`, 'success')
+    } else if (isBrowser) { onUpdateOutputConfig(outId, { displayId }); onNotify('Browser assignment', 'Physical display assignment is available in the desktop app.', 'info') }
   }
 
   const settingsNav = [
@@ -329,11 +342,10 @@ export const SettingsWorkspace: React.FC<Props> = ({
         {outputConfigs.map((output) => (
           <div
             key={output.id}
-            className={`output-route-card settings-output-card ${output.active ? 'active' : ''}`}
-            onClick={() => {
-              onSetActiveOutputId(output.id)
-              outputConfigs.forEach((item) => onUpdateOutputConfig(item.id, { active: item.id === output.id }))
-            }}
+            className={`output-route-card settings-output-card ${activeOutputId === output.id ? 'active' : ''}`}
+            role="group" aria-label={`Configure Output ${output.id}`} tabIndex={0}
+            onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onSetActiveOutputId(output.id) } }}
+            onClick={() => onSetActiveOutputId(output.id)}
           >
             <div className="output-route-heading">
               <strong><AppIcon name="monitor" size={14} /> Output {output.id}</strong>
@@ -342,6 +354,8 @@ export const SettingsWorkspace: React.FC<Props> = ({
             <select
               className="input settings-select"
               value={output.role}
+              aria-label={`Output ${output.id} role`}
+              onClick={(event) => event.stopPropagation()}
               onChange={(event) => {
                 const role = event.target.value as OutputRole
                 onUpdateOutputConfig(output.id, { role })
@@ -353,14 +367,16 @@ export const SettingsWorkspace: React.FC<Props> = ({
               <option value="stage">Stage</option>
               <option value="key-fill">Alpha / Key Fill</option>
             </select>
+            <label className="output-display-label"><span>Routing enabled <input type="checkbox" checked={output.active} onClick={(event) => event.stopPropagation()} onChange={(event) => onUpdateOutputConfig(output.id, { active: event.target.checked })} /></span></label><label className="output-display-label">Display<select className="input settings-select" value={output.displayId ?? ''} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); const value = event.target.value ? Number(event.target.value) : null; if (value != null && activeOutputWindows.some((item) => item.id === output.id)) void handleAssignOutput(output.id, value); else onUpdateOutputConfig(output.id, { displayId: value }) }}><option value="">Automatic / current</option>{displays.map((display) => <option key={display.id} value={display.id}>{display.label}</option>)}</select></label>
             <div className="toolbar-inline settings-window-actions">
+              <button className="soft-button" onClick={(event) => { event.stopPropagation(); void handleCreateOutput(output.displayId ?? undefined, true, output.id) }}>Open / Go Live</button>
               {['minimize', 'maximize', 'restore'].map((action) => (
                 <button
                   key={action}
                   className="soft-button"
                   onClick={(e) => {
                     e.stopPropagation()
-                    window?.worship?.outputs?.windowControl?.(output.id, action)
+                    handleWindowControl(output.id, action)
                   }}
                 >
                   {action.charAt(0).toUpperCase() + action.slice(1)}
@@ -370,7 +386,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 className="soft-button"
                 onClick={(e) => {
                   e.stopPropagation()
-                  window?.worship?.outputs?.windowControl?.(output.id, 'toggle-fullscreen')
+                  handleWindowControl(output.id, 'toggle-fullscreen')
                 }}
               >
                 Full View
@@ -379,10 +395,10 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 className="soft-button"
                 onClick={(e) => {
                   e.stopPropagation()
-                  window?.worship?.outputs?.windowControl?.(output.id, 'close')
+                  handleWindowControl(output.id, 'close')
                 }}
               >
-                Close
+                Hide
               </button>
             </div>
           </div>
@@ -391,9 +407,10 @@ export const SettingsWorkspace: React.FC<Props> = ({
 
       {/* Detected Displays Section */}
       <section className="panel settings-card-group settings-displays-section">
+        {isBrowser && <p className="settings-browser-note">Browser preview opens output tabs. To assign physical monitors and control native fullscreen, open the desktop app.</p>}
         <div className="panel-header">
           <h3>Detected Displays</h3>
-          <small>{displays.length} display(s) found</small>
+          <small>{displays.length} display(s) found{isBrowser ? ' · browser preview' : ''}</small>
         </div>
         {displays.length === 0 ? (
           <div style={{ padding: '12px 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
@@ -480,7 +497,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 <button
                   className="soft-button"
                   onClick={() => {
-                    window?.worship?.outputs?.windowControl?.(ow.id, 'show')
+                    handleWindowControl(ow.id, 'show')
                     onRefreshOutputWindows()
                   }}
                 >
@@ -488,7 +505,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 </button>
                 <button
                   className="soft-button"
-                  onClick={() => window?.worship?.outputs?.windowControl?.(ow.id, 'toggle-fullscreen')}
+                  onClick={() => handleWindowControl(ow.id, 'toggle-fullscreen')}
                 >
                   Fullscreen
                 </button>
@@ -498,7 +515,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                   onChange={(e) => {
                     const [width, height] = e.target.value.split('x').map(Number)
                     if (width && height) {
-                      window?.worship?.outputs?.windowControl?.(ow.id, 'resize', { width, height })
+                      handleWindowControl(ow.id, 'resize', { width, height })
                       onRefreshOutputWindows()
                     }
                     e.currentTarget.value = ''
@@ -564,7 +581,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
       <section className="panel settings-looks-panel settings-card-group" id="settings-appearance">
         <div className="panel-header"><h3>Per-Output Looks</h3><small>8-layer compositor</small></div>
         <div className="settings-looks-grid">
-          {OUTPUT_IDS.map((id) => {
+          {outputIds.map((id) => {
             const look = looks[id] || { background: '#111111', template: 'default', layers: ['background', 'media', 'slide_content'] }
             const crop = look.crop || {}
             const safeArea = look.safeArea || {}
@@ -796,7 +813,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
             <span>{label}</span>
           </label>)}
         </div>
-        <label className="settings-stage-scale"><span>Text scale · {Math.round(stageLayout.fontScale * 100)}%</span><input type="range" min={60} max={150} value={Math.round(stageLayout.fontScale * 100)} onChange={(event) => onUpdateStageLayout({ fontScale: Number(event.target.value) / 100 })} /></label>
+        <label className="settings-stage-scale"><span>Text scale · {Math.round((stageLayout.fontScale ?? 1) * 100)}%</span><input type="range" min={60} max={150} value={Math.round((stageLayout.fontScale ?? 1) * 100)} onChange={(event) => onUpdateStageLayout({ fontScale: Number(event.target.value) / 100 })} /></label>
       </section>
 
       <section className="panel settings-sync-panel settings-remote-panel settings-card-group" id="settings-general">
