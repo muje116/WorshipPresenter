@@ -2,10 +2,11 @@ import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import Database from 'better-sqlite3'
+import { ensureBundledBible } from './bundledBible'
 
 export let db: Database.Database
 type CountRow = { c: number }
-const CURRENT_SCHEMA_VERSION = 6
+const CURRENT_SCHEMA_VERSION = 7
 
 function hasColumn(table: string, column: string): boolean {
   try {
@@ -302,6 +303,18 @@ export async function initDB(): Promise<void> {
       order_num INTEGER NOT NULL DEFAULT 1,
       FOREIGN KEY(collection_id) REFERENCES scripture_collections(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS live_scripture_sessions (
+      id TEXT PRIMARY KEY,
+      project_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER,
+      transcript_json TEXT NOT NULL DEFAULT '[]',
+      matches_json TEXT NOT NULL DEFAULT '[]',
+      notes TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY(project_id) REFERENCES show_projects(id) ON DELETE CASCADE
+    );
   `)
 
   // FTS5 virtual table for fast full-text verse search
@@ -342,6 +355,8 @@ export async function initDB(): Promise<void> {
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_verses_book_chapter ON verses(book, chapter);
     CREATE INDEX IF NOT EXISTS idx_verses_bible_book_chapter ON verses(bible_id, book, chapter);
+    CREATE INDEX IF NOT EXISTS idx_verses_bible_reference ON verses(bible_id, book, chapter, verse);
+    CREATE INDEX IF NOT EXISTS idx_live_scripture_project ON live_scripture_sessions(project_id, started_at DESC);
     CREATE INDEX IF NOT EXISTS idx_song_sections_song_id ON song_sections(song_id);
     CREATE INDEX IF NOT EXISTS idx_schedule_items_schedule_id ON schedule_items(schedule_id, order_num);
     CREATE INDEX IF NOT EXISTS idx_media_assets_folder_type ON media_assets(folder_id, type);
@@ -448,17 +463,10 @@ export async function initDB(): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_show_project_history_project ON show_project_history(project_id, id);
   `)
 
-  // Seed a couple of Bible translations if empty
-  try {
-    const countRow = db.prepare('SELECT COUNT(*) AS c FROM bibles').get() as CountRow | undefined
-    const count = countRow?.c || 0
-    if (count === 0) {
-      db.prepare('INSERT INTO bibles (translation, language, path) VALUES (?, ?, ?)').run('NIV', 'en', '/osis/niv.osis')
-      db.prepare('INSERT INTO bibles (translation, language, path) VALUES (?, ?, ?)').run('KJV', 'en', '/osis/kjv.osis')
-    }
-  } catch {
-    // ignore
-  }
+  // The KJV corpus is bundled so verse detection works offline without a publisher account.
+  ensureBundledBible(db)
+  // Older builds inserted an empty NIV placeholder which looked installed. Do not remove real imports.
+  db.prepare("DELETE FROM bibles WHERE UPPER(translation) = 'NIV' AND path = '/osis/niv.osis' AND NOT EXISTS (SELECT 1 FROM verses WHERE bible_id = bibles.id)").run()
 
   // Ensure one default theme row exists for update flows
   try {

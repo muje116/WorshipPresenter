@@ -10,6 +10,8 @@ The implementation preserves the Electron + React + SQLite architecture, but rep
 
 This section tracks code already landed against the roadmap. “Partial” means the first usable slice is implemented while the phase's remaining deliverables are still open.
 
+Live Scripture is now implemented separately from physical audio routing: connected-microphone capture, local Whisper/browser transcription, spoken English reference and quotation detection, canonical auto-display, and saved service notes. See the [production-readiness audit](PRODUCTION_READINESS_AUDIT.md) for verification and hardware release gates. Physical/multichannel audio routing remains separate and incomplete.
+
 | Phase | Status | Implemented so far | Remaining work |
 |---|---|---|---|
 | 1. Core show engine | Partial | SQLite projects, playlists, cues, scenes/layers/elements, output configs/Looks, persisted project themes, stage layouts, macros and named timers, legacy schedule migration, scene undo/redo, durable project-wide undo/redo for playlists, cues, slides, themes, templates, macros, timer definitions, Looks, and stage layouts, bounded shared history for songs/sections, media assets/folders, themes and global output configuration, batch media-import undo, versioned pre-migration database backups, atomic column upgrades, and startup restoration from a pre-migration snapshot when schema initialization fails. | Runtime acceptance review of migration and undo/redo across representative projects and shared-library sizes. |

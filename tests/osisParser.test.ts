@@ -1,3 +1,4 @@
+jest.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), getPath: () => '/tmp' } }))
 import { parseOsisXml } from '../src/main/osisLoader'
 
 describe('OSIS Parser', () => {

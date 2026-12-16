@@ -8,6 +8,9 @@ import { DEFAULT_PRODUCTION_OVERLAYS, DEFAULT_STAGE_LAYOUT, MediaPlaybackSetting
 import { DEFAULT_SHORTCUT_BINDINGS, DEFAULT_SHORTCUT_PROFILE, ShortcutAction, ShortcutProfileState, normalizeShortcutProfileState, shortcutMatches } from '../../shared/shortcuts'
 import { OutputView } from './components/OutputView'
 import { BiblePicker } from './components/BiblePicker'
+import { LiveScriptureWorkspace } from './components/LiveScriptureWorkspace'
+import type { VerseMatch } from '../../shared/scriptureMatching'
+import type { SpeechState } from './services/liveSpeech'
 import { MediaLibrary } from './components/MediaLibrary'
 import { Notifications, ToastItem, ToastTone } from './components/Notifications'
 import { ConsoleWorkspace } from './components/ConsoleWorkspace'
@@ -22,6 +25,7 @@ import { DialogProvider, useDialog } from './components/Dialog'
 import { AppIcon, IconName } from './components/ui'
 import { getRichTextHtml, hasRichTextMarkup, richTextToPlainText } from './components/RichText'
 import './styles.css'
+import './live-scripture.css'
 
 declare const window: any
 
@@ -48,7 +52,7 @@ const loadShortcutProfileState = (): ShortcutProfileState => {
   }
 }
 
-type Workspace = 'console' | 'library' | 'editor' | 'scenes' | 'automation' | 'scripture' | 'media' | 'settings' | 'help'
+type Workspace = 'console' | 'library' | 'editor' | 'scenes' | 'automation' | 'scripture' | 'live-scripture' | 'media' | 'settings' | 'help'
 type PaneSizes = { consoleLeft: number; consoleBottom: number; editorLeft: number; editorRight: number }
 type MediaAsset = { id: number; path: string; type: 'image' | 'video' | string; name?: string; duration?: number }
 type StageTimerPayload = { mode: 'countdown' | 'elapsed'; label: string; startedAt: number; expiresAt?: number }
@@ -68,6 +72,7 @@ const NAV_ITEMS: Array<{ id: Exclude<Workspace, 'help'>; label: string; icon: Ic
   { id: 'scenes', label: 'Slide Designer', icon: 'editor' },
   { id: 'automation', label: 'Automation', icon: 'settings' },
   { id: 'scripture', label: 'Scripture', icon: 'scripture' },
+  { id: 'live-scripture', label: 'Live Scripture', icon: 'mic' },
   { id: 'media', label: 'Media', icon: 'media' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
@@ -79,6 +84,7 @@ const PAGE_META: Record<Workspace, { title: string; subtitle: string }> = {
   scenes: { title: 'Slide Designer', subtitle: 'Compose project slides with layers and media' },
   automation: { title: 'Automation', subtitle: 'Build cue sequences and operator macros' },
   scripture: { title: 'Bible', subtitle: 'Display scripture with clarity and focus' },
+  'live-scripture': { title: 'Live Scripture', subtitle: 'Listen, detect verses, and capture service notes' },
   media: { title: 'Media Assets', subtitle: 'Manage images, videos, and backgrounds' },
   settings: { title: 'Settings', subtitle: 'Configure displays, outputs, and preferences' },
   help: { title: 'Help', subtitle: 'Guides and operational shortcuts' },
@@ -469,7 +475,11 @@ const AppInner: React.FC = () => {
   const setDisplays = useStore((state) => state.setDisplays)
 
   // UI state
-  const [workspace, setWorkspace] = React.useState<Workspace>('console')
+  const [workspace, setWorkspace] = React.useState<Workspace>(() => {
+    const requested = new URLSearchParams(window.location.search).get('workspace')
+    if (requested === 'live-scripture' || requested === 'scripture' || requested === 'console') return requested
+    return window.worship ? 'console' : 'live-scripture'
+  })
   const [showProjects, setShowProjects] = React.useState<ShowProject[]>([])
   const [activeProjectId, setActiveProjectId] = React.useState<number | null>(null)
   const [themeLoadedProjectId, setThemeLoadedProjectId] = React.useState<number | null>(null)
@@ -501,6 +511,7 @@ const AppInner: React.FC = () => {
   const [lockedOutputIds, setLockedOutputIds] = React.useState<number[]>([])
   const [isOnAir, setIsOnAir] = React.useState(false)
   const [presentationPaused, setPresentationPaused] = React.useState(false)
+  const [speechState, setSpeechState] = React.useState<SpeechState>('idle')
   const [mediaType, setMediaType] = React.useState<'image' | 'video'>('image')
   const [mediaAssets, setMediaAssets] = React.useState<MediaAsset[]>([])
   const [mediaSearchQuery, setMediaSearchQuery] = React.useState('')
@@ -1104,7 +1115,7 @@ const AppInner: React.FC = () => {
       ...(scene ? { scene } : {}),
       ...(overlayOverride || productionOverlays),
       stage: {
-        currentText: slideTitle,
+        currentText: scene?.metadata?.generatedBy === 'scripture' ? `${slideTitle}\n${scene.layers.flatMap((layer) => layer.elements).filter((element) => element.type === 'scripture' && element.name !== 'Reference').map((element) => String(element.content.text || '')).join('\n')}` : slideTitle,
         ...(chords ? { chords } : {}),
         nextText: typeof nextCue?.content.text === 'string' ? nextCue.content.text : nextCue?.title || '',
         notes: currentCue?.notes || '',
@@ -1199,6 +1210,33 @@ const AppInner: React.FC = () => {
     sendLiveState(currentSlide, scene, previewCueId)
     setIsOnAir(true)
     notify('Live updated', 'Preview pushed to all outputs', 'success')
+  }
+
+  const detectedScriptureScene = (match: VerseMatch, translation: string): PresentationScene => createGeneratedTextScene({
+    projectId: activeProjectId || 1, cueId: 0, title: match.reference, text: match.text,
+    theme: theme as unknown as Record<string, unknown>, order: 1, kind: 'scripture', reference: `${match.reference} · ${translation}`, slideIndex: 1,
+  })
+
+  const previewDetectedScripture = (match: VerseMatch, translation: string) => {
+    const scene = detectedScriptureScene(match, translation)
+    setCurrentSlide(match.reference)
+    setPreviewCueId(null)
+    setPreviewScene(scene)
+    return true
+  }
+
+  const presentDetectedScripture = (match: VerseMatch, translation: string) => {
+    if (presentationPaused) return false
+    const scene = detectedScriptureScene(match, translation)
+    setCurrentSlide(match.reference)
+    setPreviewCueId(null)
+    setPreviewScene(scene)
+    setLiveScene(scene)
+    setLiveCueId(null)
+    setLiveSlide(match.reference)
+    sendLiveState(match.reference, scene, null)
+    setIsOnAir(true)
+    return true
   }
 
   const applyQuickEdit = async (value: string, targetKey?: string) => {
@@ -1978,13 +2016,13 @@ const AppInner: React.FC = () => {
     await loadProjectWorkspace(activeProjectId, activePlaylistId)
   }
 
-  const queueScripture = async (cueInput: { title: string; text: string; reference: string }) => {
+  const queueScripture = async (cueInput: { title: string; text: string; reference: string; translation?: string }) => {
     if (!activePlaylistId || !activeProjectId) {
       notify('Select a project playlist first', 'Scripture can be queued after choosing a project', 'warn')
       return
     }
     const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId)
-    const content = { text: cueInput.text, reference: cueInput.reference }
+    const content = { text: cueInput.text, reference: cueInput.reference, ...(cueInput.translation ? { translation: cueInput.translation } : {}) }
     let cue: ShowCue | undefined
     if (playlist?.legacyScheduleId != null) {
       const legacy = await dbService.schedule.addItem('scripture', cueInput.title, playlist.legacyScheduleId)
@@ -2212,6 +2250,7 @@ const AppInner: React.FC = () => {
     { id: 'go-library', label: 'Go to Library', icon: '📚', category: 'Navigation', action: () => setWorkspace('library') },
     { id: 'go-editor', label: 'Go to Song Editor', icon: '✏️', category: 'Navigation', action: () => setWorkspace('editor') },
     { id: 'go-scripture', label: 'Go to Scripture', icon: '📖', category: 'Navigation', action: () => setWorkspace('scripture') },
+    { id: 'go-live-scripture', label: 'Go to Live Scripture', icon: '🎙', category: 'Navigation', keywords: ['microphone', 'transcription', 'notes'], action: () => setWorkspace('live-scripture') },
     { id: 'go-media', label: 'Go to Media', icon: '🖼', category: 'Navigation', action: () => setWorkspace('media') },
     { id: 'go-settings', label: 'Go to Settings', icon: '⚙️', category: 'Navigation', action: () => setWorkspace('settings') },
     { id: 'go-live', label: 'Send Live', description: 'Push preview to all outputs', icon: '🔴', category: 'Output', keywords: ['live', 'push', 'send'], action: goLive },
@@ -2251,6 +2290,7 @@ const AppInner: React.FC = () => {
             <span className={`connected-dot ${activeOutputWindows.length ? '' : 'offline'}`} />
             {activeOutputWindows.length ? `${activeOutputWindows.length} output${activeOutputWindows.length === 1 ? '' : 's'} connected` : 'No output windows'}
           </span>
+          {(speechState === 'listening' || speechState === 'reconnecting') && <button className="topbar-mic" onClick={() => setWorkspace('live-scripture')} title="Microphone is listening"><AppIcon name="mic" size={13} /> MIC ON</button>}
         </div>
         <div className="topbar-actions">
           <button className="palette-trigger" onClick={() => setShowPalette(true)} title="Command Palette (Ctrl+K)">
@@ -2552,7 +2592,11 @@ const AppInner: React.FC = () => {
             />
           )}
 
-          {workspace === 'scripture' && <BiblePicker onQueueScripture={queueScripture} />}
+          {workspace === 'scripture' && <BiblePicker onQueueScripture={queueScripture} onOpenLiveScripture={() => setWorkspace('live-scripture')} onSendVerse={(verse, translation) => presentDetectedScripture({ reference: `${verse.book} ${verse.chapter}:${verse.verse}`, book: verse.book, chapter: verse.chapter, verse: verse.verse, text: verse.text, kind: 'reference', confidence: 1, matchedWords: 0 }, translation)} />}
+
+          <div className="live-workspace-host" hidden={workspace !== 'live-scripture'}>
+            <LiveScriptureWorkspace projectId={activeProjectId} presentationPaused={presentationPaused} onPreview={previewDetectedScripture} onPresent={presentDetectedScripture} onStatusChange={setSpeechState} onNotify={notify} onQueue={async (match, translation) => { try { await queueScripture({ title: match.reference, text: match.text, reference: match.reference, translation }); notify('Scripture queued', `${match.reference} · ${translation}`, 'success') } catch (error) { notify('Could not queue scripture', String(error), 'warn') } }} />
+          </div>
 
           {workspace === 'media' && (
             <MediaLibrary

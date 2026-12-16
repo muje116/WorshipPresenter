@@ -5,7 +5,7 @@ import { AppIcon } from './ui'
 
 declare const window: any
 
-type Translation = { code: string; name: string; id?: number; language?: string }
+type Translation = { code: string; name: string; id?: number; language?: string; verseCount?: number }
 type ScriptureCollectionItem = {
   id: number
   collectionId: number
@@ -57,13 +57,13 @@ const uniqueTranslations = (items: Translation[]): Translation[] => {
   const seen = new Set<string>()
   return items.filter((item) => {
     const code = String(item.code || '').trim().toUpperCase()
-    if (!code || seen.has(code)) return false
+    if (!code || item.verseCount === 0 || seen.has(code)) return false
     seen.add(code)
     return true
   }).map((item) => ({ ...item, code: String(item.code).trim().toUpperCase() }))
 }
 
-export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; text: string; reference: string }) => Promise<void> | void }> = ({ onQueueScripture }) => {
+export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; text: string; reference: string; translation?: string }) => Promise<void> | void; onOpenLiveScripture?: () => void; onSendVerse?: (verse: { book: string; chapter: number; verse: number; text: string }, translation: string) => boolean | void }> = ({ onQueueScripture, onOpenLiveScripture, onSendVerse }) => {
   const setCurrentSlide = useStore((state) => state.setCurrentSlide)
   const setLiveSlide = useStore((state) => state.setLiveSlide)
   const liveSlide = useStore((state) => state.liveSlide)
@@ -474,6 +474,14 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     if (!verse) return
     const context = getVerseContext(verse)
     const slideText = buildVerseSlide(verse)
+    if (onSendVerse) {
+      const secondary = dualMode && secondTranslation && secondTranslation !== selectedTranslation ? secondVerses.find((item) => item.verse === verse.verse) : undefined
+      const text = secondary?.text ? `${selectedTranslation.toUpperCase()}: ${verse.text}\n\n${secondTranslation.toUpperCase()}: ${secondary.text}` : String(verse.text || '')
+      const result = onSendVerse({ book: context.book, chapter: context.chapter, verse: Number(verse.verse), text }, secondary?.text ? `${selectedTranslation} / ${secondTranslation}` : selectedTranslation)
+      if (result === false) { setToast({ title: 'Presentation paused', detail: 'Resume before sending scripture live' }); return }
+      setToast({ title: 'Verse sent live', detail: `${context.book} ${context.chapter}:${verse.verse} · ${selectedTranslation.toUpperCase()}` })
+      return
+    }
     setCurrentSlide(slideText)
     setLiveSlide(slideText)
     let OUTPUT_IDS = [1, 2]
@@ -503,7 +511,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     try {
       const context = getVerseContext(selectedVerse)
       const content = buildVerseSlide(selectedVerse)
-      if (onQueueScripture) await onQueueScripture({ title: `${context.book} ${context.chapter}:${selectedVerse.verse}`, text: content, reference: `${context.book} ${context.chapter}:${selectedVerse.verse}` })
+      if (onQueueScripture) await onQueueScripture({ title: `${context.book} ${context.chapter}:${selectedVerse.verse}`, text: content, reference: `${context.book} ${context.chapter}:${selectedVerse.verse}`, translation: selectedTranslation })
       else {
         await dbService.schedule.addItem('scripture', content)
         const nextItems = await dbService.schedule.getItems()
@@ -659,7 +667,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   const queueCollectionItem = async (item: ScriptureCollectionItem, refreshLegacySchedule = true) => {
     const reference = `${item.book} ${item.chapter}:${item.verse}`
     const text = formatCollectionItem(item)
-    if (onQueueScripture) await onQueueScripture({ title: reference, text, reference })
+    if (onQueueScripture) await onQueueScripture({ title: reference, text, reference, translation: item.translation })
     else {
       await dbService.schedule.addItem('scripture', text)
       if (refreshLegacySchedule) useStore.setState({ schedule: await dbService.schedule.getItems() })
@@ -717,6 +725,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
           </button>
         </div>
 
+        {onOpenLiveScripture && <div className="import-osis-row" style={{ marginTop: 6 }}><button className="soft-button full" onClick={onOpenLiveScripture}><AppIcon name="mic" size={14} /> Open Live Scripture</button></div>}
         <div className="import-osis-row" style={{ marginTop: 6 }}>
           <button
             className="soft-button full"

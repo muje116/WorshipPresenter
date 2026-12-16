@@ -1,3 +1,4 @@
+jest.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), getPath: () => '/tmp' } }))
 import { parseBibleXml } from '../src/main/bibleXmlLoader'
 
 describe('numbered Bible XML parser', () => {

@@ -4,6 +4,9 @@ import { broadcastMediaAction, broadcastState, getSyncStatus, startSyncServer, s
 import { importOsisBibleFromFile } from './osisLoader'
 import { importEasyWorshipBibleFromFile } from './easyWorshipBibleLoader'
 import { importBibleXmlFromFile } from './bibleXmlLoader'
+import { parseGetbibleFormat, parseGetbibleV2Format, parseThiagoFormat } from './bibleCatalog'
+import { assertSpeechOperator, deleteLiveNotes, exportLiveNotes, getLiveNotes, invalidateScriptureMatcher, listLiveNotes, matchScripture, saveLiveNotes, setupSpeechEngine, speechStatus, startSpeechEngine, stopSpeechEngine, transcribeSpeech } from './liveScripture'
+import type { LiveNotesSession } from '../shared/liveScripture'
 import { createOutputWindow, destroyOutputWindow, getOutputWindowList, assignOutputToDisplay, getOutputWindowsArray, getOutputWindows, getDisplayInfo, createOrShowOutputOnDisplay, markOutputStateSent, updateOutputPerformance } from './windowManager'
 import { addLegacyScheduleCue, createCue, createPlaylist, createProject, deleteCue, deleteLegacyScheduleCue, deleteProjectMacro, deleteProjectTimer, exportProjectText, getOutputConfigs, getPresentationScene, getPresentationSceneForCue, getProjectHistoryStatus, getSharedHistoryStatus, getProjectLooks, getProjectTheme, getProjectWorkspace, getStageLayouts, listPresentationTemplates, listTemplateDependents, listProjectMacros, listProjectScenes, listProjectTimers, listProjects, moveCues, moveLegacyScheduleCues, redoProjectHistory, redoSharedHistory, saveOutputConfig, savePresentationScene, savePresentationSceneSet, savePresentationTemplate, updatePresentationTemplate, saveProjectLook, saveProjectMacro, saveProjectTheme, saveProjectTimer, saveStageLayout, startProjectTimer, stopProjectTimers, undoProjectHistory, undoSharedHistory, updateCue, updateLegacyScheduleCue, withProjectHistory, withSharedHistory } from './presentationRepository'
 import { randomUUID } from 'crypto'
@@ -510,18 +513,19 @@ export function setupIPC() {
   })
 
   ipcMain.handle('bibles.downloadFromUrl', async (event, args: { code: string, name: string, language: string, url: string, format: string }) => {
-    const { code, name, language, url, format } = args
-    if (format === 'licensed' || format === 'licensed-api') {
-      return { error: `${name} cannot be downloaded directly. Use the listed publisher/API source and add an authorized OSIS file or licensed integration.` }
-    }
+    const source = BIBLE_SOURCES.find((item) => item.code === String(args?.code || '').toUpperCase())
+    if (!source) return { error: 'Choose a Bible from the approved download catalog.' }
+    if (source.available === false) return { error: `${source.name} cannot be downloaded directly. Use the listed publisher/API source and add an authorized OSIS file or licensed integration.` }
+    if (args?.url !== source.url || args?.format !== source.format) return { error: 'The Bible download URL or format does not match the approved catalog.' }
+    const { code, name, language, url, format } = source
     const biblesDir = path.join(app.getPath('userData'), 'bibles')
     fs.mkdirSync(biblesDir, { recursive: true })
     const localPath = path.join(biblesDir, `${code.toLowerCase()}.json`)
 
     try {
       // Check if already exists
-      const existing = db.prepare('SELECT id FROM bibles WHERE translation = ?').get(code)
-      if (existing) {
+      const existing = db.prepare('SELECT id FROM bibles WHERE translation = ?').get(code) as { id: number } | undefined
+      if (existing && Number((db.prepare('SELECT COUNT(*) AS c FROM verses WHERE bible_id = ?').get(existing.id) as { c: number }).c)) {
         return { error: `Translation "${code}" is already installed.` }
       }
 
@@ -529,8 +533,6 @@ export function setupIPC() {
       const data = await downloadFile(url, (percent) => {
         event.sender.send('bible-download-progress', { translationCode: code, progress: percent })
       })
-
-      fs.writeFileSync(localPath, data)
 
       // Parse based on format
       let parsed: any
@@ -555,11 +557,15 @@ export function setupIPC() {
       if (verses.length === 0) {
         return { error: 'No verses found in the downloaded file.' }
       }
+      verses = Array.from(new Map(verses.map((verse) => [`${verse.book}:${verse.chapter}:${verse.verse}`, verse])).values())
+      const temporaryPath = `${localPath}.${Date.now()}.tmp`
+      try { fs.writeFileSync(temporaryPath, data, { flag: 'wx' }); fs.renameSync(temporaryPath, localPath) }
+      finally { try { fs.rmSync(temporaryPath, { force: true }) } catch { /* best effort */ } }
 
       // Insert into database
       const insertTx = db.transaction(() => {
-        const info = db.prepare('INSERT INTO bibles (translation, language, path) VALUES (?, ?, ?)').run(code, language, localPath)
-        const bibleId = info.lastInsertRowid as number
+        const bibleId = existing?.id || Number(db.prepare('INSERT INTO bibles (translation, name, language, path) VALUES (?, ?, ?, ?)').run(code, name, language, localPath).lastInsertRowid)
+        if (existing) db.prepare('UPDATE bibles SET name = ?, language = ?, path = ? WHERE id = ?').run(name, language, localPath, existing.id)
 
         const insertVerse = db.prepare('INSERT OR IGNORE INTO verses (bible_id, book, chapter, verse, text) VALUES (?, ?, ?, ?, ?)')
         for (const v of verses) {
@@ -569,6 +575,7 @@ export function setupIPC() {
       })
 
       const bibleId = insertTx()
+      invalidateScriptureMatcher(Number(bibleId))
       event.sender.send('bible-download-progress', { translationCode: code, progress: 100 })
 
       return { success: true, bibleId, versesCount: verses.length }
@@ -577,198 +584,40 @@ export function setupIPC() {
     }
   })
 
-  function parseThiagoFormat(data: any, translationCode: string): Array<{ book: string, chapter: number, verse: number, text: string }> {
-    const result: Array<{ book: string, chapter: number, verse: number, text: string }> = []
-    const books = data?.books || data
-    if (!Array.isArray(books)) return result
-
-    const BOOK_NAMES = [
-      { name: 'Genesis', aliases: ['genesis', 'gen'] },
-      { name: 'Exodus', aliases: ['exodus', 'exod', 'exo'] },
-      { name: 'Leviticus', aliases: ['leviticus', 'lev'] },
-      { name: 'Numbers', aliases: ['numbers', 'num', 'numb'] },
-      { name: 'Deuteronomy', aliases: ['deuteronomy', 'deut', 'deu'] },
-      { name: 'Joshua', aliases: ['joshua', 'josh', 'jos'] },
-      { name: 'Judges', aliases: ['judges', 'judg', 'jdg'] },
-      { name: 'Ruth', aliases: ['ruth'] },
-      { name: '1 Samuel', aliases: ['1_samuel', '1samuel', '1_sam', '1sam'] },
-      { name: '2 Samuel', aliases: ['2_samuel', '2samuel', '2_sam', '2sam'] },
-      { name: '1 Kings', aliases: ['1_kings', '1kings', '1_ki', '1ki'] },
-      { name: '2 Kings', aliases: ['2_kings', '2kings', '2_ki', '2ki'] },
-      { name: '1 Chronicles', aliases: ['1_chronicles', '1chronicles', '1_chr', '1chr'] },
-      { name: '2 Chronicles', aliases: ['2_chronicles', '2chronicles', '2_chr', '2chr'] },
-      { name: 'Ezra', aliases: ['ezra'] },
-      { name: 'Nehemiah', aliases: ['nehemiah', 'neh'] },
-      { name: 'Esther', aliases: ['esther', 'est'] },
-      { name: 'Job', aliases: ['job'] },
-      { name: 'Psalms', aliases: ['psalms', 'psalm', 'psa', 'ps'] },
-      { name: 'Proverbs', aliases: ['proverbs', 'prov', 'pro'] },
-      { name: 'Ecclesiastes', aliases: ['ecclesiastes', 'eccles', 'ecc'] },
-      { name: 'Song of Solomon', aliases: ['song_of_solomon', 'songs', 'song', 'sos'] },
-      { name: 'Isaiah', aliases: ['isaiah', 'isa'] },
-      { name: 'Jeremiah', aliases: ['jeremiah', 'jer'] },
-      { name: 'Lamentations', aliases: ['lamentations', 'lam'] },
-      { name: 'Ezekiel', aliases: ['ezekiel', 'ezek', 'eze'] },
-      { name: 'Daniel', aliases: ['daniel', 'dan'] },
-      { name: 'Hosea', aliases: ['hosea', 'hos'] },
-      { name: 'Joel', aliases: ['joel'] },
-      { name: 'Amos', aliases: ['amos'] },
-      { name: 'Obadiah', aliases: ['obadiah', 'obad', 'oba'] },
-      { name: 'Jonah', aliases: ['jonah'] },
-      { name: 'Micah', aliases: ['micah'] },
-      { name: 'Nahum', aliases: ['nahum'] },
-      { name: 'Habakkuk', aliases: ['habakkuk', 'hab'] },
-      { name: 'Zephaniah', aliases: ['zephaniah', 'zeph', 'zep'] },
-      { name: 'Haggai', aliases: ['haggai', 'hag'] },
-      { name: 'Zechariah', aliases: ['zechariah', 'zech', 'zec'] },
-      { name: 'Malachi', aliases: ['malachi', 'mal'] },
-      { name: 'Matthew', aliases: ['matthew', 'matt', 'mat'] },
-      { name: 'Mark', aliases: ['mark'] },
-      { name: 'Luke', aliases: ['luke'] },
-      { name: 'John', aliases: ['john'] },
-      { name: 'Acts', aliases: ['acts'] },
-      { name: 'Romans', aliases: ['romans', 'rom'] },
-      { name: '1 Corinthians', aliases: ['1_corinthians', '1corinthians', '1_cor', '1cor'] },
-      { name: '2 Corinthians', aliases: ['2_corinthians', '2corinthians', '2_cor', '2cor'] },
-      { name: 'Galatians', aliases: ['galatians', 'gal'] },
-      { name: 'Ephesians', aliases: ['ephesians', 'eph'] },
-      { name: 'Philippians', aliases: ['philippians', 'phil', 'phi'] },
-      { name: 'Colossians', aliases: ['colossians', 'col'] },
-      { name: '1 Thessalonians', aliases: ['1_thessalonians', '1thessalonians', '1_thes', '1the'] },
-      { name: '2 Thessalonians', aliases: ['2_thessalonians', '2thessalonians', '2_thes', '2the'] },
-      { name: '1 Timothy', aliases: ['1_timothy', '1timothy', '1_tim', '1ti'] },
-      { name: '2 Timothy', aliases: ['2_timothy', '2timothy', '2_tim', '2ti'] },
-      { name: 'Titus', aliases: ['titus', 'tit'] },
-      { name: 'Philemon', aliases: ['philemon', 'philem', 'phm'] },
-      { name: 'Hebrews', aliases: ['hebrews', 'heb'] },
-      { name: 'James', aliases: ['james', 'jas'] },
-      { name: '1 Peter', aliases: ['1_peter', '1peter', '1_pet', '1pe'] },
-      { name: '2 Peter', aliases: ['2_peter', '2peter', '2_pet', '2pe'] },
-      { name: '1 John', aliases: ['1_john', '1john', '1_jn', '1jn'] },
-      { name: '2 John', aliases: ['2_john', '2john', '2_jn', '2jn'] },
-      { name: '3 John', aliases: ['3_john', '3john', '3_jn', '3jn'] },
-      { name: 'Jude', aliases: ['jude'] },
-      { name: 'Revelation', aliases: ['revelation', 'rev'] },
-    ]
-
-    const aliasesMap = new Map<string, string>()
-    for (const b of BOOK_NAMES) {
-      aliasesMap.set(b.name.toLowerCase(), b.name)
-      for (const alias of b.aliases) {
-        aliasesMap.set(alias.toLowerCase(), b.name)
-      }
-    }
-
-    for (const book of books) {
-      const bookNameRaw = book.name || book.book || ''
-      const normalizedKey = bookNameRaw.toLowerCase().replace(/[\s_]/g, '_')
-      let bookName: string = aliasesMap.get(normalizedKey) || aliasesMap.get(bookNameRaw.toLowerCase()) || bookNameRaw
-
-      const chapters = book.chapters || []
-      for (let ci = 0; ci < chapters.length; ci++) {
-        const chapter = chapters[ci]
-        if (!Array.isArray(chapter)) continue
-        for (const v of chapter) {
-          if (v && typeof v === 'object') {
-            const verseNum = Number(v.verse ?? 0)
-            const text = String(v.text ?? '')
-            if (verseNum > 0 && text) {
-              result.push({ book: bookName, chapter: ci + 1, verse: verseNum, text })
-            }
-          }
-        }
-      }
-    }
-    return result
-  }
-
-  function parseGetbibleFormat(data: any, translationCode: string): Array<{ book: string, chapter: number, verse: number, text: string }> {
-    const result: Array<{ book: string, chapter: number, verse: number, text: string }> = []
-    for (const [bookKey, bookData] of Object.entries(data)) {
-      if (!bookData || typeof bookData !== 'object') continue
-      const chapters = bookData as Record<string, any>
-      for (const [chKey, verses] of Object.entries(chapters)) {
-        const chNum = parseInt(chKey, 10)
-        if (isNaN(chNum)) continue
-        if (!Array.isArray(verses)) continue
-        for (const v of verses) {
-          if (v && typeof v === 'object') {
-            const verseNum = Number(v.verse ?? v.v ?? 0)
-            const text = String(v.text ?? v.t ?? '')
-            if (verseNum > 0 && text) {
-              result.push({ book: bookKey, chapter: chNum, verse: verseNum, text })
-            }
-          }
-        }
-      }
-    }
-    return result
-  }
-
-  function parseGetbibleV2Format(data: any): Array<{ book: string, chapter: number, verse: number, text: string }> {
-    const result: Array<{ book: string, chapter: number, verse: number, text: string }> = []
-    const books = Array.isArray(data?.books) ? data.books : []
-    for (const book of books) {
-      const bookName = String(book?.name || '').trim()
-      const chapters = Array.isArray(book?.chapters) ? book.chapters : []
-      if (!bookName) continue
-      for (const chapter of chapters) {
-        const chapterNum = Number(chapter?.chapter)
-        const verses = Array.isArray(chapter?.verses) ? chapter.verses : []
-        if (!chapterNum) continue
-        for (const verse of verses) {
-          const verseNum = Number(verse?.verse)
-          const text = String(verse?.text || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
-          if (verseNum > 0 && text) {
-            result.push({ book: bookName, chapter: chapterNum, verse: verseNum, text })
-          }
-        }
-      }
-    }
-    return result
-  }
-
-  function downloadFile(url: string, onProgress: (pct: number) => void): Promise<string> {
+  function downloadFile(url: string, onProgress: (pct: number) => void, redirects = 0): Promise<string> {
+    const maximum = 25 * 1024 * 1024
     return new Promise((resolve, reject) => {
-      https.get(url, (response) => {
-        if (response.statusCode === 301 || response.statusCode === 302) {
-          const redirectUrl = response.headers.location
-          if (redirectUrl) {
-            https.get(redirectUrl, (res2) => {
-              const chunks: Buffer[] = []
-              const total = parseInt(res2.headers['content-length'] || '0', 10)
-              let downloaded = 0
-              res2.on('data', (chunk: Buffer) => {
-                chunks.push(chunk)
-                downloaded += chunk.length
-                if (total > 0) {
-                  onProgress(Math.round((downloaded / total) * 100))
-                }
-              })
-              res2.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-              res2.on('error', reject)
-            }).on('error', reject)
-            return
-          }
-        }
-        if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
-          reject(new Error(`HTTP ${response.statusCode || 'error'} from ${url}`))
+      const request = https.get(url, (response) => {
+        const status = response.statusCode || 0
+        if ([301, 302, 303, 307, 308].includes(status)) {
           response.resume()
+          if (redirects >= 3 || !response.headers.location) { reject(new Error('The Bible download redirected too many times.')); return }
+          try {
+            const next = new URL(response.headers.location, url)
+            const original = new URL(url)
+            const allowed = next.hostname === original.hostname || (['api.getbible.net', 'getbible.net'].includes(original.hostname) && ['api.getbible.net', 'getbible.net'].includes(next.hostname))
+            if (next.protocol !== 'https:' || !allowed || next.username || next.password) throw new Error('The Bible download redirected outside the approved host.')
+            resolve(downloadFile(next.href, onProgress, redirects + 1))
+          } catch (error) { reject(error) }
           return
         }
+        if (status < 200 || status >= 300) { response.resume(); reject(new Error(`HTTP ${status || 'error'} from ${url}`)); return }
+        const total = Number(response.headers['content-length'] || 0)
+        if (total > maximum) { response.resume(); reject(new Error('The Bible download exceeds the 25 MB safety limit.')); return }
         const chunks: Buffer[] = []
-        const total = parseInt(response.headers['content-length'] || '0', 10)
         let downloaded = 0
         response.on('data', (chunk: Buffer) => {
-          chunks.push(chunk)
           downloaded += chunk.length
-          if (total > 0) {
-            onProgress(Math.round((downloaded / total) * 100))
-          }
+          if (downloaded > maximum) { request.destroy(new Error('The Bible download exceeds the 25 MB safety limit.')); return }
+          chunks.push(chunk)
+          if (total > 0) onProgress(Math.min(95, Math.round((downloaded / total) * 100)))
         })
         response.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+        response.on('aborted', () => reject(new Error('The Bible download was interrupted.')))
         response.on('error', reject)
-      }).on('error', reject)
+      })
+      request.setTimeout(30000, () => request.destroy(new Error('The Bible download timed out.')))
+      request.on('error', reject)
     })
   }
 
@@ -1329,6 +1178,7 @@ function registerBibleHandlers() {
       const bibleId = await importOsisBibleFromFile(translationCode, language, filePath, (percent) => {
         event.sender.send('bible-import-progress', { translationCode, progress: percent })
       })
+      invalidateScriptureMatcher(Number(bibleId))
       return bibleId
     } catch (err) {
       return { error: (err as Error).message }
@@ -1357,6 +1207,7 @@ function registerBibleHandlers() {
             progress,
           })
         })
+        if (result?.bibleId) invalidateScriptureMatcher(Number(result.bibleId))
         results.push(result)
       } catch (error) {
         results.push({ filePath, error: (error as Error).message })
@@ -1383,22 +1234,39 @@ function registerBibleHandlers() {
       const bibleId = await importEasyWorshipBibleFromFile(translationCode, language, filePath, (percent) => {
         event.sender.send('bible-import-progress', { translationCode, progress: percent })
       })
+      invalidateScriptureMatcher(Number(bibleId))
       return bibleId
     } catch (err) {
       return { error: (err as Error).message }
     }
   })
 
+  ipcMain.handle('bibles.matchScripture', async (event, args: { text: string; translationId: number }) => {
+    assertSpeechOperator(event, operatorWindow)
+    return matchScripture(args?.text, Number(args?.translationId))
+  })
+
+  ipcMain.handle('speech.status', async (event, endpoint?: string) => { assertSpeechOperator(event, operatorWindow); return speechStatus(endpoint) })
+  ipcMain.handle('speech.setup', async (event) => { assertSpeechOperator(event, operatorWindow); return setupSpeechEngine() })
+  ipcMain.handle('speech.start', async (event, endpoint?: string) => { assertSpeechOperator(event, operatorWindow); return startSpeechEngine(endpoint) })
+  ipcMain.handle('speech.stop', async (event) => { assertSpeechOperator(event, operatorWindow); return stopSpeechEngine() })
+  ipcMain.handle('speech.transcribe', async (event, args: { audio: ArrayBuffer | Uint8Array; language?: string; endpoint?: string }) => { assertSpeechOperator(event, operatorWindow); return transcribeSpeech(args) })
+  ipcMain.handle('speech.notes.list', async (event, projectId: number) => { assertSpeechOperator(event, operatorWindow); return listLiveNotes(Number(projectId)) })
+  ipcMain.handle('speech.notes.get', async (event, id: string) => { assertSpeechOperator(event, operatorWindow); return getLiveNotes(id) })
+  ipcMain.handle('speech.notes.save', async (event, payload: LiveNotesSession) => { assertSpeechOperator(event, operatorWindow); return saveLiveNotes(payload) })
+  ipcMain.handle('speech.notes.delete', async (event, id: string) => { assertSpeechOperator(event, operatorWindow); return deleteLiveNotes(id) })
+  ipcMain.handle('speech.notes.export', async (event, args: { session: LiveNotesSession; format: 'md' | 'txt' | 'json' }) => { assertSpeechOperator(event, operatorWindow); return exportLiveNotes(args.session, args.format) })
+
   ipcMain.handle('bibles.listTranslations', async () => {
     try {
-      const rows = db.prepare('SELECT id, translation AS code, COALESCE(NULLIF(name, \'\'), translation) AS name, language FROM bibles ORDER BY id').all()
+      const rows = db.prepare("SELECT b.id, b.translation AS code, COALESCE(NULLIF(b.name, ''), b.translation) AS name, b.language, (SELECT COUNT(*) FROM verses v WHERE v.bible_id = b.id) AS verseCount FROM bibles b ORDER BY verseCount DESC, b.id").all()
       const seen = new Set<string>()
       return rows.filter((row: any) => {
         const key = String(row.code || '').trim().toUpperCase()
-        if (!key || seen.has(key)) return false
+        if (!key || Number(row.verseCount || 0) <= 0 || seen.has(key)) return false
         seen.add(key)
         return true
-      }).map((r: any) => ({ id: r.id, code: r.code, name: r.name || r.code, language: r.language || 'en' }))
+      }).map((r: any) => ({ id: r.id, code: r.code, name: r.name || r.code, language: r.language || 'en', verseCount: Number(r.verseCount || 0) }))
     } catch {
       return []
     }

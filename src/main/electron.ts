@@ -4,6 +4,7 @@ import { initDB } from './db'
 import { registerOperatorWindow, registerOutputWindows, setupIPC } from './ipc'
 import { createOutputWindow, getOutputWindowsArray, getDisplayInfo, createOrShowOutputOnDisplay, recoverDisconnectedOutputs } from './windowManager'
 import { stopOscInput } from './osc'
+import { stopSpeechEngine } from './liveScripture'
 
 let mainWindow: BrowserWindow | null = null
 let splashWindow: BrowserWindow | null = null
@@ -56,23 +57,20 @@ function createSplashWindow() {
   splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
 }
 
-function configureCameraPermissions() {
+function configureMediaPermissions() {
   session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     const localOperatorWindow = webContents === mainWindow?.webContents && requestingOrigin.startsWith('file://')
     if (permission === 'midi') return localOperatorWindow
-    return permission === 'media' && localOperatorWindow && details.mediaType === 'video'
+    return permission === 'media' && localOperatorWindow && (details.mediaType === 'video' || details.mediaType === 'audio')
   })
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
     const localOperatorRequest = webContents === mainWindow?.webContents
       && details.isMainFrame
       && details.requestingUrl.startsWith('file://')
-    if (permission === 'midi') {
-      callback(localOperatorRequest)
-      return
-    }
+    if (permission === 'midi') { callback(localOperatorRequest); return }
     const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined
-    const videoOnlyRequest = Array.isArray(mediaTypes) && mediaTypes.includes('video') && !mediaTypes.includes('audio')
-    callback(permission === 'media' && videoOnlyRequest && localOperatorRequest)
+    const supportedRequest = Array.isArray(mediaTypes) && mediaTypes.length > 0 && mediaTypes.every((type) => type === 'video' || type === 'audio')
+    callback(permission === 'media' && supportedRequest && localOperatorRequest)
   })
 }
 
@@ -134,7 +132,7 @@ app.whenReady().then(async () => {
     app.quit()
     return
   }
-  configureCameraPermissions()
+  configureMediaPermissions()
   createWindows()
   setupIPC()
 
@@ -161,7 +159,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => { void stopOscInput() })
+app.on('before-quit', () => { void stopOscInput(); void stopSpeechEngine() })
 
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) {

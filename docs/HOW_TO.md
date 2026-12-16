@@ -36,6 +36,14 @@ To use a licensed Bible in WorshipPresenter, get permission from the publisher o
 
 WorshipPresenter can also try to import readable EasyWorship `.ewb` Bible files from Scripture > Import EasyWorship EWB. The importer supports the documented old EasyWorship binary Bible format and simple readable SQLite verse tables. Some purchased EasyWorship Bible plugins are protected or stored in a compressed proprietary SQLite schema; those may require an OSIS export or a licensed API instead.
 
+## Live Scripture
+
+1. Open **Live Scripture** in the sidebar. Choose **Local Whisper** for private/offline transcription after initial setup, or **Browser speech** for an online fallback.
+2. In local mode, select the connected microphone and choose **Start listening**. Browser speech uses the system default microphone; the browser may send audio to its speech provider.
+3. Watch the activity meter and transcript. Explicit English references such as `John 3:16` and `first Corinthians chapter thirteen verses four to five` can display automatically. Distinctive quotations require repeated observations; ambiguous matches require operator approval.
+4. Use **Preview**, **Send live**, or **Queue** for detected verses. Automatic notes and operator notes are saved locally; use **Session history** to reopen them and **Export Markdown/Text/JSON** to save a copy.
+5. If the local engine is unavailable, choose **Install local engine**. It requires Python 3.10+ and internet for the first model/dependency download. From a development checkout, `npm run speech:setup` performs the same setup. The microphone is not accessed until you start listening.
+
 ## Positioning and Resizing Words
 
 1. Open Song Editor.

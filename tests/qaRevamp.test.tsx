@@ -161,13 +161,19 @@ describe('Media gallery trash and archive views', () => {
     return updateAsset
   }
 
+  const renderMedia = async (props: Partial<React.ComponentProps<typeof MediaLibrary>> = {}) => {
+    let result!: ReturnType<typeof render>
+    await act(async () => { result = render(<MediaLibrary mediaType="image" onMediaSelect={jest.fn()} {...props} />); await Promise.resolve() })
+    return result
+  }
+
   test('folders are hidden in the Trash view and only trashed assets are listed', async () => {
     mockMedia([
       { id: 1, path: 'C:/media/keep.jpg', type: 'image', name: 'Keep', tags: [] },
       { id: 2, path: 'C:/media/gone.jpg', type: 'image', name: 'Gone', tags: ['__trashed'] },
     ])
 
-    const { container } = render(<MediaLibrary mediaType="image" onMediaSelect={jest.fn()} />)
+    const { container } = await renderMedia()
     await screen.findByText('Keep')
     expect(container.querySelectorAll('.folder-card').length).toBe(1)
 
@@ -188,7 +194,7 @@ describe('Media gallery trash and archive views', () => {
     ;(window as any).worship.media.getAssets.mockImplementation(async () => rows())
     updateAsset.mockImplementation(async () => { trashed = true; return {} })
 
-    const { container } = render(<MediaLibrary mediaType="image" onMediaSelect={jest.fn()} />)
+    const { container } = await renderMedia()
     const keep = await screen.findByText('Keep')
     await act(async () => { fireEvent.click(keep) })
     expect(screen.getByDisplayValue('Keep')).toBeTruthy()
@@ -214,7 +220,7 @@ describe('Media gallery trash and archive views', () => {
       { id: 2, path: 'C:/media/other.jpg', type: 'image', name: 'Other', tags: ['worship', '__trashed'] },
     ])
 
-    const { container } = render(<MediaLibrary mediaType="image" onMediaSelect={jest.fn()} />)
+    const { container } = await renderMedia()
 
     // Metadata editing is available in Trash so items can be tagged before restoring.
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /Trash/i })) })
@@ -250,7 +256,7 @@ describe('Media gallery trash and archive views', () => {
       { id: 2, path: 'C:/media/other.jpg', type: 'image', name: 'Other', tags: [] },
     ])
 
-    const { container } = render(<MediaLibrary mediaType="image" onMediaSelect={jest.fn()} />)
+    const { container } = await renderMedia()
     await screen.findByText('Keep')
 
     await act(async () => { fireEvent.click(screen.getByText('Keep')) })
@@ -280,7 +286,7 @@ describe('Media gallery trash and archive views', () => {
     ])
     const onNotify = jest.fn()
 
-    const { container } = render(<MediaLibrary mediaType="image" onMediaSelect={jest.fn()} onNotify={onNotify} />)
+    const { container } = await renderMedia({ onNotify })
     await screen.findByText('Keep')
 
     await act(async () => { fireEvent.click(screen.getByText('Keep')) })

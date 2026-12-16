@@ -29,4 +29,12 @@ describe('IPC surface', () => {
     expect((ipcMain.handle as jest.Mock).mock.calls.length).toBeGreaterThan(3)
     expect((ipcMain.on as jest.Mock).mock.calls.length).toBeGreaterThan(1)
   })
+
+  test('rejects Bible downloads outside the approved catalog before touching the database', async () => {
+    setupIPC()
+    const handler = (ipcMain.handle as jest.Mock).mock.calls.find(([name]) => name === 'bibles.downloadFromUrl')?.[1]
+    expect(handler).toBeDefined()
+    expect(await handler({ sender: { send: jest.fn() } }, { code: 'WEB', name: 'WEB', language: 'en', url: 'https://example.invalid/file.json', format: 'getbible-v2' })).toEqual({ error: 'The Bible download URL or format does not match the approved catalog.' })
+    expect(await handler({ sender: { send: jest.fn() } }, { code: '../escape', url: 'https://example.invalid', format: 'thiago' })).toEqual({ error: 'Choose a Bible from the approved download catalog.' })
+  })
 })

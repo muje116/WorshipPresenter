@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { OutputLook, PresentationScene, PresentationSceneSummary, PresentationTemplate, ProductionOverlayState, ProjectWorkspace, SceneTransition, ShowCue, ShowMacro, ShowPlaylist, ShowProject, ShowTimer, StageDisplayLayout } from './shared/presentation'
 import { MidiInputConfig } from './shared/midi'
+import type { VerseMatch } from './shared/scriptureMatching'
+import type { LiveNotesSession, LiveNotesSummary, SpeechEngineStatus, SpeechTranscription } from './shared/liveScripture'
 
 type OutputAPI = {
   onOutputState: (cb: (payload: any) => void) => void
@@ -134,7 +136,22 @@ type API = {
     setProjectId: (projectId: number | null) => Promise<number | null>
     onAction: (cb: (payload: { action: string; role: string }) => void) => () => void
   }
+  speech: {
+    status: (endpoint?: string) => Promise<SpeechEngineStatus>
+    setup: () => Promise<{ success: boolean; message: string }>
+    start: (endpoint?: string) => Promise<SpeechEngineStatus>
+    stop: () => Promise<void>
+    transcribe: (args: { audio: ArrayBuffer | Uint8Array; language?: string; endpoint?: string }) => Promise<SpeechTranscription>
+    notes: {
+      list: (projectId: number) => Promise<LiveNotesSummary[]>
+      get: (id: string) => Promise<LiveNotesSession | null>
+      save: (session: LiveNotesSession) => Promise<LiveNotesSession>
+      delete: (id: string) => Promise<void>
+      export: (session: LiveNotesSession, format: 'md' | 'txt' | 'json') => Promise<string | null>
+    }
+  }
   bibles: {
+    matchScripture: (text: string, translationId: number) => Promise<VerseMatch[]>
     listTranslations: () => Promise<any>
     openOsisFile: () => Promise<string | null>
     importFromOsis: (translationCode: string, language: string, filePath: string) => Promise<any>
@@ -316,7 +333,22 @@ const api: API = {
       return () => ipcRenderer.removeListener('remote-action', listener)
     },
   },
+  speech: {
+    status: (endpoint) => ipcRenderer.invoke('speech.status', endpoint),
+    setup: () => ipcRenderer.invoke('speech.setup'),
+    start: (endpoint) => ipcRenderer.invoke('speech.start', endpoint),
+    stop: () => ipcRenderer.invoke('speech.stop'),
+    transcribe: (args) => ipcRenderer.invoke('speech.transcribe', args),
+    notes: {
+      list: (projectId) => ipcRenderer.invoke('speech.notes.list', projectId),
+      get: (id) => ipcRenderer.invoke('speech.notes.get', id),
+      save: (session) => ipcRenderer.invoke('speech.notes.save', session),
+      delete: (id) => ipcRenderer.invoke('speech.notes.delete', id),
+      export: (session, format) => ipcRenderer.invoke('speech.notes.export', { session, format }),
+    },
+  },
   bibles: {
+    matchScripture: (text, translationId) => ipcRenderer.invoke('bibles.matchScripture', { text, translationId }),
     listTranslations: () => ipcRenderer.invoke('bibles.listTranslations'),
     openOsisFile: () => ipcRenderer.invoke('bibles.openOsisFile'),
     importFromOsis: (translationCode: string, language: string, filePath: string) => ipcRenderer.invoke('bibles.importFromOsis', { translationCode, language, filePath }),
