@@ -1,5 +1,6 @@
 import { BrowserWindow, screen, app } from 'electron'
 import path from 'path'
+import { displayNativeSize } from '../shared/displays'
 
 const outputWindows: Map<number, BrowserWindow> = new Map()
 type OutputHealthStatus = 'loading' | 'ready' | 'unresponsive' | 'crashed' | 'load-error'
@@ -24,6 +25,7 @@ export function getDisplayInfo() {
     label: d.label || (d.internal ? 'Built-in Display' : `Display ${d.id}`),
     bounds: d.bounds,
     size: d.size,
+    nativeSize: displayNativeSize(d),
     workArea: d.workArea,
     isPrimary: d.id === primary.id,
     scaleFactor: d.scaleFactor,
@@ -46,9 +48,9 @@ export function createOutputWindow(displayId?: number | null, options: CreateOut
   outputHealth.set(outId, { status: 'loading', lastStateUpdateAt: null })
   let targetDisplay = displayId != null
     ? screen.getAllDisplays().find(d => d.id === displayId)
-    : undefined
+    : options.fullScreen ? screen.getPrimaryDisplay() : undefined
 
-  const bounds = targetDisplay?.workArea || { x: 0, y: 0, width: 960, height: 540 }
+  const bounds = options.fullScreen && targetDisplay ? targetDisplay.bounds : targetDisplay?.workArea || { x: 0, y: 0, width: 960, height: 540 }
   const width = options.fullScreen ? bounds.width : Math.min(Math.round(bounds.width * 0.8), 1920)
   const height = options.fullScreen ? bounds.height : Math.min(Math.round(bounds.height * 0.8), 1080)
 
@@ -186,7 +188,7 @@ export function recoverDisconnectedOutputs(): number[] {
     if (visible) continue
     const wasFullscreen = win.isFullScreen()
     win.setFullScreen(false)
-    win.setBounds(primary.workArea)
+    win.setBounds(wasFullscreen ? primary.bounds : primary.workArea)
     if (wasFullscreen) win.setFullScreen(true)
     win.show()
     recovered.push(outId)
@@ -216,7 +218,7 @@ export function getOutputWindowList(): any[] {
     if (!w || w.isDestroyed()) return null
     const bounds = w.getBounds()
     const isFullScreen = w.isFullScreen()
-    const display = screen.getDisplayNearestPoint({ x: bounds.x, y: bounds.y })
+    const display = typeof screen.getDisplayMatching === 'function' ? screen.getDisplayMatching(bounds) : screen.getDisplayNearestPoint({ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 })
     return {
       id,
       bounds,

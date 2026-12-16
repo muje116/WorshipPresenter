@@ -31,3 +31,14 @@ test('opening the same configured output reuses its window instead of allocating
   expect(getOutputWindowList()).toHaveLength(1)
   expect(mockWindows[0].full).toBe(true)
 })
+
+test('reports native secondary resolution and uses full secondary bounds for fullscreen', () => {
+  mockDisplays[1] = { ...mockDisplays[1], size: { width: 1920, height: 1080 }, scaleFactor: 1.5, workArea: { x: 1920, y: 30, width: 1920, height: 1050 } }
+  const { getDisplayInfo } = require('../src/main/windowManager') as typeof import('../src/main/windowManager')
+  expect(getDisplayInfo()[1]).toMatchObject({ id: 2, isPrimary: false, nativeSize: { width: 2880, height: 1620 } })
+  const { BrowserWindow } = require('electron') as typeof import('electron')
+  createOutputWindow(2, { fullScreen: true, outId: 9 })
+  expect(BrowserWindow).toHaveBeenLastCalledWith(expect.objectContaining({ x: 1920, y: 0, width: 1920, height: 1080 }))
+  mockWindows[0].callbacks['ready-to-show']?.()
+  expect(mockWindows[0].setBounds).toHaveBeenCalledWith(mockDisplays[1].bounds)
+})

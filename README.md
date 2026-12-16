@@ -7,8 +7,8 @@ It provides operator controls for songs, scripture, media, display routing, and 
 
 - Ribbon-first operator UI with contextual tools and always-available output actions.
 - Live presentation workflow: `Preview -> Live` with `BLACK`, `LOGO`, and `CLEAR`.
-- Song and slide editor with sequence management, styling, and background controls.
-- Scripture picker with translation switching, chapter browsing, search, and send-to-live.
+- Song and slide editors with sequence management, multi-layer composition, styling, and image/video backgrounds.
+- Scripture picker with instant reference/text search, translation switching, chapter browsing, multi-verse selection, and send-to-live.
 - Live Scripture: microphone transcription, spoken reference and quotation detection, automatic display, and locally saved service notes.
 - Media gallery with folders, import flow, inspector actions, and preview/live handoff.
 - Display settings workspace for output geometry, aspect controls, and role routing.
@@ -65,7 +65,7 @@ npm audit --omit=dev
 npm run preview
 ```
 
-Open the printed URL. The preview opens Live Scripture and supports manual verse detection and notes. Desktop-only controls, local Whisper, and physical outputs require Electron; browser speech uses the system default microphone and may send audio to the browser speech provider. `npm run test:browser` runs the browser smoke test; install Playwright Chromium with `npx playwright install chromium` if it is not already available.
+Open the printed URL. The preview opens Live Scripture and supports manual verse detection and notes, media import (25 MB per file), slide drafts and custom themes. Browser files, drafts and themes are stored locally when IndexedDB is available; this is separate from desktop SQLite. Desktop-only controls, local Whisper, and physical outputs require Electron; browser speech uses the system default microphone and may send audio to the browser speech provider. `npm run test:browser` runs the browser smoke test; install Playwright Chromium with `npx playwright install chromium` if it is not already available.
 
 ## Core Workspaces
 
@@ -85,7 +85,7 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 
 - Section sequence lane (intro/verse/chorus/etc.).
 - Live preview stage with transposition and chord visibility controls.
-- Inspector for background, gradient, color, opacity, blur, and typography settings.
+- Inspector for background, gradient, color, opacity, blur, and typography settings; save complete custom themes as templates.
 
 ### 4. Scripture
 
@@ -106,13 +106,18 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 
 - Media type filters and folder tree navigation.
 - Grid/list browser, search, and sorting.
-- Inspector actions: send preview, send live, add to schedule, delete.
+- Inspector actions: send preview, send live, add to schedule, delete; relink missing files without duplicating assets.
 
 ### 7. Settings
 
-- Display geometry and ratio controls.
+- Grouped displays, routing/windows, canvas/geometry, stage display, branding and workspace controls.
 - Output role cards (Primary/Extended/Stage).
-- Presets, overscan, and NDI controls.
+- Custom theme presets, overscan, and NDI status (native adapter required).
+
+### 8. Slide Designer
+
+- Compose text, scripture, images, videos, shapes and overlays on visible layers.
+- Preview/send live through the same compositor; save project scenes or browser drafts.
 
 ## Notification System
 
@@ -135,7 +140,7 @@ Notification tone levels:
 - Songs and sections persist in SQLite (`songs`, `song_sections`).
 - Schedule entries persist in `schedule_items`.
 - Media and folder metadata persist in `media_assets` and `media_folders`.
-- Theme templates persist in `themes`.
+- Theme templates persist in SQLite `themes` (complete style fields in `settings_json`); browser preview uses IndexedDB for custom themes, media and slide drafts when available.
 - Operator pane sizing is persisted in local storage for fast layout recall.
 
 ## Design System Direction

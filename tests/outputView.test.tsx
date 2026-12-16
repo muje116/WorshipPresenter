@@ -53,3 +53,29 @@ test('stage output is rendered with a black override and does not break hooks on
   act(() => { listener?.({ outputId: 3, state: { role: 'stage', mode: 'black' } }) })
   expect(screen.getByTestId('black-mode')).toBeTruthy()
 })
+
+test('scene compositor renders photo/video backgrounds and coexisting text, image, video, shape and overlay', () => {
+  const { SceneRenderer } = require('../src/renderer/app/components/OutputView') as typeof import('../src/renderer/app/components/OutputView')
+  const common = { x: 0, y: 0, width: 1920, height: 1080, rotation: 0, visible: true, locked: false, opacity: 1 }
+  const scene: any = { version: 1, projectId: 1, title: 'Composite', canvas: { width: 1920, height: 1080 }, theme: { bg: '#111111', backgroundImage: '/tmp/background #1.mp4', backgroundType: 'video' }, layers: [{ name: 'Main', visible: true, locked: false, opacity: 1, blendMode: 'normal', elements: [{ ...common, type: 'text', content: { text: 'Text layer' } }, { ...common, type: 'image', content: { src: '/tmp/photo #1.png' } }, { ...common, type: 'video', content: { src: '/tmp/clip #1.webm' } }, { ...common, type: 'shape', content: { fillType: 'solid', fillColor: '#ff0000' } }, { ...common, type: 'overlay', content: { text: 'Overlay layer' } }] }] }
+  const { container, rerender } = render(<SceneRenderer scene={scene} />)
+  expect(screen.getByText('Text layer')).toBeTruthy(); expect(screen.getByText('Overlay layer')).toBeTruthy()
+  expect(container.querySelector('img')?.getAttribute('src')).toBe('file:///tmp/photo%20%231.png')
+  expect(container.querySelectorAll('video')).toHaveLength(2)
+  expect(container.querySelector('video')?.getAttribute('src')).toBe('file:///tmp/background%20%231.mp4')
+  rerender(<SceneRenderer scene={{ ...scene, theme: { bg: '#111111', backgroundImage: '/tmp/photo #2.png', backgroundType: 'image' } }} />)
+  expect(screen.getByTestId('presentation-background-image').getAttribute('src')).toBe('file:///tmp/photo%20%232.png')
+})
+
+test('scene background wins over the default Look while explicit output overrides still apply', () => {
+  const { SceneRenderer } = require('../src/renderer/app/components/OutputView') as typeof import('../src/renderer/app/components/OutputView')
+  const scene: any = { version: 1, projectId: 1, title: 'Background', canvas: { width: 1920, height: 1080 }, theme: { bg: '#123456' }, layers: [] }
+  const { rerender } = render(<SceneRenderer scene={scene} look={{ background: '#111111' }} />)
+  expect(screen.getByTestId('scene-output').style.background).toBe('rgb(18, 52, 86)')
+  rerender(<SceneRenderer scene={scene} look={{ background: '#abcdef' }} />)
+  expect(screen.getByTestId('scene-output').style.background).toBe('rgb(171, 205, 239)')
+  rerender(<SceneRenderer scene={scene} look={{ background: '#111111', backgroundOverride: true }} />)
+  expect(screen.getByTestId('scene-output').style.background).toBe('rgb(17, 17, 17)')
+  rerender(<SceneRenderer scene={scene} look={{ background: '#abcdef', backgroundOverride: false }} />)
+  expect(screen.getByTestId('scene-output').style.background).toBe('rgb(18, 52, 86)')
+})

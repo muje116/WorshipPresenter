@@ -1,5 +1,5 @@
 import React from 'react'
-import { PresentationScene, ShowCue } from '../../../shared/presentation'
+import { PresentationScene, ShowCue, presentationAssetUrl, presentationMediaType } from '../../../shared/presentation'
 import { presentationService } from './presentations'
 
 export type VideoPreloadStatus = {
@@ -12,9 +12,7 @@ type VideoTarget = { cueId: number; path: string }
 
 const MAX_UPCOMING_CUES = 4
 const MAX_PRELOADED_VIDEOS = 4
-const VIDEO_EXTENSION = /\.(mp4|m4v|mov|webm|mkv|avi|mpg|mpeg)(?:$|[?#])/i
-
-const isVideoPath = (value: string) => VIDEO_EXTENSION.test(value)
+const isVideoPath = (value: string) => presentationMediaType(value) === 'video'
 
 const releaseVideo = (video: HTMLVideoElement) => {
   video.onloadedmetadata = null
@@ -27,17 +25,13 @@ const releaseVideo = (video: HTMLVideoElement) => {
   video.remove()
 }
 
-const toMediaUrl = (value: string) => {
-  if (/^(https?:|file:)/i.test(value)) return value
-  const normalized = value.replace(/\\/g, '/')
-  return encodeURI(normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`)
-}
+const toMediaUrl = (value: string) => presentationAssetUrl(value)
 
 const getSceneVideoPaths = (scene: PresentationScene | null): string[] => {
   if (!scene) return []
   const paths: string[] = []
   const background = typeof scene.theme?.backgroundImage === 'string' ? scene.theme.backgroundImage : ''
-  if (background && isVideoPath(background)) paths.push(background)
+  if (background && presentationMediaType(background, scene.theme?.backgroundType) === 'video') paths.push(background)
   for (const layer of scene.layers) {
     if (!layer.visible) continue
     for (const element of layer.elements) {

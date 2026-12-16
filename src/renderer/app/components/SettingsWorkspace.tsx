@@ -1,7 +1,8 @@
 import React from 'react'
 import { AppIcon } from './ui'
 import { browserOutputs } from '../services/browserOutput'
-import { AUDIO_BUSES, AudioBus, OutputAudioMix, OutputLook, OutputSlice, OutputSliceRect, StageDisplayLayout } from '../../../shared/presentation'
+import { displayNativeSize, displayResolution } from '../../../shared/displays'
+import { AUDIO_BUSES, AudioBus, OutputAudioMix, presentationAssetUrl, OutputLook, OutputSlice, OutputSliceRect, StageDisplayLayout } from '../../../shared/presentation'
 import { ShortcutAction, ShortcutProfileState, SHORTCUT_ACTIONS, shortcutDisplayName, shortcutFromKeyboardEvent } from '../../../shared/shortcuts'
 
 declare const window: any
@@ -25,10 +26,11 @@ export type OutputConfig = { id: number; role: OutputRole; resolution: string; a
 type Look = OutputLook
 type RemoteStatus = { enabled: boolean; lanEnabled: boolean; port: number; token: string; roleTokens: { operator: string; stage: string; monitor: string }; addresses: string[] }
 type Theme = {
-  bg: string; color: string; backgroundImage?: string; fontSize: number
+  bg: string; color: string; backgroundImage?: string; backgroundType?: 'image' | 'video'; fontSize: number
   opacity?: number; blur?: number; gradient?: string; fontFamily?: string
   fontWeight?: number; textAlign?: 'left' | 'center' | 'right'
   verticalAlign?: 'top' | 'center' | 'bottom'
+  textBoxWidth?: number; textBoxHeight?: number; textBoxX?: number; textBoxY?: number
 }
 type ThemePreset = Theme & { name?: string }
 
@@ -50,6 +52,7 @@ const audioLevelPercent = (value: number | undefined) => Math.round((Number.isFi
 type DisplayInfo = {
   id: number; label: string; isPrimary: boolean; internal: boolean
   size: { width: number; height: number }
+  nativeSize?: { width: number; height: number }
   bounds: { x: number; y: number; width: number; height: number }
   scaleFactor: number; displayFrequency: number
 }
@@ -157,9 +160,10 @@ export const SettingsWorkspace: React.FC<Props> = ({
   onUpdateShortcutBinding,
   onRefreshSharedData,
 }) => {
-  const [activeSettingsSection, setActiveSettingsSection] = React.useState('display')
+  const [activeSettingsSection, setActiveSettingsSection] = React.useState('overview')
   const outputIds = [...new Set([...outputConfigs.map((item) => item.id), ...activeOutputWindows.map((item) => Number(item.id)).filter(Boolean)])].sort((a, b) => a - b)
   const isBrowser = !window.worship
+  const assignmentPatch = (displayId?: number | null) => ({ displayId, ...(displayId != null && displayResolution(displays.find((display) => display.id === displayId)) ? { resolution: displayResolution(displays.find((display) => display.id === displayId)) } : {}) })
   const handleWindowControl = (id: number, action: string, bounds?: { width?: number; height?: number }) => {
     if (window.worship?.outputs?.windowControl) window.worship.outputs.windowControl(id, action, bounds)
     else if (isBrowser) { if (action === 'close') browserOutputs.close(id); else if (action === 'show') browserOutputs.open(id); else if (action === 'toggle-fullscreen') browserOutputs.action('FULLSCREEN', id); else if (action === 'resize') onNotify('Browser window size', 'Resize the browser tab manually; native window sizing is available in Electron.', 'info') }
@@ -240,20 +244,20 @@ export const SettingsWorkspace: React.FC<Props> = ({
     const existing = requestedId ? activeOutputWindows.find((item) => Number(item.id) === requestedId) : activeOutputWindows.find((item) => displayId != null && Number(item.displayId) === displayId)
     if (existing) {
       if (displayId != null && existing.displayId !== displayId && window.worship?.outputs?.assignToDisplay) await window.worship.outputs.assignToDisplay(existing.id, displayId)
-      if (displayId != null) onUpdateOutputConfig(existing.id, { displayId, active: true })
+      if (displayId != null) onUpdateOutputConfig(existing.id, { ...assignmentPatch(displayId), active: true })
       if (window.worship?.outputs?.windowControl) { window.worship.outputs.windowControl(existing.id, 'show'); if (fullScreen && !existing.isFullScreen) window.worship.outputs.windowControl(existing.id, 'toggle-fullscreen') }
       else if (isBrowser) { if (!browserOutputs.open(existing.id)) { onNotify('Popup blocked', 'Allow popups, then try again.', 'warn'); return } if (fullScreen) browserOutputs.action('FULLSCREEN', existing.id) }
       onRefreshOutputWindows(); onNotify('Output ready', `Output ${existing.id}${fullScreen ? ' opened for fullscreen' : ' shown'}`, 'success'); return
     }
     if (window.worship?.outputs?.createWindow) {
       const result = await window.worship.outputs.createWindow(displayId, fullScreen, requestedId)
-      if (result?.id) { onUpdateOutputConfig(result.id, { displayId, active: true }); onSetActiveOutputId(result.id) }
+      if (result?.id) { onUpdateOutputConfig(result.id, { ...assignmentPatch(displayId), active: true }); onSetActiveOutputId(result.id) }
       onRefreshOutputWindows(); onNotify('Output created', `Output ${result?.id || requestedId || ''} ${fullScreen ? 'opened fullscreen' : 'created'}`, 'success')
     } else if (isBrowser) {
       const id = requestedId || Math.max(0, ...outputIds) + 1
       if (!browserOutputs.open(id)) { onNotify('Popup blocked', 'Allow popups for this site to open an output tab.', 'warn'); return }
       if (fullScreen) browserOutputs.action('FULLSCREEN', id)
-      onUpdateOutputConfig(id, { displayId: displayId ?? 1, active: true }); onSetActiveOutputId(id); onRefreshOutputWindows(); onNotify('Output opened', `Output ${id} opened in a browser tab. Use Fullscreen on that tab if needed.`, 'success')
+      onUpdateOutputConfig(id, { ...assignmentPatch(displayId ?? 1), active: true }); onSetActiveOutputId(id); onRefreshOutputWindows(); onNotify('Output opened', `Output ${id} opened in a browser tab. Use Fullscreen on that tab if needed.`, 'success')
     } else onNotify('Native displays unavailable', 'Open the desktop app to manage physical displays.', 'warn')
   }
 
@@ -261,7 +265,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
     if (!displayIds.length) { onNotify('No secondary display', 'Connect a projector or monitor first', 'warn'); return }
     if (window.worship?.outputs?.createForDisplays) {
       const result = await window.worship.outputs.createForDisplays(displayIds, true)
-      if (Array.isArray(result?.ids)) result.ids.forEach((id: number, index: number) => onUpdateOutputConfig(id, { displayId: displayIds[index], active: true }))
+      if (Array.isArray(result?.ids)) result.ids.forEach((id: number, index: number) => onUpdateOutputConfig(id, { ...assignmentPatch(displayIds[index]), active: true }))
       onRefreshOutputWindows(); onNotify('Live outputs ready', `${displayIds.length} display(s) opened fullscreen`, 'success')
     } else if (isBrowser) await handleCreateOutput(displayIds[0], true)
   }
@@ -275,25 +279,29 @@ export const SettingsWorkspace: React.FC<Props> = ({
     if (window.worship?.outputs?.assignToDisplay) {
       const result = await window.worship.outputs.assignToDisplay(outId, displayId)
       if (result?.success === false) { onNotify('Assignment failed', 'Open the output window and select a connected display.', 'warn'); return }
-      onUpdateOutputConfig(outId, { displayId }); onRefreshOutputWindows(); onNotify('Output assigned', `Output ${outId} moved to display`, 'success')
-    } else if (isBrowser) { onUpdateOutputConfig(outId, { displayId }); onNotify('Browser assignment', 'Physical display assignment is available in the desktop app.', 'info') }
+      onUpdateOutputConfig(outId, assignmentPatch(displayId)); onRefreshOutputWindows(); onNotify('Output assigned', `Output ${outId} moved to display`, 'success')
+    } else if (isBrowser) { onUpdateOutputConfig(outId, assignmentPatch(displayId)); onNotify('Browser assignment', 'Physical display assignment is available in the desktop app.', 'info') }
   }
 
   const settingsNav = [
-    { id: 'display', label: 'Display', icon: 'monitor' as const },
-    { id: 'outputs', label: 'Outputs', icon: 'send' as const },
-    { id: 'branding', label: 'Logo & Branding', icon: 'logo' as const },
-    { id: 'appearance', label: 'Appearance', icon: 'palette' as const },
-    { id: 'hotkeys', label: 'Hotkeys', icon: 'console' as const },
-    { id: 'general', label: 'General', icon: 'settings' as const },
-    { id: 'history', label: 'Library History', icon: 'console' as const },
-    { id: 'about', label: 'About', icon: 'info' as const },
+    { id: 'overview', label: 'Overview', icon: 'grid' as const, group: 'Start' },
+    { id: 'display', label: 'Displays', icon: 'monitor' as const, group: 'Output' },
+    { id: 'outputs', label: 'Routing & Windows', icon: 'send' as const, group: 'Output' },
+    { id: 'canvas', label: 'Canvas & Geometry', icon: 'grid' as const, group: 'Output' },
+    { id: 'stage-layout', label: 'Stage Display', icon: 'monitor' as const, group: 'Output' },
+    { id: 'branding', label: 'Logo & Branding', icon: 'logo' as const, group: 'Presentation' },
+    { id: 'appearance', label: 'Appearance & Looks', icon: 'palette' as const, group: 'Presentation' },
+    { id: 'general', label: 'Remote & General', icon: 'settings' as const, group: 'Workspace' },
+    { id: 'hotkeys', label: 'Hotkeys', icon: 'console' as const, group: 'Workspace' },
+    { id: 'history', label: 'Library History', icon: 'undo' as const, group: 'Workspace' },
+    { id: 'about', label: 'About', icon: 'info' as const, group: 'Workspace' },
   ]
 
   const scrollToSettings = (section: string) => {
     setActiveSettingsSection(section)
     const target = document.getElementById(`settings-${section}`)
-    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    if (section === 'overview') document.querySelector('.settings-main-content')?.scrollTo?.({ top: 0, behavior: 'smooth' })
+    else target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }
 
   return (
@@ -304,20 +312,20 @@ export const SettingsWorkspace: React.FC<Props> = ({
           <h2>Settings</h2>
           <p>Manage your presentation environment.</p>
         </div>
-        <nav className="settings-nav-list">
-          {settingsNav.map((item) => (
-            <button key={item.id} className={`settings-nav-item ${activeSettingsSection === item.id ? 'active' : ''}`} onClick={() => scrollToSettings(item.id)}>
+        <nav className="settings-nav-list" aria-label="Settings categories">
+          {['Start', 'Output', 'Presentation', 'Workspace'].map((group) => <div className="settings-nav-group" key={group}><span className="panel-eyebrow">{group}</span>{settingsNav.filter((item) => item.group === group).map((item) => (
+            <button key={item.id} className={`settings-nav-item ${activeSettingsSection === item.id ? 'active' : ''}`} aria-current={activeSettingsSection === item.id ? 'page' : undefined} onClick={() => scrollToSettings(item.id)}>
               <AppIcon name={item.icon} size={15} />
               <span>{item.label}</span>
               <AppIcon name="chevron" size={13} className="settings-nav-chevron" />
             </button>
-          ))}
+          ))}</div>)}
         </nav>
         <div className="settings-nav-footer"><span className="connected-dot" /> Settings are saved locally</div>
       </aside>
 
-      <div className="settings-main-content">
-      <div className="settings-header" id="settings-display">
+      <div className="settings-main-content" data-settings-tab={activeSettingsSection}>
+      <div className="settings-header" id="settings-display" data-settings-section="display">
         <div>
           <h1 className="settings-title">Display Settings</h1>
           <p className="settings-subtitle">Configure output canvas and screen geometry</p>
@@ -338,7 +346,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
         </div>
       </div>
 
-      <section className="panel output-routing-cards settings-card-group" id="settings-outputs">
+      <section className="panel output-routing-cards settings-card-group" id="settings-outputs" data-settings-section="outputs">
         {outputConfigs.map((output) => (
           <div
             key={output.id}
@@ -367,7 +375,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
               <option value="stage">Stage</option>
               <option value="key-fill">Alpha / Key Fill</option>
             </select>
-            <label className="output-display-label"><span>Routing enabled <input type="checkbox" checked={output.active} onClick={(event) => event.stopPropagation()} onChange={(event) => onUpdateOutputConfig(output.id, { active: event.target.checked })} /></span></label><label className="output-display-label">Display<select className="input settings-select" value={output.displayId ?? ''} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); const value = event.target.value ? Number(event.target.value) : null; if (value != null && activeOutputWindows.some((item) => item.id === output.id)) void handleAssignOutput(output.id, value); else onUpdateOutputConfig(output.id, { displayId: value }) }}><option value="">Automatic / current</option>{displays.map((display) => <option key={display.id} value={display.id}>{display.label}</option>)}</select></label>
+            <label className="output-display-label"><span>Routing enabled <input type="checkbox" checked={output.active} onClick={(event) => event.stopPropagation()} onChange={(event) => onUpdateOutputConfig(output.id, { active: event.target.checked })} /></span></label><label className="output-display-label">Display<select className="input settings-select" value={output.displayId ?? ''} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); const value = event.target.value ? Number(event.target.value) : null; if (value != null && activeOutputWindows.some((item) => item.id === output.id)) void handleAssignOutput(output.id, value); else onUpdateOutputConfig(output.id, assignmentPatch(value)) }}><option value="">Automatic / current</option>{displays.map((display) => <option key={display.id} value={display.id}>{display.label}</option>)}</select></label>
             <div className="toolbar-inline settings-window-actions">
               <button className="soft-button" onClick={(event) => { event.stopPropagation(); void handleCreateOutput(output.displayId ?? undefined, true, output.id) }}>Open / Go Live</button>
               {['minimize', 'maximize', 'restore'].map((action) => (
@@ -406,11 +414,11 @@ export const SettingsWorkspace: React.FC<Props> = ({
       </section>
 
       {/* Detected Displays Section */}
-      <section className="panel settings-card-group settings-displays-section">
+      <section className="panel settings-card-group settings-displays-section" data-settings-section="display">
         {isBrowser && <p className="settings-browser-note">Browser preview opens output tabs. To assign physical monitors and control native fullscreen, open the desktop app.</p>}
         <div className="panel-header">
           <h3>Detected Displays</h3>
-          <small>{displays.length} display(s) found{isBrowser ? ' · browser preview' : ''}</small>
+          <small>{displays.length} display(s) found{isBrowser ? ' · browser preview' : ' · native pixel resolution'}</small>
         </div>
         {displays.length === 0 ? (
           <div style={{ padding: '12px 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
@@ -423,10 +431,12 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 <div className="display-card-header">
                   <strong>{display.label}</strong>
                   {display.isPrimary && <span className="display-badge">Primary</span>}
+                  {!display.isPrimary && <span className="display-badge secondary">Secondary</span>}
                   {display.internal && <span className="display-badge">Built-in</span>}
                 </div>
                 <div className="display-card-info">
-                  <span>{display.size.width}&times;{display.size.height}</span>
+                  <span title="Native pixel resolution">{displayNativeSize(display)?.width || display.size.width}&times;{displayNativeSize(display)?.height || display.size.height} native</span>
+                  {display.scaleFactor !== 1 && <span title="Logical desktop dimensions">{display.size.width}&times;{display.size.height} logical</span>}
                   <span>{display.displayFrequency}Hz</span>
                   <span>Scale: {display.scaleFactor}x</span>
                 </div>
@@ -467,7 +477,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
       </section>
 
       {/* Output Window Management */}
-      <section className="panel settings-card-group settings-output-windows-section">
+      <section className="panel settings-card-group settings-output-windows-section" data-settings-section="outputs">
         <div className="panel-header">
           <h3>Output Windows</h3>
           <small>{activeOutputWindows.length} active</small>
@@ -547,7 +557,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
       </section>
 
       {/* Logo Image Configuration */}
-      <section className="panel settings-logo-panel settings-card-group" id="settings-branding">
+      <section className="panel settings-logo-panel settings-card-group" id="settings-branding" data-settings-section="branding">
         <div className="panel-header">
           <h3>Logo Mode Image</h3>
           <small>Shown when LOGO button is pressed</small>
@@ -556,7 +566,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
           <div className="logo-preview">
             {logoImage ? (
               <img
-                src={logoImage.startsWith('file://') || logoImage.startsWith('http') ? logoImage : `file://${logoImage}`}
+                src={presentationAssetUrl(logoImage)}
                 alt="Logo"
                 onError={(e) => { e.currentTarget.style.display = 'none' }}
               />
@@ -578,7 +588,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
         </div>
       </section>
 
-      <section className="panel settings-looks-panel settings-card-group" id="settings-appearance">
+      <section className="panel settings-looks-panel settings-card-group" id="settings-appearance" data-settings-section="appearance">
         <div className="panel-header"><h3>Per-Output Looks</h3><small>8-layer compositor</small></div>
         <div className="settings-looks-grid">
           {outputIds.map((id) => {
@@ -616,12 +626,15 @@ export const SettingsWorkspace: React.FC<Props> = ({
                   <label className="settings-look-label">Template</label>
                 </div>
                 <div className="settings-look-row">
-                  <input
-                    type="color"
-                    className="settings-color-input"
-                    value={look.background || '#111111'}
-                    onChange={(event) => onUpdateLook(id, { background: event.target.value })}
-                  />
+                  <div className="settings-look-background">
+                    <input
+                      type="color"
+                      className="settings-color-input"
+                      value={look.background || '#111111'}
+                      onChange={(event) => onUpdateLook(id, { background: event.target.value, backgroundOverride: true })}
+                    />
+                    <button className="text-button" title="Use the scene background instead of an output override" onClick={() => onUpdateLook(id, { background: undefined, backgroundOverride: false })}>Scene</button>
+                  </div>
                   <select
                     className="input"
                     value={look.template || 'default'}
@@ -801,7 +814,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
         </div>
       </section>
 
-      <section className="panel settings-stage-layout settings-card-group" id="settings-stage-layout">
+      <section className="panel settings-stage-layout settings-card-group" id="settings-stage-layout" data-settings-section="stage-layout">
         <div className="panel-header"><h3>Stage Display Layout</h3><small>Output 3 · stage-only content</small></div>
         <p className="settings-stage-description">Choose the information shown to musicians and operators. These fields are sent only to outputs assigned the Stage role.</p>
         <div className="settings-stage-toggles">
@@ -816,7 +829,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
         <label className="settings-stage-scale"><span>Text scale · {Math.round((stageLayout.fontScale ?? 1) * 100)}%</span><input type="range" min={60} max={150} value={Math.round((stageLayout.fontScale ?? 1) * 100)} onChange={(event) => onUpdateStageLayout({ fontScale: Number(event.target.value) / 100 })} /></label>
       </section>
 
-      <section className="panel settings-sync-panel settings-remote-panel settings-card-group" id="settings-general">
+      <section className="panel settings-sync-panel settings-remote-panel settings-card-group" id="settings-general" data-settings-section="general">
         <div className="panel-header"><h3>Paired Remote Control</h3><small className={remoteStatus.enabled ? 'text-success' : 'text-muted'}>{remoteStatus.enabled ? 'Enabled' : 'Disabled'}</small></div>
         <p className="settings-stage-description">Remote access starts disabled. It binds to this computer only unless you explicitly enable LAN access. Each role has a separate token; only the operator token can control cues or access the control API.</p>
         <div className="settings-remote-controls">
@@ -857,7 +870,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
         </div>}
       </section>
 
-      <section className="panel settings-card-group" id="settings-history">
+      <section className="panel settings-card-group" id="settings-history" data-settings-section="history">
         <div className="panel-header"><h3>Shared Library & Output History</h3><small>Separate from project slide history</small></div>
         <p className="settings-stage-description">Undo and redo saved changes to songs and sections, media files and folders, themes, and global output configuration. Project playlists, slides, Looks, timers, and stage layouts keep their project history in Scene Designer.</p>
         <div className="settings-remote-controls">
@@ -870,7 +883,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
         </div>
       </section>
 
-      <section className="panel settings-hotkeys-panel settings-card-group" id="settings-hotkeys">
+      <section className="panel settings-hotkeys-panel settings-card-group" id="settings-hotkeys" data-settings-section="hotkeys">
         <div className="panel-header">
           <div><span className="panel-eyebrow">OPERATOR SPEED</span><h3>Hotkeys</h3></div>
           <small>Saved shortcut profiles</small>
@@ -899,7 +912,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
         <small className="shortcut-profile-help">Shortcuts are saved on this computer. Mod means Ctrl on Windows and Linux, or Command on macOS. Editable fields ignore navigation and live shortcuts.</small>
       </section>
 
-      <section className="panel canvas-layout-section settings-card-group" id="settings-canvas">
+      <section className="panel canvas-layout-section settings-card-group" id="settings-canvas" data-settings-section="canvas">
         <div className="canvas-layout-header">
           <div className="canvas-layout-title">Canvas Layout</div>
           <div className="ratio-chip-group">
@@ -934,7 +947,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
         </div>
       </section>
 
-      <aside className="panel dimensions-panel">
+      <aside className="panel dimensions-panel" data-settings-section="canvas">
         <div className="dimensions-title">Dimensions</div>
         <div className="dimension-field">
           <label>Resolution</label>
@@ -979,7 +992,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
         <div className="preset-section">
           <label>Theme Presets</label>
           <div className="preset-grid">
-            {themePresets.slice(0, 6).map((preset) => (
+            {themePresets.map((preset) => (
               <button key={preset.name} className="preset-chip" onClick={() => onApplyPreset(preset)}>
                 {preset.name}
               </button>
@@ -1001,7 +1014,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
       </aside>
 
       {/* About Section */}
-      <section className="panel about-panel settings-card-group" id="settings-about" style={{ gridColumn: '1 / -1' }}>
+      <section className="panel about-panel settings-card-group" id="settings-about" data-settings-section="about" style={{ gridColumn: '1 / -1' }}>
         <div className="panel-header">
           <h3>About WorshipPresenter</h3>
           <small>Application Information</small>

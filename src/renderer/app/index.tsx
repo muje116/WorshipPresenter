@@ -4,6 +4,11 @@ import { useStore, THEME_PRESETS } from './store'
 import { dbService } from './services/db'
 import { filterSongs } from './services/songSearch'
 import { browserOutputs } from './services/browserOutput'
+import { browserMedia, pickBrowserMedia } from './services/browserMedia'
+import { browserScenes } from './services/browserScenes'
+import { createGeneratedTextScene, createMediaScene } from '../../shared/presentationScenes'
+import { presentationAssetName, presentationMediaType } from '../../shared/presentation'
+import { displayNativeSize } from '../../shared/displays'
 import { presentationService } from './services/presentations'
 import { useUpcomingVideoPreloads } from './services/videoPreloader'
 import { DEFAULT_PRODUCTION_OVERLAYS, DEFAULT_STAGE_LAYOUT, MediaPlaybackSettings, OutputLook, PresentationScene, ProductionOverlayState, ProjectWorkspace, ShowCue, ShowMacro, ShowProject, ShowTimer, StageDisplayLayout } from '../../shared/presentation'
@@ -56,7 +61,7 @@ const loadShortcutProfileState = (): ShortcutProfileState => {
 
 type Workspace = 'console' | 'library' | 'editor' | 'scenes' | 'automation' | 'scripture' | 'live-scripture' | 'media' | 'settings' | 'help'
 type PaneSizes = { consoleLeft: number; consoleBottom: number; editorLeft: number; editorRight: number }
-type MediaAsset = { id: number; path: string; type: 'image' | 'video' | string; name?: string; duration?: number }
+type MediaAsset = { id: number; path: string; type: 'image' | 'video' | string; name?: string; duration?: number | null }
 type StageTimerPayload = { mode: 'countdown' | 'elapsed'; label: string; startedAt: number; expiresAt?: number }
 
 const normalizeMediaAsset = (asset: any): MediaAsset => ({
@@ -67,16 +72,16 @@ const normalizeMediaAsset = (asset: any): MediaAsset => ({
   duration: asset?.duration,
 })
 
-const NAV_ITEMS: Array<{ id: Exclude<Workspace, 'help'>; label: string; icon: IconName }> = [
-  { id: 'console', label: 'Console', icon: 'console' },
-  { id: 'library', label: 'Library', icon: 'library' },
-  { id: 'editor', label: 'Song Editor', icon: 'editor' },
-  { id: 'scenes', label: 'Slide Designer', icon: 'editor' },
-  { id: 'automation', label: 'Automation', icon: 'settings' },
-  { id: 'scripture', label: 'Scripture', icon: 'scripture' },
-  { id: 'live-scripture', label: 'Live Scripture', icon: 'mic' },
-  { id: 'media', label: 'Media', icon: 'media' },
-  { id: 'settings', label: 'Settings', icon: 'settings' },
+const NAV_ITEMS: Array<{ id: Exclude<Workspace, 'help'>; label: string; icon: IconName; group: string }> = [
+  { id: 'console', label: 'Console', icon: 'console', group: 'Live' },
+  { id: 'library', label: 'Library', icon: 'library', group: 'Create' },
+  { id: 'editor', label: 'Song Editor', icon: 'editor', group: 'Create' },
+  { id: 'scenes', label: 'Slide Designer', icon: 'grid', group: 'Create' },
+  { id: 'automation', label: 'Automation', icon: 'queue', group: 'Manage' },
+  { id: 'scripture', label: 'Scripture', icon: 'scripture', group: 'Live' },
+  { id: 'live-scripture', label: 'Live Scripture', icon: 'mic', group: 'Live' },
+  { id: 'media', label: 'Media', icon: 'media', group: 'Create' },
+  { id: 'settings', label: 'Settings', icon: 'settings', group: 'Manage' },
 ]
 
 const PAGE_META: Record<Workspace, { title: string; subtitle: string }> = {
@@ -177,106 +182,6 @@ const splitPresentationText = (source: string, maxLines = 4, maxCharacters = 56)
   }
   flush()
   return slides
-}
-
-const createGeneratedTextScene = (args: {
-  projectId: number
-  cueId: number
-  title: string
-  text: string
-  theme: Record<string, unknown>
-  order: number
-  kind: 'song' | 'scripture'
-  reference?: string
-  sectionId?: number
-  slideIndex: number
-}): PresentationScene => {
-  const canvas = { width: 1920, height: 1080 }
-  const background = typeof args.theme.bg === 'string' ? args.theme.bg : '#101a2b'
-  const color = typeof args.theme.color === 'string' ? args.theme.color : '#ffffff'
-  const fontFamily = typeof args.theme.fontFamily === 'string' ? args.theme.fontFamily : 'Manrope'
-  const configuredSize = Number(args.theme.fontSize) || 42
-  const fontSize = Math.max(48, Math.min(82, Math.round(configuredSize * 1.45)))
-  const textAlign = args.theme.textAlign === 'left' || args.theme.textAlign === 'right' ? args.theme.textAlign : 'center'
-  const elements: PresentationScene['layers'][number]['elements'] = []
-  if (args.reference) {
-    elements.push({
-      type: 'scripture', name: 'Reference', x: 150, y: 100, width: 1620, height: 130,
-      rotation: 0, visible: true, locked: false, opacity: 1,
-      content: { text: args.reference, color, fontFamily, fontSize: Math.max(30, Math.round(fontSize * 0.58)), fontWeight: 600, align: 'center' },
-    })
-  }
-  elements.push({
-    type: args.kind === 'scripture' ? 'scripture' : 'text', name: args.kind === 'song' ? 'Lyrics' : 'Passage',
-    x: 150, y: args.reference ? 270 : 190, width: 1620, height: args.reference ? 650 : 720,
-    rotation: 0, visible: true, locked: false, opacity: 1,
-    content: { text: args.text, color, fontFamily, fontSize, fontWeight: Number(args.theme.fontWeight) || 700, align: textAlign },
-  })
-  return {
-    version: 1,
-    projectId: args.projectId,
-    cueId: args.cueId,
-    title: args.title,
-    canvas,
-    theme: { ...args.theme, bg: background, color },
-    metadata: {
-      generatedBy: args.kind,
-      generatedSlideOrder: args.order,
-      generatedSlideIndex: args.slideIndex,
-      ...(args.sectionId != null ? { generatedSectionId: args.sectionId } : {}),
-    },
-    layers: [{ name: 'Generated Content', visible: true, locked: false, opacity: 1, blendMode: 'normal', elements }],
-  }
-}
-
-const createMediaScene = (args: {
-  projectId: number
-  cueId?: number | null
-  title: string
-  path: string
-  mediaType: string
-  theme: Record<string, unknown>
-  playback?: MediaPlaybackSettings
-}): PresentationScene => {
-  const canvas = { width: 1920, height: 1080 }
-  const type = args.mediaType === 'video' ? 'video' : args.mediaType === 'audio' ? 'audio' : 'image'
-  const loop = args.playback?.loop ?? (type === 'video')
-  const requestedVolume = Number(args.playback?.volume ?? 1)
-  const requestedFadeIn = Number(args.playback?.fadeInMs ?? 0)
-  const requestedFadeOut = Number(args.playback?.fadeOutMs ?? 0)
-  const content: Record<string, unknown> = {
-    src: args.path,
-    fit: 'cover',
-    loop,
-    muted: args.playback?.muted ?? (type !== 'audio'),
-    playbackRate: args.playback?.playbackRate ?? 1,
-    volume: Number.isFinite(requestedVolume) ? Math.max(0, Math.min(1, requestedVolume)) : 1,
-    fadeInMs: Number.isFinite(requestedFadeIn) ? Math.max(0, Math.min(30_000, requestedFadeIn)) : 0,
-    fadeOutMs: Number.isFinite(requestedFadeOut) ? Math.max(0, Math.min(30_000, requestedFadeOut)) : 0,
-    ...(type === 'video' || type === 'audio' ? { audioBus: args.playback?.audioBus ?? 'program' } : {}),
-    ...(type === 'video' ? {
-      countdownMode: args.playback?.countdownMode ?? 'off',
-      countdownPosition: args.playback?.countdownPosition ?? 'bottom-right',
-    } : {}),
-    ...(type === 'audio' ? { controls: false } : {}),
-  }
-  const { backgroundImage: _backgroundImage, ...theme } = args.theme
-  return {
-    version: 1,
-    projectId: args.projectId,
-    cueId: args.cueId ?? null,
-    title: args.title,
-    canvas,
-    theme: { ...theme, bg: typeof theme.bg === 'string' ? theme.bg : '#000000' },
-    metadata: { generatedBy: 'media', mediaType: type },
-    layers: [{
-      name: 'media', visible: true, locked: false, opacity: 1, blendMode: 'normal',
-      elements: [{
-        type, name: args.title, x: 0, y: 0, width: canvas.width, height: canvas.height,
-        rotation: 0, visible: true, locked: false, opacity: 1, content,
-      }],
-    }],
-  }
 }
 
 const parseSongImport = (filePath: string, source: string): { title: string; artist?: string; tempo?: number; key?: string; sections: Array<{ type: string; text: string }> } => {
@@ -483,6 +388,7 @@ const AppInner: React.FC = () => {
     return window.worship ? 'console' : 'live-scripture'
   })
   const [showProjects, setShowProjects] = React.useState<ShowProject[]>([])
+  const [savedThemes, setSavedThemes] = React.useState<typeof THEME_PRESETS>([])
   const [activeProjectId, setActiveProjectId] = React.useState<number | null>(null)
   const [themeLoadedProjectId, setThemeLoadedProjectId] = React.useState<number | null>(null)
   const [projectWorkspace, setProjectWorkspace] = React.useState<ProjectWorkspace | null>(null)
@@ -791,6 +697,8 @@ const AppInner: React.FC = () => {
 
   // ── Effects ────────────────────────────────────────────────────────────────
 
+  React.useEffect(() => { if (!isOutput) dbService.themes.getAll().then(setSavedThemes).catch(() => undefined) }, [isOutput])
+
   React.useEffect(() => {
     if (isOutput || activeProjectId == null || themeLoadedProjectId !== activeProjectId) return
     const timeout = window.setTimeout(() => {
@@ -1020,7 +928,7 @@ const AppInner: React.FC = () => {
           const d = await window.worship.displays.getAll()
           if (d?.length) setDisplays(d)
         } else if (!window.worship && window.screen) {
-          setDisplays([{ id: 1, label: 'Browser display', bounds: { x: 0, y: 0, width: window.screen.width, height: window.screen.height }, size: { width: window.screen.width, height: window.screen.height }, workArea: { x: 0, y: 0, width: window.screen.availWidth, height: window.screen.availHeight }, isPrimary: true, scaleFactor: window.devicePixelRatio || 1, internal: true, rotation: 0, touchSupport: 'unknown', displayFrequency: 60 }])
+          setDisplays([{ id: 1, label: 'Browser display', bounds: { x: 0, y: 0, width: window.screen.width, height: window.screen.height }, size: { width: window.screen.width, height: window.screen.height }, nativeSize: displayNativeSize({ size: { width: window.screen.width, height: window.screen.height }, scaleFactor: window.devicePixelRatio || 1 }), workArea: { x: 0, y: 0, width: window.screen.availWidth, height: window.screen.availHeight }, isPrimary: true, scaleFactor: window.devicePixelRatio || 1, internal: true, rotation: 0, touchSupport: 'unknown', displayFrequency: 60 }])
         }
         if (window.worship?.app?.getVersion) {
           const v = await window.worship.app.getVersion()
@@ -1285,6 +1193,7 @@ const AppInner: React.FC = () => {
     }
     setPreviewScene(updatedScene)
     try {
+      if (!window.worship) { if (scene.projectId === 0 && scene.id) await browserScenes.save(updatedScene); notify('Preview text updated', scene.projectId === 0 && scene.id ? 'Browser slide saved. Send it live when ready' : 'Send it live when ready; this is a browser preview draft', 'success'); return }
       const savedScene = await presentationService.saveScene(updatedScene)
       setPreviewScene((current) => current?.title === savedScene.title && current?.cueId === savedScene.cueId ? savedScene : current)
       notify('Preview text updated', 'Scene saved. Send it live when ready', 'success')
@@ -1346,7 +1255,7 @@ const AppInner: React.FC = () => {
     setPreviewScene(null)
     pushSlideUndo(currentSlide)
     setCurrentSlide(rendered)
-    if (live) { setLiveSlide(rendered); sendLiveState(rendered) }
+    if (live) { if (presentationPaused) { notify('Presentation paused', 'Resume before sending a song section live', 'warn'); return } setLiveScene(null); setLiveCueId(null); setLiveSlide(rendered); sendLiveState(rendered, null, null); setIsOnAir(true) }
   }
 
   const saveSectionEdits = () => {
@@ -1519,19 +1428,19 @@ const AppInner: React.FC = () => {
 
   const importMedia = async () => {
     try {
+      if (!window.worship?.dialog?.openFiles) { const files = await pickBrowserMedia(); if (!files.length) return; const assets = await browserMedia.importFiles(files); await refreshMediaAssets(); notify('Media imported', `${assets.length} item(s) added to this browser`, 'success'); return }
       const filePaths: string[] = await window.worship.dialog.openFiles({
         title: 'Import Media',
-        filters: [{ name: 'Media Files', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'mp4', 'mov', 'mkv', 'webm', 'avi'] }],
+        filters: [{ name: 'Media Files', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v'] }],
         multiSelections: true,
       })
       if (!filePaths.length) return
       const assets = filePaths.map((filePath) => {
-        const ext = (filePath.split('.').pop() || '').toLowerCase()
-        const isVideo = ['mp4', 'mov', 'mkv', 'webm', 'avi'].includes(ext)
+        const isVideo = presentationMediaType(filePath) === 'video'
         return {
           path: filePath,
           type: isVideo ? 'video' : 'image',
-          name: filePath.split('\\').pop() || filePath.split('/').pop() || '',
+          name: presentationAssetName(filePath),
           duration: isVideo ? 0 : null,
           folderId: null,
         }
@@ -2018,7 +1927,7 @@ const AppInner: React.FC = () => {
       return
     }
     const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId)
-    const content = { text: asset.name || asset.path.split('\\').pop() || 'Media', mediaPath: asset.path, mediaType: asset.type, assetId: asset.id, mediaPlayback: playback }
+    const content = { text: asset.name || presentationAssetName(asset.path), mediaPath: asset.path, mediaType: asset.type, assetId: asset.id, mediaPlayback: playback }
     let cue: ShowCue | undefined
     if (playlist?.legacyScheduleId != null) {
       const legacy = await dbService.schedule.addItem(asset.type, asset.name || asset.path, playlist.legacyScheduleId)
@@ -2147,7 +2056,7 @@ const AppInner: React.FC = () => {
   }
 
   const sendMediaToPreview = (asset: MediaAsset, playback?: MediaPlaybackSettings) => {
-    const title = asset.name || asset.path.split('\\').pop()?.split('/').pop() || 'Media'
+    const title = asset.name || presentationAssetName(asset.path)
     const scene = createMediaScene({
       projectId: activeProjectId || 0,
       title,
@@ -2158,13 +2067,13 @@ const AppInner: React.FC = () => {
     })
     setPreviewScene(scene)
     setPreviewCueId(null)
-    setTheme({ ...theme, backgroundImage: asset.path })
     setCurrentSlide(scene.title)
     notify('Media to preview', asset.name || 'Preview media changed', 'info')
   }
 
   const sendMediaToLive = (asset: MediaAsset, playback?: MediaPlaybackSettings) => {
-    const title = asset.name || asset.path.split('\\').pop()?.split('/').pop() || 'Media'
+    if (presentationPaused) { notify('Presentation paused', 'Resume before sending media live', 'warn'); return false }
+    const title = asset.name || presentationAssetName(asset.path)
     const scene = createMediaScene({
       projectId: activeProjectId || 0,
       title,
@@ -2173,48 +2082,54 @@ const AppInner: React.FC = () => {
       theme: theme as unknown as Record<string, unknown>,
       playback,
     })
-    setPreviewScene(null)
+    setPreviewScene(scene)
     setLiveScene(scene)
     setLiveCueId(null)
-    const updatedTheme = { ...theme, backgroundImage: asset.path }
-    setTheme(updatedTheme)
     setCurrentSlide(scene.title)
     setLiveSlide(scene.title)
     sendLiveState(scene.title, scene, null)
     setIsOnAir(true)
     notify('Media sent live', asset.name || 'Live outputs updated', 'success')
+    return true
   }
 
   const addBackgroundAssets = async () => {
     try {
+      if (!window.worship?.dialog?.openFiles) {
+        const files = await pickBrowserMedia(); if (!files.length) return
+        const assets = await browserMedia.importFiles(files); await refreshMediaAssets()
+        if (assets[0]) setTheme({ ...theme, backgroundImage: assets[0].path, backgroundType: assets[0].type as 'image' | 'video', gradient: '' })
+        notify('Backgrounds added', `${assets.length} background${assets.length === 1 ? '' : 's'} ready to use`, 'success'); return
+      }
       const filePaths: string[] = await window.worship.dialog.openFiles({
-        title: 'Add Background Images',
-        filters: [{ name: 'Background Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }],
+        title: 'Add Backgrounds',
+        filters: [{ name: 'Images and videos', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'mp4', 'webm', 'mov', 'm4v', 'mkv', 'avi'] }],
         multiSelections: true,
       })
       if (!filePaths.length) return
 
       for (const filePath of filePaths) {
-        const fileName = filePath.split('\\').pop() || filePath.split('/').pop() || 'Background'
-        await dbService.media.createAsset(filePath, 'image', fileName, null, null)
+        const fileName = presentationAssetName(filePath)
+        await dbService.media.createAsset(filePath, presentationMediaType(filePath) || 'image', fileName, null, null)
       }
       await refreshMediaAssets()
-      setTheme({ ...theme, backgroundImage: filePaths[0], gradient: '' })
-      notify('Backgrounds added', `${filePaths.length} image${filePaths.length === 1 ? '' : 's'} ready to use`, 'success')
+      setTheme({ ...theme, backgroundImage: filePaths[0], backgroundType: presentationMediaType(filePaths[0]), gradient: '' })
+      notify('Backgrounds added', `${filePaths.length} background${filePaths.length === 1 ? '' : 's'} ready to use`, 'success')
     } catch (error) {
       console.error('Failed to add background images:', error)
-      notify('Background import failed', 'Could not add the selected images', 'warn')
+      notify('Background import failed', error instanceof Error ? error.message : 'Could not add the selected images', 'warn')
     }
   }
 
   const pickLogoFile = async () => {
     try {
+      if (!window.worship?.dialog?.openFiles) { const files = await pickBrowserMedia('image/*', false); if (!files.length) return; const [asset] = await browserMedia.importFiles(files); if (asset) setLogoImage(asset.path); return }
       const files: string[] = await window.worship.dialog.openFiles({
         title: 'Select Logo Image',
         filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'] }],
       })
       if (files[0]) setLogoImage(files[0])
-    } catch { /* ignore */ }
+    } catch (error) { notify('Logo import failed', error instanceof Error ? error.message : 'Could not select the logo', 'warn') }
   }
 
   // ── Command palette commands ───────────────────────────────────────────────
@@ -2251,7 +2166,7 @@ const AppInner: React.FC = () => {
     })),
     ...mediaAssets.map((asset: any) => ({
       id: `search-media-${asset.id}`,
-      label: `Preview ${asset.name || asset.path.split('\\').pop()?.split('/').pop() || 'Media'}`,
+      label: `Preview ${asset.name || presentationAssetName(asset.path)}`,
       description: `${asset.type} · ${asset.path}`,
       category: 'Media',
       keywords: [asset.path, ...(Array.isArray(asset.tags) ? asset.tags : [])],
@@ -2413,18 +2328,17 @@ const AppInner: React.FC = () => {
             </div>
           </div>
         </div>
-        <div className="sidebar-section-label">WORKSPACE</div>
         <nav className="sidebar-nav" aria-label="Primary navigation">
-          {NAV_ITEMS.map((item) => (
-            <button key={item.id} className={`nav-button ${workspace === item.id ? 'active' : ''}`} onClick={() => setWorkspace(item.id)} aria-current={workspace === item.id ? 'page' : undefined}>
-              <span className="nav-icon"><AppIcon name={item.icon} size={17} /></span>
-              <span>{item.label}</span>
-            </button>
-          ))}
+          {['Live', 'Create', 'Manage'].map((group) => <div className="sidebar-nav-group" key={group}>
+            <div className="sidebar-section-label">{group}</div>
+            {NAV_ITEMS.filter((item) => item.group === group).map((item) => <button key={item.id} className={`nav-button ${workspace === item.id ? 'active' : ''}`} aria-label={item.label} title={item.label} onClick={() => setWorkspace(item.id)} aria-current={workspace === item.id ? 'page' : undefined}>
+              <span className="nav-icon"><AppIcon name={item.icon} size={17} /></span><span>{item.label}</span>
+            </button>)}
+          </div>)}
         </nav>
         <div className="sidebar-footer">
           <div className="sidebar-section-label">SUPPORT</div>
-          <button className={`nav-button ${workspace === 'help' ? 'active' : ''}`} onClick={() => setWorkspace('help')} aria-current={workspace === 'help' ? 'page' : undefined}>
+          <button className={`nav-button ${workspace === 'help' ? 'active' : ''}`} aria-label="Help & shortcuts" title="Help & shortcuts" onClick={() => setWorkspace('help')} aria-current={workspace === 'help' ? 'page' : undefined}>
             <span className="nav-icon"><AppIcon name="help" size={17} /></span>
             <span>Help &amp; shortcuts</span>
           </button>
@@ -2572,7 +2486,7 @@ const AppInner: React.FC = () => {
               onSetGradientStart={setGradientStart}
               onSetGradientEnd={setGradientEnd}
               onPickBackground={(asset) => {
-                setTheme({ ...theme, backgroundImage: asset.path, gradient: '' })
+                setTheme({ ...theme, backgroundImage: asset.path, backgroundType: presentationMediaType(asset.path, asset.type), gradient: '' })
                 notify('Background selected', asset.name || 'Editor background updated', 'success')
               }}
               onAddBackground={addBackgroundAssets}
@@ -2582,7 +2496,13 @@ const AppInner: React.FC = () => {
               onApplyToCurrentServiceItem={applyEditorToCurrentServiceItem}
               onSaveTemplate={async () => {
                 const name = await showDialog({ type: 'prompt', title: 'Save Template', defaultValue: 'My Template', confirmLabel: 'Save' })
-                if (typeof name === 'string' && name.trim()) saveTemplate(name.trim())
+                if (typeof name !== 'string' || !name.trim()) return
+                try {
+                  await saveTemplate(name.trim())
+                  const templates = await dbService.themes.getAll().catch(() => [])
+                  if (templates.length) setSavedThemes(templates)
+                  notify('Template saved', name.trim(), 'success')
+                } catch (error) { notify('Could not save template', error instanceof Error ? error.message : String(error), 'warn') }
               }}
               onUndo={undo}
               onRedo={redo}
@@ -2595,6 +2515,8 @@ const AppInner: React.FC = () => {
             <SceneDesigner
               projectId={activeProjectId}
               cues={projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId)?.cues || []}
+              onPreview={(scene) => { setPreviewScene(scene); setPreviewCueId(scene.cueId ?? null); setCurrentSlide(scene.title); notify('Slide sent to preview', scene.title, 'info') }}
+              onSendLive={(scene) => { if (presentationPaused) { notify('Presentation paused', 'Resume before sending this slide live', 'warn'); return false } setPreviewScene(scene); setPreviewCueId(scene.cueId ?? null); setCurrentSlide(scene.title); setLiveScene(scene); setLiveCueId(scene.cueId ?? null); setLiveSlide(scene.title); sendLiveState(scene.title, scene, scene.cueId ?? null); setIsOnAir(true); notify('Slide sent live', scene.title, 'success'); return true }}
             />
           )}
 
@@ -2646,7 +2568,7 @@ const AppInner: React.FC = () => {
               outputResolution={outputResolution}
               outputHardware={outputHardware}
               activeOutputId={activeOutputId}
-              themePresets={THEME_PRESETS}
+              themePresets={[...savedThemes.filter((item) => item.name !== 'Default'), ...THEME_PRESETS.filter((preset) => !savedThemes.some((saved) => saved.name === preset.name))]}
               logoImage={logoImage}
               displays={displays}
               appVersion={appVersion}
@@ -2659,7 +2581,8 @@ const AppInner: React.FC = () => {
               onResetActiveShortcutProfile={resetActiveShortcutProfile}
               onUpdateShortcutBinding={updateShortcutBinding}
               onRefreshSharedData={async () => {
-                const [songs, configs] = await Promise.all([dbService.songs.getAll(), dbService.outputs.getConfigs()])
+                const [songs, configs, themes] = await Promise.all([dbService.songs.getAll(), dbService.outputs.getConfigs(), dbService.themes.getAll()])
+                setSavedThemes(themes)
                 useStore.setState({
                   songs,
                   outputConfigs: configs.map((config) => ({

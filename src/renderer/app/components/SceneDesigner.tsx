@@ -1,7 +1,10 @@
 import React from 'react'
 import { presentationService } from '../services/presentations'
-import { AUDIO_BUSES, AudioBus, PresentationElement, PresentationElementType, PresentationFillLayer, PresentationGradientStop, PresentationScene, PresentationSceneSummary, PresentationTemplate, presentationElementFilter, presentationFillLayers, presentationGradientStops, presentationMaskClipPath, ShowCue, withTemplateElementKeys } from '../../../shared/presentation'
-import { DynamicText, SceneShapeFill, SceneVideoElement } from './OutputView'
+import { AUDIO_BUSES, AudioBus, PresentationElement, PresentationElementType, PresentationFillLayer, PresentationGradientStop, PresentationScene, PresentationSceneSummary, PresentationTemplate, presentationAssetUrl, presentationAssetName, presentationMediaType, presentationElementFilter, presentationFillLayers, presentationGradientStops, presentationMaskClipPath, ShowCue, withTemplateElementKeys } from '../../../shared/presentation'
+import { DynamicText, PresentationBackground, SceneShapeFill, SceneVideoElement } from './OutputView'
+import { browserMedia, pickBrowserMedia } from '../services/browserMedia'
+import { browserScenes } from '../services/browserScenes'
+import { browserOutputs } from '../services/browserOutput'
 import { richTextToPlainText } from './RichText'
 import { AppIcon } from './ui'
 
@@ -10,6 +13,8 @@ declare const window: any
 type Props = {
   projectId: number | null
   cues: ShowCue[]
+  onPreview?: (scene: PresentationScene) => void
+  onSendLive?: (scene: PresentationScene) => boolean | void
 }
 
 const DEFAULT_CANVAS = { width: 1920, height: 1080 }
@@ -50,7 +55,7 @@ const sceneAutoLabel = (scene: PresentationScene) => {
     if (mediaElement) {
       const source = readString(mediaElement, 'src')
       const elementName = mediaElement.name?.trim() || ''
-      candidate = source.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || (/^(image|video)$/i.test(elementName) ? '' : elementName)
+      candidate = presentationAssetName(source).replace(/\.[^.]+$/, '') || (/^(image|video)$/i.test(elementName) ? '' : elementName)
     }
   }
   const normalized = candidate.replace(/\s+/g, ' ').trim()
@@ -79,7 +84,8 @@ type TemplateUpdateReview = {
   selectedIds: number[]
 }
 
-export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
+export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onSendLive }) => {
+  const browserDrafts = !projectId && !window.worship
   const [scenes, setScenes] = React.useState<PresentationSceneSummary[]>([])
   const [templates, setTemplates] = React.useState<PresentationTemplate[]>([])
   const [scene, setScene] = React.useState<PresentationScene | null>(null)
@@ -88,7 +94,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
   const [selectedElementIds, setSelectedElementIds] = React.useState<number[]>([])
   const [selectedLayerIndex, setSelectedLayerIndex] = React.useState(0)
   const [selectedCueId, setSelectedCueId] = React.useState<number | null>(cues[0]?.id ?? null)
-  const [dragSession, setDragSession] = React.useState<{ mode: 'move' | 'resize'; startX: number; startY: number; initial: PresentationElement[]; before: PresentationScene } | null>(null)
+  const [dragSession, setDragSession] = React.useState<{ mode: 'move' | 'resize'; startX: number; startY: number; initial: PresentationElement[]; before: PresentationScene; layerIndex: number } | null>(null)
   const [undoStack, setUndoStack] = React.useState<PresentationScene[]>([])
   const [redoStack, setRedoStack] = React.useState<PresentationScene[]>([])
   const [projectHistory, setProjectHistory] = React.useState<{ canUndo: boolean; canRedo: boolean; undoLabel: string | null; redoLabel: string | null }>({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null })
@@ -108,7 +114,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
   }
 
   const refreshScenes = React.useCallback(async () => {
-    if (!projectId) {
+    if (!projectId && !browserDrafts) {
       setScenes([])
       setProjectHistory({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null })
       persistedSceneJson.current = null
@@ -118,15 +124,19 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
       setRedoStack([])
       return
     }
+    if (browserDrafts) {
+      try { setScenes(await browserScenes.list()) } catch (error) { setStatus(String(error)) }
+      return
+    }
     try {
-      const [rows, templateRows, history] = await Promise.all([presentationService.listScenes(projectId), presentationService.listTemplates(projectId), presentationService.getHistoryStatus(projectId)])
+      const [rows, templateRows, history] = await Promise.all([presentationService.listScenes(projectId!), presentationService.listTemplates(projectId!), presentationService.getHistoryStatus(projectId!)])
       setScenes(rows)
       setTemplates(templateRows)
       setProjectHistory(history)
     } catch (error) {
       setStatus(String(error))
     }
-  }, [projectId])
+  }, [projectId, browserDrafts])
 
   React.useEffect(() => {
     replaceScene(null)
@@ -141,8 +151,10 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
 
   React.useEffect(() => {
     if (selectedSceneId == null) return
+    if (sceneRef.current?.id === selectedSceneId && persistedSceneJson.current === JSON.stringify(sceneRef.current)) return
     let cancelled = false
-    presentationService.getScene(selectedSceneId).then((loaded) => {
+    const request = browserDrafts ? browserScenes.get(selectedSceneId) : presentationService.getScene(selectedSceneId)
+    request.then((loaded) => {
       if (cancelled) return
       replaceScene(loaded)
       persistedSceneJson.current = JSON.stringify(loaded)
@@ -155,7 +167,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
       setStatus('Scene loaded')
     }).catch((error) => setStatus(String(error)))
     return () => { cancelled = true }
-  }, [selectedSceneId])
+  }, [selectedSceneId, browserDrafts])
 
   const updateScene = (update: (current: PresentationScene) => PresentationScene, recordHistory = true) => {
     const currentScene = sceneRef.current
@@ -424,11 +436,12 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
     updateScene((current) => ({ ...current, layers: [...current.layers, { name: `Layer ${current.layers.length + 1}`, visible: true, locked: false, opacity: 1, blendMode: 'normal', elements: [] }] }))
     setSelectedLayerIndex(scene.layers.length)
     setSelectedElementId(null)
+    setSelectedElementIds([])
   }
 
   const startNewScene = () => {
-    if (!projectId) return
-    replaceScene(blankScene(projectId, selectedCueId))
+    if (!projectId && !browserDrafts) return
+    replaceScene(blankScene(projectId || 0, selectedCueId))
     persistedSceneJson.current = null
     setUndoStack([])
     setRedoStack([])
@@ -440,15 +453,15 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
   }
 
   const save = async () => {
-    if (!scene || !projectId) return
+    if (!scene || (!projectId && !browserDrafts)) return
     setBusy(true)
     try {
-      const saved = await presentationService.saveScene({ ...scene, projectId, cueId: selectedCueId })
+      const saved = browserDrafts ? await browserScenes.save({ ...scene, projectId: 0, cueId: selectedCueId }) : await presentationService.saveScene({ ...scene, projectId: projectId!, cueId: selectedCueId })
       replaceScene(saved)
       persistedSceneJson.current = JSON.stringify(saved)
       setSelectedSceneId(saved.id ?? null)
       await refreshScenes()
-      setStatus('Saved')
+      setStatus(browserDrafts ? 'Saved in this browser' : 'Saved')
     } catch (error) {
       setStatus(`Save failed: ${String(error)}`)
     } finally {
@@ -457,19 +470,21 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
   }
 
   const sendLive = async () => {
-    if (!scene || !projectId) return
+    if (!scene || (!projectId && !browserDrafts)) return
+    if (onSendLive) { if (onSendLive({ ...scene, projectId: projectId || 0, cueId: selectedCueId }) === false) { setStatus('Presentation paused'); return } setStatus('Sent live to outputs'); return }
+    if (browserDrafts) { const ids = browserOutputs.list().map((item) => item.id); (ids.length ? ids : [1, 2]).forEach((id) => browserOutputs.setState(id, { scene, slideTitle: scene.title, theme: scene.theme, role: id === 3 ? 'stage' : 'audience' })); setStatus('Sent live to browser outputs'); return }
     setBusy(true)
     try {
       const [windows, outputLooks, outputConfigs, stageLayouts] = await Promise.all([
         window.worship.outputs.list(),
-        window.worship.looks?.getAll?.(projectId) || Promise.resolve({}),
+        window.worship.looks?.getAll?.(projectId!) || Promise.resolve({}),
         window.worship.outputs.getConfigs?.() || Promise.resolve([]),
-        window.worship.stageLayouts?.getAll?.(projectId) || Promise.resolve({}),
+        window.worship.stageLayouts?.getAll?.(projectId!) || Promise.resolve({}),
       ])
       const outputIds = (windows || []).map((item: any) => Number(item.id)).filter(Boolean)
       for (const id of outputIds.length ? outputIds : [1, 2]) {
         const config = outputConfigs.find((item: any) => item.id === id)
-        window.worship.outputs.setState(id, { scene: { ...scene, projectId, cueId: selectedCueId }, slideTitle: scene.title, theme: scene.theme, role: config?.role || 'audience', look: outputLooks[id], stageLayout: stageLayouts[id] })
+        window.worship.outputs.setState(id, { scene: { ...scene, projectId: projectId!, cueId: selectedCueId }, slideTitle: scene.title, theme: scene.theme, role: config?.role || 'audience', look: outputLooks[id], stageLayout: stageLayouts[id] })
       }
       setStatus('Sent live to outputs')
     } catch (error) {
@@ -490,7 +505,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
     const origins = new Map(dragSession.initial.map((element) => [element.id, element]))
     updateScene((current) => ({
       ...current,
-      layers: current.layers.map((layer, layerIndex) => layerIndex !== selectedLayerIndex ? layer : {
+      layers: current.layers.map((layer, layerIndex) => layerIndex !== dragSession.layerIndex ? layer : {
         ...layer,
         elements: layer.elements.map((element) => {
           const origin = origins.get(element.id)
@@ -504,14 +519,14 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
     }), false)
   }
 
-  const beginElementGesture = (event: React.PointerEvent<HTMLElement>, element: PresentationElement, mode: 'move' | 'resize') => {
+  const beginElementGesture = (event: React.PointerEvent<HTMLElement>, element: PresentationElement, mode: 'move' | 'resize', layerIndex = selectedLayerIndex) => {
     event.stopPropagation()
     if (!scene || element.id == null) return
     if (selectedElementId !== element.id) {
       setSelectedElementId(element.id)
       setSelectedElementIds([element.id])
     }
-    const layer = scene?.layers[selectedLayerIndex]
+    const layer = scene?.layers[layerIndex]
     if (element.locked || layer?.locked) return
     const targets = mode === 'move' && element.groupId
       ? (layer?.elements || []).filter((item) => item.groupId === element.groupId && !item.locked)
@@ -520,8 +535,8 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
     const bounds = canvasRef.current.getBoundingClientRect()
     const startX = (event.clientX - bounds.left) / bounds.width * (scene?.canvas.width || DEFAULT_CANVAS.width)
     const startY = (event.clientY - bounds.top) / bounds.height * (scene?.canvas.height || DEFAULT_CANVAS.height)
-    setDragSession({ mode, startX, startY, initial: targets, before: scene })
-    event.currentTarget.setPointerCapture(event.pointerId)
+    setDragSession({ mode, startX, startY, initial: targets, before: scene, layerIndex })
+    event.currentTarget.setPointerCapture?.(event.pointerId)
   }
 
   const deleteSelectedElement = () => {
@@ -702,16 +717,31 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
   }
 
   const chooseMedia = async () => {
-    if (!selectedElement || !window?.worship?.dialog?.openFiles) return
-    const ext = selectedElement.type === 'image' ? ['png', 'jpg', 'jpeg', 'webp', 'gif'] : selectedElement.type === 'audio' ? ['mp3', 'wav', 'ogg', 'm4a'] : ['mp4', 'mov', 'webm', 'mkv', 'avi']
-    const paths: string[] = await window.worship.dialog.openFiles({ title: `Choose ${selectedElement.type}`, filters: [{ name: `${selectedElement.type} files`, extensions: ext }], multiSelections: false })
-    if (paths?.[0]) updateElementContent(selectedElement.id!, 'src', paths[0])
+    if (!selectedElement) return
+    try {
+      if (!window.worship?.dialog?.openFiles) { const files = await pickBrowserMedia(selectedElement.type === 'image' ? 'image/*' : selectedElement.type === 'audio' ? 'audio/*' : 'video/*', false); if (!files.length) return; const [asset] = await browserMedia.importFiles(files); if (asset) { updateElementContents(selectedElement.id!, { src: asset.path }); updateElement(selectedElement.id!, { name: asset.name }) } return }
+      const ext = selectedElement.type === 'image' ? ['png', 'jpg', 'jpeg', 'webp', 'gif'] : selectedElement.type === 'audio' ? ['mp3', 'wav', 'ogg', 'm4a'] : ['mp4', 'mov', 'webm', 'mkv', 'avi']
+      const paths: string[] = await window.worship.dialog.openFiles({ title: `Choose ${selectedElement.type}`, filters: [{ name: `${selectedElement.type} files`, extensions: ext }], multiSelections: false })
+      if (paths?.[0]) updateElementContent(selectedElement.id!, 'src', paths[0])
+    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
   }
 
   const chooseFillImage = async () => {
-    if (!selectedElement || selectedElement.type !== 'shape' || !window?.worship?.dialog?.openFiles) return
-    const paths: string[] = await window.worship.dialog.openFiles({ title: 'Choose shape fill image', filters: [{ name: 'Image files', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'] }], multiSelections: false })
-    if (paths?.[0]) updateElementContents(selectedElement.id!, { fillType: 'image', fillImagePath: paths[0] })
+    if (!selectedElement || selectedElement.type !== 'shape') return
+    try {
+      if (!window.worship?.dialog?.openFiles) { const files = await pickBrowserMedia('image/*', false); if (!files.length) return; const [asset] = await browserMedia.importFiles(files); if (asset) updateElementContents(selectedElement.id!, { fillType: 'image', fillImagePath: asset.path }); return }
+      const paths: string[] = await window.worship.dialog.openFiles({ title: 'Choose shape fill image', filters: [{ name: 'Image files', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'] }], multiSelections: false })
+      if (paths?.[0]) updateElementContents(selectedElement.id!, { fillType: 'image', fillImagePath: paths[0] })
+    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
+  }
+
+  const chooseBackground = async () => {
+    if (!scene) return
+    try {
+      if (!window.worship?.dialog?.openFiles) { const files = await pickBrowserMedia('image/*,video/*', false); if (!files.length) return; const [asset] = await browserMedia.importFiles(files); if (asset) updateScene((current) => ({ ...current, theme: { ...current.theme, backgroundImage: asset.path, backgroundType: asset.type } })); return }
+      const paths = await window.worship.dialog.openFiles({ title: 'Choose slide background', filters: [{ name: 'Images and videos', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'mp4', 'webm', 'mov', 'm4v'] }] })
+      if (paths?.[0]) updateScene((current) => ({ ...current, theme: { ...current.theme, backgroundImage: paths[0], backgroundType: presentationMediaType(paths[0]) } }))
+    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
   }
 
   const changeShapeFillMode = (fillType: string) => {
@@ -798,6 +828,8 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
       style.alignItems = 'center'
       style.justifyContent = style.textAlign === 'left' ? 'flex-start' : style.textAlign === 'right' ? 'flex-end' : 'center'
       style.textShadow = '0 2px 8px rgba(0,0,0,.55)'
+      style.whiteSpace = 'pre-wrap'
+      style.lineHeight = 1.18
     }
     if (element.type === 'shape') style.borderRadius = `${readNumber(element, 'borderRadius', 16) / (scene?.canvas.width || DEFAULT_CANVAS.width) * 100}cqw`
     return style
@@ -811,25 +843,26 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
           <h2>Canvas &amp; layers</h2>
         </div>
         <div className="scene-designer-controls">
-          <select aria-label="Saved slides" value={selectedSceneId ?? ''} onChange={(event) => setSelectedSceneId(event.target.value ? Number(event.target.value) : null)} disabled={!projectId}>
+          <select aria-label="Saved slides" value={selectedSceneId ?? ''} onChange={(event) => setSelectedSceneId(event.target.value ? Number(event.target.value) : null)} disabled={!projectId && !browserDrafts}>
             <option value="">Choose a saved slide</option>
             {scenes.map((item) => <option key={item.id} value={item.id}>{item.title || `Slide ${item.id}`}</option>)}
           </select>
           <button className="soft-button" onClick={() => { void autoLabelCueSlides() }} disabled={selectedCueId == null || busy} title="Generate titles from visible text or media for untitled slides linked to the selected cue">Auto-label cue slides</button>
-          <button className="soft-button" onClick={startNewScene} disabled={!projectId}><AppIcon name="plus" size={14} /> New Slide</button>
+          <button className="soft-button" onClick={startNewScene} disabled={!projectId && !browserDrafts}><AppIcon name="plus" size={14} /> New Slide</button>
           <button className="soft-button" onClick={undoScene} disabled={!scene || !undoStack.length || busy} title="Undo unsaved slide edit · Ctrl+Z">Undo scene</button>
           <button className="soft-button" onClick={redoScene} disabled={!scene || !redoStack.length || busy} title="Redo unsaved slide edit · Ctrl+Y">Redo scene</button>
           <button className="soft-button" onClick={() => void applyProjectHistory('undo')} disabled={!projectHistory.canUndo || busy || hasUnsavedSceneChanges} title={hasUnsavedSceneChanges ? 'Save or discard the current slide edit first' : projectHistory.undoLabel ? `Undo saved project change: ${projectHistory.undoLabel}` : 'Undo last saved project change'}>Undo saved</button>
           <button className="soft-button" onClick={() => void applyProjectHistory('redo')} disabled={!projectHistory.canRedo || busy || hasUnsavedSceneChanges} title={hasUnsavedSceneChanges ? 'Save or discard the current slide edit first' : projectHistory.redoLabel ? `Redo saved project change: ${projectHistory.redoLabel}` : 'Redo last saved project change'}>Redo saved</button>
           <button className="soft-button" onClick={() => { void save() }} disabled={!scene || busy}><AppIcon name="check" size={14} /> {busy ? 'Working…' : 'Save'}</button>
-          <button className="soft-button" onClick={() => { void saveAsTemplate() }} disabled={!scene || busy}>Save Template</button>
+          <button className="soft-button" onClick={() => { void saveAsTemplate() }} disabled={!scene || busy || !projectId} title={!projectId ? 'Open a desktop project to save a reusable scene template' : undefined}>Save Template</button>
           {scene && templates.some((item) => item.id === Number(scene.metadata?.templateId)) && <button className="soft-button" onClick={() => { void beginTemplateUpdate() }} disabled={busy}>Update linked template</button>}
+          <button className="soft-button" onClick={() => { if (scene) { onPreview?.({ ...scene, projectId: projectId || 0, cueId: selectedCueId }); setStatus('Sent to preview') } }} disabled={!scene || busy}><AppIcon name="eye" size={14} /> Preview</button>
           <button className="action-button live" onClick={() => { void sendLive() }} disabled={!scene || busy}><AppIcon name="send" size={14} /> Send Live</button>
         </div>
       </div>
 
-      {!projectId ? <div className="scene-empty">Create or select a project before designing slides.</div> : !scene ? (
-        <div className="scene-empty"><strong>Select a saved slide or create a new one.</strong><span>Slides are stored with the active project and can be linked to a playlist cue.</span></div>
+      {!projectId && !browserDrafts ? <div className="scene-empty">Create or select a project before designing slides.</div> : !scene ? (
+        <div className="scene-empty"><strong>Select a saved slide or create a new one.</strong><span>{browserDrafts ? 'Browser drafts are stored on this device. Desktop projects also support playlist linking and project history.' : 'Slides are stored with the active project and can be linked to a playlist cue.'}</span></div>
       ) : (
         <div className="scene-designer-grid">
           <aside className="scene-tool-panel">
@@ -842,9 +875,9 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
               </select>
             </label>
             <label className="scene-field"><span>Background color or CSS gradient</span><input value={String(scene.theme?.bg || '#101a2b')} onChange={(event) => updateScene((current) => ({ ...current, theme: { ...current.theme, bg: event.target.value } }))} placeholder="#101a2b or linear-gradient(...)" /></label>
-            <label className="scene-field"><span>Background image</span><input value={String(scene.theme?.backgroundImage || '')} onChange={(event) => updateScene((current) => ({ ...current, theme: { ...current.theme, backgroundImage: event.target.value } }))} placeholder="File path or URL" /></label>
+            <label className="scene-field"><span>Background image or video</span><input aria-label="Slide background path" value={String(scene.theme?.backgroundImage || '').startsWith('data:') ? 'Imported browser media' : String(scene.theme?.backgroundImage || '')} readOnly={String(scene.theme?.backgroundImage || '').startsWith('data:')} onChange={(event) => updateScene((current) => ({ ...current, theme: { ...current.theme, backgroundImage: event.target.value, backgroundType: presentationMediaType(event.target.value) } }))} placeholder="File path or URL" /></label><button className="soft-button" onClick={() => { void chooseBackground() }}>Choose background…</button>
             <label className="scene-field"><span>Reusable template</span>
-              <select value="" onChange={(event) => event.target.value && applyTemplate(Number(event.target.value))}>
+              <select value="" disabled={!templates.length} title={!projectId ? 'Reusable scene templates require a desktop project' : undefined} onChange={(event) => event.target.value && applyTemplate(Number(event.target.value))}>
                 <option value="">Apply template…</option>
                 {templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
@@ -873,7 +906,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
           </aside>
 
           <section className="scene-canvas-stage">
-            <div className="scene-canvas-toolbar"><span>{scene.canvas.width} × {scene.canvas.height}</span><span>{scene.layers[selectedLayerIndex]?.name || 'Layer'}</span></div>
+            <div className="scene-canvas-toolbar"><span>{scene.canvas.width} × {scene.canvas.height}</span><span>All visible layers · Editing {scene.layers[selectedLayerIndex]?.name || 'Layer'}</span></div>
             <div
               ref={canvasRef}
               className="scene-canvas"
@@ -882,29 +915,32 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
               onPointerUp={finishElementGesture}
               onPointerCancel={cancelElementGesture}
             >
-              {(scene.layers[selectedLayerIndex]?.visible ? scene.layers[selectedLayerIndex]?.elements : []).map((element, index) => (
-                <div
+              <PresentationBackground source={String(scene.theme?.backgroundImage || '')} type={scene.theme?.backgroundType} gradient={typeof scene.theme?.gradient === 'string' ? scene.theme.gradient : undefined} opacity={typeof scene.theme?.opacity === 'number' ? scene.theme.opacity : 100} blur={typeof scene.theme?.blur === 'number' ? scene.theme.blur : 0} poster={typeof scene.theme?.poster === 'string' ? scene.theme.poster : undefined} />
+              {scene.layers.map((layer, layerIndex) => layer.visible ? <div key={layer.id ?? layerIndex} data-testid={`scene-layer-${layerIndex}`} style={{ position: 'absolute', inset: 0, opacity: layer.opacity, mixBlendMode: layer.blendMode as React.CSSProperties['mixBlendMode'], pointerEvents: 'none' }}>
+                {layer.elements.filter((element) => element.visible).map((element, index) => <div
                   key={element.id ?? index}
-                  style={getElementStyle(element)}
+                  data-element-type={element.type}
+                  style={{ ...getElementStyle(element), pointerEvents: 'auto', border: element.id === selectedElementId && layerIndex === selectedLayerIndex ? '2px solid #9aaaff' : '1px solid transparent' }}
                   onPointerDown={(event) => {
-                    if (event.shiftKey) { selectElement(element, true); return }
+                    if (layerIndex !== selectedLayerIndex) { setSelectedLayerIndex(layerIndex); setSelectedElementId(element.id ?? null); setSelectedElementIds(element.id == null ? [] : [element.id]) }
+                    if (event.shiftKey && layerIndex === selectedLayerIndex) { selectElement(element, true); return }
                     if (!selectedElementIds.includes(element.id ?? -1)) selectElement(element, false)
-                    beginElementGesture(event, element, 'move')
+                    beginElementGesture(event, element, 'move', layerIndex)
                   }}
                 >
                   {element.type === 'image' && readString(element, 'src')
-                    ? <img src={readString(element, 'src')} alt="" style={{ width: '100%', height: '100%', objectFit: readString(element, 'fit', 'cover') as any, pointerEvents: 'none' }} />
+                    ? <img src={presentationAssetUrl(readString(element, 'src'))} alt="" style={{ width: '100%', height: '100%', objectFit: readString(element, 'fit', 'cover') as any, pointerEvents: 'none' }} />
                     : element.type === 'video' && readString(element, 'src')
                       ? <SceneVideoElement element={element} style={{ width: '100%', height: '100%', pointerEvents: 'none' }} />
                       : element.type === 'audio'
-                        ? <span>Audio: {readString(element, 'src') || 'Choose a track'}</span>
+                        ? <span>Audio: {readString(element, 'src') ? presentationAssetName(readString(element, 'src')) : 'Choose a track'}</span>
                       : element.type === 'shape'
                         ? <SceneShapeFill content={element.content} />
                         : <span><DynamicText value={readText(element)} /></span>}
-                  {element.id === selectedElementId && !element.locked && !scene.layers[selectedLayerIndex]?.locked && <button type="button" className="scene-resize-handle" aria-label="Resize element" onPointerDown={(event) => beginElementGesture(event, element, 'resize')} />}
-                </div>
-              ))}
-              {!scene.layers[selectedLayerIndex]?.elements.length && <div className="scene-canvas-hint">Add an element, then drag it into place.</div>}
+                  {element.id === selectedElementId && layerIndex === selectedLayerIndex && !element.locked && !layer.locked && <button type="button" className="scene-resize-handle" aria-label="Resize element" onPointerDown={(event) => beginElementGesture(event, element, 'resize', layerIndex)} />}
+                </div>)}
+              </div> : null)}
+              {!scene.layers.some((layer) => layer.visible && layer.elements.length) && <div className="scene-canvas-hint">Add an element, then drag it into place.</div>}
             </div>
           </section>
 
@@ -913,7 +949,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
             {!selectedElement ? <div className="scene-inspector-empty">Select an element on the canvas to edit its content and position.</div> : <>
               <strong className="scene-inspector-title">{selectedElement.name || selectedElement.type}</strong>
               {['text', 'scripture', 'timer', 'overlay'].includes(selectedElement.type) && <label className="scene-field"><span>Text</span><textarea value={readText(selectedElement)} onChange={(event) => updateElementContent(selectedElement.id!, 'text', event.target.value)} rows={6} placeholder="Use {{clock}}, {{date}} or {{datetime}} for live values" /></label>}
-              {(selectedElement.type === 'image' || selectedElement.type === 'video' || selectedElement.type === 'audio') && <label className="scene-field"><span>Media path or URL</span><input value={readString(selectedElement, 'src')} onChange={(event) => updateElementContent(selectedElement.id!, 'src', event.target.value)} placeholder="Choose or paste media path" /></label>}
+              {(selectedElement.type === 'image' || selectedElement.type === 'video' || selectedElement.type === 'audio') && <label className="scene-field"><span>Media path or URL</span><input value={readString(selectedElement, 'src').startsWith('data:') ? 'Imported browser media' : readString(selectedElement, 'src')} readOnly={readString(selectedElement, 'src').startsWith('data:')} onChange={(event) => updateElementContent(selectedElement.id!, 'src', event.target.value)} placeholder="Choose or paste media path" /></label>}
               {['text', 'scripture', 'timer', 'overlay'].includes(selectedElement.type) && <label className="scene-field"><span>Text color</span><input type="color" value={readString(selectedElement, 'color', '#ffffff')} onChange={(event) => updateElementContent(selectedElement.id!, 'color', event.target.value)} /></label>}
               {['text', 'scripture', 'timer', 'overlay'].includes(selectedElement.type) && <>
                 <label className="scene-field"><span>Font</span><input value={readString(selectedElement, 'fontFamily', 'Manrope')} onChange={(event) => updateElementContent(selectedElement.id!, 'fontFamily', event.target.value)} /></label>
@@ -1007,6 +1043,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues }) => {
               <div className="scene-inspector-actions"><button className="soft-button" onClick={() => reorderSelected(-1)}>Send backward</button><button className="soft-button" onClick={() => reorderSelected(1)}>Bring forward</button></div>
               <div className="scene-align-tools">{(['left', 'center', 'right', 'top', 'middle', 'bottom'] as const).map((alignment) => <button key={alignment} className="soft-button" title={`Align ${alignment}`} onClick={() => selectedElementIds.length > 1 ? alignSelected(alignment) : alignToCanvas(alignment)}>{alignment}</button>)}</div>
               <div className="scene-inspector-actions">
+                <button className="soft-button" onClick={() => updateElement(selectedElement.id!, { visible: !selectedElement.visible })}>{selectedElement.visible ? 'Hide element' : 'Show element'}</button>
                 <button className="soft-button" onClick={() => updateElement(selectedElement.id!, { locked: !selectedElement.locked })}>{selectedElement.locked ? 'Unlock' : 'Lock'}</button>
                 <button className="soft-button" onClick={duplicateSelected}>Duplicate</button>
                 <button className="soft-button" disabled={selectedElementIds.length < 2} onClick={groupSelected}>Group</button>

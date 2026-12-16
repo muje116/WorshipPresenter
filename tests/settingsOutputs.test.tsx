@@ -17,7 +17,7 @@ test('selecting an output does not disable other routes; assignment persists and
   expect(p.onSetActiveOutputId).toHaveBeenCalledWith(1); expect(p.onUpdateOutputConfig).not.toHaveBeenCalled()
   fireEvent.change(within(card).getByRole('combobox', { name: 'Display' }), { target: { value: '20' } })
   await waitFor(() => expect(assign).toHaveBeenCalledWith(1, 20))
-  expect(p.onUpdateOutputConfig).toHaveBeenCalledWith(1, { displayId: 20 })
+  expect(p.onUpdateOutputConfig).toHaveBeenCalledWith(1, { displayId: 20, resolution: '1920x1080' })
   expect(container.querySelectorAll('.settings-look-card')).toHaveLength(3)
   expect(screen.getByText('Output 7', { selector: '.settings-look-card strong' })).toBeTruthy()
 })
@@ -30,4 +30,23 @@ test('Go Live Here reuses an existing output on that display rather than creatin
   fireEvent.click(within(display).getByRole('button', { name: 'Go Live Here' }))
   await waitFor(() => expect(control).toHaveBeenCalledWith(7, 'show'))
   expect(create).not.toHaveBeenCalled()
+})
+
+test('settings categories group outputs and make canvas and stage controls discoverable', () => {
+  const p = props(); const { container } = render(<SettingsWorkspace {...p as any} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Canvas & Geometry' }))
+  expect(container.querySelector('.settings-main-content')?.getAttribute('data-settings-tab')).toBe('canvas')
+  expect(container.querySelector('[data-settings-section="canvas"].dimensions-panel')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Stage Display' }))
+  expect(container.querySelector('.settings-main-content')?.getAttribute('data-settings-tab')).toBe('stage-layout')
+  expect(container.querySelector('#settings-stage-layout')).toBeTruthy()
+})
+
+test('output Look can explicitly override or reset to the scene background', () => {
+  const p = props(); render(<SettingsWorkspace {...p as any} />)
+  const look = screen.getByText('Output 1', { selector: '.settings-look-card strong' }).closest('.settings-look-card') as HTMLElement
+  fireEvent.change(look.querySelector('input[type="color"]')!, { target: { value: '#123456' } })
+  expect(p.onUpdateLook).toHaveBeenCalledWith(1, { background: '#123456', backgroundOverride: true })
+  fireEvent.click(within(look).getByRole('button', { name: 'Scene' }))
+  expect(p.onUpdateLook).toHaveBeenCalledWith(1, { background: undefined, backgroundOverride: false })
 })

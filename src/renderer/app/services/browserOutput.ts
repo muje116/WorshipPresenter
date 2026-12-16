@@ -1,5 +1,5 @@
 type StatePayload = { outputId: number; state: any; sentAt?: number }
-type ActionPayload = { action: string; outputId?: number }
+type ActionPayload = { action: string; outputId?: number; seconds?: number }
 const CHANNEL = 'worship-presenter-local-outputs'
 const PREFIX = 'worship-preview-output-'
 const REGISTRY = 'worship-preview-output-windows'
@@ -21,16 +21,16 @@ if (typeof window !== 'undefined') window.addEventListener('storage', (event) =>
 })
 
 export const browserOutputs = {
-  getState(id: number): StatePayload | undefined { try { const raw = storage()?.getItem(`${PREFIX}${id}`); if (raw) return JSON.parse(raw) } catch { /* use in-memory state */ } return states.get(id) },
+  getState(id: number): StatePayload | undefined { const local = states.get(id); try { const raw = storage()?.getItem(`${PREFIX}${id}`); if (raw) { const stored = JSON.parse(raw); if (!local || (stored.sentAt || 0) > (local.sentAt || 0)) return stored } } catch { /* use in-memory state */ } return local },
   setState(id: number, state: any) {
     const payload = { outputId: id, state, sentAt: Date.now() }
     states.set(id, payload)
-    try { storage()?.setItem(`${PREFIX}${id}`, JSON.stringify(payload)) } catch { /* state can still travel over BroadcastChannel */ }
+    try { storage()?.setItem(`${PREFIX}${id}`, JSON.stringify(payload)) } catch { try { storage()?.removeItem(`${PREFIX}${id}`) } catch { /* state can still travel over BroadcastChannel */ } }
     stateListeners.forEach((listener) => listener(payload)); connection()?.postMessage({ type: 'state', payload })
   },
   ready(outputId: number) { connection()?.postMessage({ type: 'ready', outputId }) },
-  action(action: string, outputId?: number) {
-    const payload = { action, outputId }
+  action(action: string, outputId?: number, seconds?: number) {
+    const payload = { action, outputId, ...(seconds != null ? { seconds } : {}) }
     if (['BLACK', 'FADE_TO_BLACK', 'LOGO', 'CLEAR'].includes(action)) {
       const ids = outputId ? [outputId] : this.list().map((item) => item.id)
       ids.forEach((id) => { const current = this.getState(id)?.state || { slideTitle: 'Idle' }; const mode = action === 'CLEAR' ? undefined : action === 'FADE_TO_BLACK' ? 'fade-to-black' : action === 'LOGO' ? 'logo' : 'black'; this.setState(id, { ...current, mode }) })

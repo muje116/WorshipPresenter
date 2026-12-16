@@ -5,7 +5,7 @@ import { EventEmitter } from 'events'
 import { RawData, WebSocketServer, WebSocket } from 'ws'
 import fs from 'fs'
 import path from 'path'
-import { fileURLToPath } from 'url'
+import { localMediaPath, isLocalMediaPath } from './mediaPaths'
 
 export type RemoteRole = 'operator' | 'stage' | 'monitor'
 export type RemoteStatus = { enabled: boolean; lanEnabled: boolean; port: number; token: string; roleTokens: Record<RemoteRole, string>; addresses: string[] }
@@ -127,7 +127,7 @@ export class SyncServer extends EventEmitter {
     const visit = (value: unknown, key = '') => {
       if (typeof value === 'string') {
         if (!BROWSER_MEDIA_KEYS.has(key) || !value || /^(?:https?:|data:|blob:)/i.test(value)) return
-        if (value.startsWith('file://') || path.isAbsolute(value) || /^[a-z]:[\\/]/i.test(value) || value.startsWith('\\\\')) paths.add(value)
+        if (isLocalMediaPath(value)) paths.add(value)
         return
       }
       if (Array.isArray(value)) {
@@ -165,7 +165,7 @@ export class SyncServer extends EventEmitter {
     }
 
     try {
-      const localPath = requestedPath.startsWith('file://') ? fileURLToPath(requestedPath) : requestedPath
+      const localPath = localMediaPath(requestedPath)
       const resolvedPath = await fs.promises.realpath(localPath)
       const extension = path.extname(resolvedPath).toLowerCase()
       const contentType = BROWSER_MEDIA_TYPES[extension]

@@ -1,8 +1,8 @@
 import React from 'react'
 import { useStore } from '../store'
 import { browserOutputs } from '../services/browserOutput'
-import { FitText } from './RichText'
-import { AUDIO_BUSES, AudioBus, DEFAULT_STAGE_LAYOUT, OutputAudioMix, OutputLook, OutputSlice, OutputSliceRect, PresentationElement, PresentationScene, formatPlaybackTime, presentationElementFillStyle, presentationElementFilter, presentationFillAnimation, presentationFillAnimationDuration, presentationFillLayerBackground, presentationFillLayers, presentationMaskClipPath, StageDisplayLayout } from '../../../shared/presentation'
+import { FitText, RichText, hasRichTextMarkup } from './RichText'
+import { AUDIO_BUSES, AudioBus, DEFAULT_STAGE_LAYOUT, OutputAudioMix, OutputLook, OutputSlice, OutputSliceRect, PresentationElement, PresentationScene, formatPlaybackTime, presentationAssetUrl, presentationMediaType, presentationElementFillStyle, presentationElementFilter, presentationFillAnimation, presentationFillAnimationDuration, presentationFillLayerBackground, presentationFillLayers, presentationMaskClipPath, StageDisplayLayout } from '../../../shared/presentation'
 
 type Props = {
   outId: number
@@ -53,6 +53,10 @@ type State = {
     bg?: string
     color?: string
     backgroundImage?: string
+    backgroundType?: 'image' | 'video'
+    gradient?: string
+    opacity?: number
+    blur?: number
     fontSize?: number
     fontFamily?: string
     fontWeight?: number
@@ -60,15 +64,21 @@ type State = {
     verticalAlign?: 'top' | 'center' | 'bottom'
     textBoxWidth?: number
     textBoxHeight?: number
+    textBoxX?: number
+    textBoxY?: number
   }
 }
 
-const toFileUrl = (input?: string): string | null => {
-  if (!input) return null
-  if (input.startsWith('http://') || input.startsWith('https://') || input.startsWith('file://')) return input
-  const normalized = input.replace(/\\/g, '/')
-  const absolutePath = normalized.startsWith('/') ? normalized : `/${normalized}`
-  return encodeURI(`file://${absolutePath}`)
+const toFileUrl = (input?: string): string | null => presentationAssetUrl(input) || null
+
+export const PresentationBackground: React.FC<{ source?: string; type?: unknown; gradient?: string; opacity?: number; blur?: number; style?: React.CSSProperties; video?: boolean; poster?: string }> = ({ source, type, gradient, opacity = 100, blur = 0, style, video = true, poster }) => {
+  const url = toFileUrl(source)
+  const mediaType = presentationMediaType(source, type) || 'image'
+  const common: React.CSSProperties = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: Math.max(0, Math.min(100, opacity)) / 100, filter: blur > 0 ? `blur(${blur}px)` : undefined, pointerEvents: 'none', ...style }
+  if (!url) return gradient ? <div aria-hidden="true" style={{ ...common, background: gradient }} /> : null
+  if (mediaType === 'video' && video) return <video data-testid="presentation-background-video" src={url} poster={toFileUrl(poster) || undefined} autoPlay loop muted playsInline style={common} />
+  if (mediaType === 'video') return <video data-testid="presentation-background-video" src={url} poster={toFileUrl(poster) || undefined} muted playsInline preload="metadata" style={common} />
+  return <img data-testid="presentation-background-image" src={url} alt="" style={common} />
 }
 
 const elementText = (element: PresentationElement) => String(element.content.text ?? '')
@@ -93,7 +103,7 @@ export const DynamicText: React.FC<{ value: string }> = ({ value }) => {
     if (token.toLowerCase() === 'date') return date.toLocaleDateString()
     return date.toLocaleString()
   })
-  return <>{rendered}</>
+  return hasRichTextMarkup(rendered) ? <RichText value={rendered} /> : <>{rendered}</>
 }
 
 export const SceneVideoElement: React.FC<{ element: PresentationElement; style: React.CSSProperties; audioGain?: number }> = ({ element, style, audioGain = 1 }) => {
@@ -241,6 +251,7 @@ export const SceneVideoElement: React.FC<{ element: PresentationElement; style: 
       ref={videoRef}
       key={source}
       src={toFileUrl(source) || source}
+      poster={toFileUrl(elementString(element, 'poster')) || undefined}
       autoPlay
       loop={loop && !hasMarkers && fadeOutMs === 0}
       muted={muted}
@@ -443,8 +454,9 @@ const SceneCanvas: React.FC<{
     return 'slide_content'
   }
   const showBackgroundImage = !look?.layers || look.layers.includes('background')
+  const theme = scene.theme || {}
   return <div style={{ ...style, background }}>
-    {showBackgroundImage && backgroundImage && <img src={backgroundImage} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />}
+    {showBackgroundImage && <PresentationBackground source={backgroundImage || undefined} type={theme.backgroundType} gradient={typeof theme.gradient === 'string' ? theme.gradient : undefined} opacity={typeof theme.opacity === 'number' ? theme.opacity : 100} blur={typeof theme.blur === 'number' ? theme.blur : 0} poster={typeof theme.poster === 'string' ? theme.poster : undefined} />}
     {scene.layers.map((layer, layerIndex) => layer.visible && (!look?.sceneLayers || look.sceneLayers.includes(layer.name)) ? <div key={layer.id ?? layerIndex} style={{ position: 'absolute', inset: 0, opacity: layer.opacity, mixBlendMode: layer.blendMode as React.CSSProperties['mixBlendMode'] }}>
       {layer.elements.map((element, elementIndex) => {
         if (!element.visible || (element.type === 'audio' && !playAudio) || (look?.layers && !look.layers.includes(elementCategory(layer.name, element.type)))) return null
@@ -471,7 +483,12 @@ const SceneCanvas: React.FC<{
         if (element.type === 'video' && source) return <SceneVideoElement key={element.id ?? elementIndex} element={element} style={base} audioGain={elementAudioGain} />
         if (element.type === 'audio' && source) return <SceneAudioElement key={element.id ?? elementIndex} element={element} style={base} audioGain={elementAudioGain} />
         if (element.type === 'shape') return <div key={element.id ?? elementIndex} style={{ ...base, borderRadius: elementNumber(element, 'borderRadius', 0) }}><SceneShapeFill content={element.content} /></div>
-        return <div key={element.id ?? elementIndex} style={{ ...base, display: 'flex', alignItems: 'center', justifyContent: elementString(element, 'align', 'center') === 'left' ? 'flex-start' : elementString(element, 'align', 'center') === 'right' ? 'flex-end' : 'center', color: elementString(element, 'color', '#fff'), fontFamily: elementString(element, 'fontFamily', 'Manrope'), fontSize: mappedFontSize, fontWeight: elementNumber(element, 'fontWeight', 700), textAlign: elementString(element, 'align', 'center') as React.CSSProperties['textAlign'], lineHeight: 1.18, textShadow: '0 2px 8px rgba(0,0,0,.55)', whiteSpace: 'pre-wrap' }}><DynamicText value={elementText(element)} /></div>
+        const textStyle: React.CSSProperties = { ...base, display: 'flex', alignItems: 'center', justifyContent: elementString(element, 'align', 'center') === 'left' ? 'flex-start' : elementString(element, 'align', 'center') === 'right' ? 'flex-end' : 'center', color: elementString(element, 'color', '#fff'), fontFamily: elementString(element, 'fontFamily', 'Manrope'), fontSize: mappedFontSize, fontWeight: elementNumber(element, 'fontWeight', 700), textAlign: elementString(element, 'align', 'center') as React.CSSProperties['textAlign'], lineHeight: 1.18, textShadow: '0 2px 8px rgba(0,0,0,.55)', whiteSpace: 'pre-wrap' }
+        if (element.content.fitText === true) {
+          const { fontSize: _size, ...fitStyle } = textStyle
+          return <FitText key={element.id ?? elementIndex} value={elementText(element)} baseFontSize={fontSize} minFontSize={12} fontFamily={elementString(element, 'fontFamily', 'Manrope')} fontWeight={elementNumber(element, 'fontWeight', 700)} textAlign={elementString(element, 'align', 'center') as 'left' | 'center' | 'right'} verticalAlign={elementString(element, 'verticalAlign', 'center') as 'top' | 'center' | 'bottom'} textBoxWidth={100} textBoxHeight={100} style={fitStyle} sceneElement={element} />
+        }
+        return <div key={element.id ?? elementIndex} style={textStyle}><DynamicText value={elementText(element)} /></div>
       })}
     </div> : null)}
   </div>
@@ -496,8 +513,9 @@ const normalizeOutputSlice = (slice: OutputSlice, index: number) => ({
 export const SceneRenderer: React.FC<{ scene: PresentationScene; mode?: string; logoImage?: string; look?: State['look']; showSafeAreaGuide?: boolean; playAudio?: boolean; keyFill?: boolean }> = ({ scene, mode, logoImage, look, showSafeAreaGuide = false, playAudio = false, keyFill = false }) => {
   if (mode === 'black') return <div data-testid="black-mode" style={{ position: 'absolute', inset: 0, zIndex: 20, background: '#000', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 72, fontWeight: 700 }}>BLACK</div>
   if (mode === 'logo') return <div style={{ position: 'absolute', inset: 0, zIndex: 20, background: '#000', display: 'grid', placeItems: 'center' }}>{logoImage ? <img src={toFileUrl(logoImage) || logoImage} alt="Church logo" style={{ maxWidth: '60%', maxHeight: '60%', objectFit: 'contain' }} /> : <span style={{ color: '#fff', fontSize: 72, fontWeight: 700 }}>Church Logo</span>}</div>
-  const bg = keyFill ? 'transparent' : look?.background || (typeof scene.theme?.bg === 'string' ? scene.theme.bg : '#000')
-  const backgroundImage = !keyFill && typeof scene.theme?.backgroundImage === 'string' ? toFileUrl(scene.theme.backgroundImage) : null
+  const lookBackground = typeof look?.background === 'string' && (look.backgroundOverride === true || (look.backgroundOverride !== false && look.background.toLowerCase() !== '#111111')) ? look.background : undefined
+  const bg = keyFill ? 'transparent' : lookBackground || (typeof scene.theme?.bg === 'string' ? scene.theme.bg : look?.background || '#000')
+  const backgroundImage = !keyFill && typeof scene.theme?.backgroundImage === 'string' ? scene.theme.backgroundImage : null
   const sceneLook = keyFill && look?.layers ? { ...look, layers: look.layers.filter((layer) => layer !== 'background') } : look
   const transition = scene.transition?.type
   const transitionMs = Math.max(50, Math.min(5000, scene.transition?.durationMs || 350))
@@ -541,7 +559,7 @@ export const SceneRenderer: React.FC<{ scene: PresentationScene; mode?: string; 
   const slices = Array.isArray(look?.slices)
     ? look.slices.filter((slice): slice is OutputSlice => Boolean(slice && typeof slice === 'object')).slice(0, 16).map(normalizeOutputSlice)
     : []
-  return <div data-testid="scene-output" style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: bg, animation: entranceAnimation }}>
+  return <div data-testid="scene-output" style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: bg, animation: entranceAnimation, containerType: 'size' }}>
     <div style={mappedViewport}>
       {slices.length ? slices.map((slice, index) => {
         const source = slice.sourceRect
@@ -635,6 +653,7 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
     const onAction = (payload: any) => {
         const action = payload?.action
         if (!action || (payload.outputId != null && payload.outputId !== outId)) return
+        if (action.startsWith('MEDIA_')) { onMedia({ action: action.slice(6).toLowerCase(), seconds: payload.seconds }); return }
         if (action === 'BLACK') {
           setState((prev) => ({ ...prev, mode: 'black' }))
         } else if (action === 'FADE_TO_BLACK') {
@@ -751,7 +770,7 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
   if (state.role === 'stage') return <StageOutput state={state} outId={outId} logoImage={logoImage} />
 
   // Check if background is a video
-  const inferredType = state?.mediaType || (bgImage && (bgImage.endsWith('.mp4') || bgImage.endsWith('.mov') || bgImage.endsWith('.webm') || bgImage.endsWith('.mkv') || bgImage.endsWith('.avi') ? 'video' : 'image'))
+  const inferredType = presentationMediaType(bgImage, state?.mediaPath ? state?.mediaType : theme?.backgroundType) || 'image'
   const isVideo = inferredType === 'video'
 
   // Convert file path to file:// URL if needed
@@ -807,27 +826,11 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
       {!(window as any).worship && typeof document !== 'undefined' && !document.fullscreenElement && <button className="browser-output-fullscreen" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)}>Fullscreen</button>}
       {state.scene ? <SceneRenderer key={`${state.scene.id ?? 'scene'}-${state.scene.cueId ?? state.scene.title}`} scene={state.scene} mode={mode} logoImage={logoImage} look={perOutLook} playAudio keyFill={keyFill} /> : <>
       {/* Layer: background/image */}
-      {has('background') && bgImageUrl && !isVideo && (
-        <img
-          src={bgImageUrl}
-          alt=""
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            zIndex: 0
-          }}
-          onError={(e) => {
-            e.currentTarget.style.display = 'none'
-          }}
-        />
-      )}
+      {has('background') && bgImageUrl && !isVideo && <PresentationBackground source={bgImageUrl} type="image" gradient={theme?.gradient} opacity={theme?.opacity} blur={theme?.blur} style={{ zIndex: 0 }} />}
+      {has('background') && !bgImageUrl && theme?.gradient && <PresentationBackground gradient={theme.gradient} opacity={theme.opacity} blur={theme.blur} style={{ zIndex: 0 }} />}
 
       {/* Layer: media/video */}
-      {has('media') && bgImageUrl && isVideo && (
+      {(state?.mediaPath ? has('media') : has('background')) && bgImageUrl && isVideo && (
         <video
           ref={videoRef}
           src={bgImageUrl}
@@ -877,7 +880,7 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
           display: 'flex',
           alignItems: verticalAlign === 'top' ? 'flex-start' : verticalAlign === 'bottom' ? 'flex-end' : 'center',
           justifyContent: 'center',
-          padding: '40px 60px',
+          padding: 0,
           maxWidth: '100%',
           textShadow: '2px 2px 8px rgba(0,0,0,0.8)'
         }}
@@ -912,6 +915,8 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
             textBoxWidth={textBoxWidth}
             textBoxHeight={textBoxHeight}
             style={{ color: textColor }}
+            textBoxX={theme?.textBoxX}
+            textBoxY={theme?.textBoxY}
             aria-label={`Output ${outId} slide content`}
           />
         )}

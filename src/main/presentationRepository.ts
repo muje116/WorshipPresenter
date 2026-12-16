@@ -863,7 +863,7 @@ const SHARED_HISTORY_TABLES: Array<{ name: SharedHistoryTable; columns: string[]
   { name: 'song_sections', columns: ['id', 'song_id', 'type', 'content', 'order_num'] },
   { name: 'media_assets', columns: ['id', 'path', 'type', 'name', 'thumbnail', 'duration', 'folder_id', 'tags'] },
   { name: 'media_folders', columns: ['id', 'name', 'parent_id'] },
-  { name: 'themes', columns: ['id', 'name', 'background', 'text_style', 'backgroundImage', 'text_color', 'font_size'] },
+  { name: 'themes', columns: ['id', 'name', 'background', 'text_style', 'backgroundImage', 'text_color', 'font_size', 'settings_json'] },
   { name: 'show_outputs', columns: ['id', 'name', 'role', 'display_id', 'active', 'settings_json'] },
 ]
 const MAX_SHARED_HISTORY_ENTRY_BYTES = 20 * 1024 * 1024

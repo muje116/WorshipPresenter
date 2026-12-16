@@ -80,12 +80,75 @@ export function presentationGradientStops(content: Record<string, unknown>): Pre
   ]
 }
 
+const encodeAssetSegment = (segment: string, preserveEscapes = false): string => {
+  if (/^[a-z]:$/i.test(segment)) return segment
+  const encoded = encodeURIComponent(segment)
+  return preserveEscapes ? encoded.replace(/%25([0-9a-f]{2})/gi, '%$1') : encoded
+}
+const encodeAssetPath = (value: string, preserveEscapes = false): string => value.split('/').map((part) => encodeAssetSegment(part, preserveEscapes)).join('/')
+
+/** Convert native paths and file URLs to URLs that Chromium can load without treating spaces, # or % as URL syntax. */
 export function presentationAssetUrl(input: unknown): string | undefined {
   if (typeof input !== 'string' || !input.trim()) return undefined
-  if (/^(https?:|file:)/i.test(input)) return input
-  const normalized = input.replace(/\\/g, '/')
-  const absolutePath = normalized.startsWith('/') ? normalized : `/${normalized}`
-  return encodeURI(`file://${absolutePath}`)
+  const value = input.trim()
+  if (/^(?:https?:|data:(?:image|video|audio)\/|blob:)/i.test(value)) return value
+  if (/^file:/i.test(value)) {
+    const raw = value.replace(/^file:\/\//i, '').replace(/^file:/i, '')
+    if (raw.startsWith('//') && !raw.startsWith('///')) { const [host, ...segments] = raw.slice(2).split('/'); if (host && host.toLowerCase() !== 'localhost') return `file://${encodeURIComponent(host)}/${encodeAssetPath(segments.join('/'), true)}`; return `file:///${encodeAssetPath(segments.join('/'), true)}` }
+    if (raw.startsWith('/') || /^[a-z]:[/\\]/i.test(raw)) {
+      const normalized = raw.replace(/\\/g, '/')
+      const local = /^[a-z]:[/\\]/i.test(normalized) ? `/${normalized}` : normalized.replace(/^\/+/, '/')
+      return `file://${encodeAssetPath(local, true)}`
+    }
+    const parts = raw.replace(/\\/g, '/').split('/')
+    const host = parts.shift() || ''
+    if (!host || host.toLowerCase() === 'localhost') return `file:///${encodeAssetPath(parts.join('/'), true)}`
+    return `file://${encodeURIComponent(host)}/${encodeAssetPath(parts.join('/'), true)}`
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^[a-z]:[/\\]/i.test(value)) return undefined
+  const normalized = value.replace(/\\/g, '/')
+  if (/^(?:\.\.?\/|assets\/)/i.test(normalized)) return encodeAssetPath(normalized, true)
+  if (normalized.startsWith('//')) {
+    const [host, ...segments] = normalized.slice(2).split('/')
+    if (host) return `file://${encodeURIComponent(host)}/${encodeAssetPath(segments.join('/'))}`
+  }
+  if (typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol) && normalized.startsWith('/assets/')) return encodeAssetPath(normalized, true)
+  const absolute = normalized.startsWith('/') ? normalized : `/${normalized}`
+  return `file://${encodeAssetPath(absolute)}`
+}
+
+export function presentationMediaType(value: unknown, explicit?: unknown): 'image' | 'video' | undefined {
+  if (explicit === 'image' || explicit === 'video') return explicit
+  if (typeof value !== 'string' || !value.trim()) return undefined
+  const input = value.trim()
+  if (/^data:video\//i.test(input)) return 'video'
+  if (/^data:image\//i.test(input)) return 'image'
+  const pathname = /^https?:/i.test(input) ? input.split(/[?#]/)[0] : input
+  if (/\.(?:mp4|m4v|mov|webm|mkv|avi|ogv|ogg|wmv|mpg|mpeg|mpe|ts|m2ts)$/i.test(pathname)) return 'video'
+  if (/\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico|tiff?)$/i.test(pathname)) return 'image'
+  return undefined
+}
+
+export function presentationAssetName(value: string): string {
+  if (!value) return 'Media'
+  if (/^data:/i.test(value)) return 'Imported media'
+  const path = /^https?:/i.test(value) ? value.split(/[?#]/)[0] : value
+  const name = path.split(/[\\/]/).pop() || 'Media'
+  try { return decodeURIComponent(name) } catch { return name }
+}
+
+export type PresentationTextGeometry = { x: number; y: number; width: number; height: number }
+export type PresentationTextTheme = { textBoxWidth?: unknown; textBoxHeight?: unknown; textBoxX?: unknown; textBoxY?: unknown; verticalAlign?: unknown; textAlign?: unknown }
+
+/** Percentage geometry shared by editor, Scripture, generated scenes and legacy output. */
+export function presentationTextGeometry(theme: PresentationTextTheme = {}, canvas = { width: 1920, height: 1080 }): PresentationTextGeometry {
+  const percent = (value: unknown, min: number, fallback: number) => boundedEffect(value, min, 100, fallback)
+  const width = percent(theme.textBoxWidth, 20, 90)
+  const height = percent(theme.textBoxHeight, 15, 70)
+  const x = theme.textBoxX == null ? (100 - width) / 2 : boundedEffect(theme.textBoxX, 0, 100 - width, (100 - width) / 2)
+  const anchor = theme.verticalAlign === 'top' ? 6 : theme.verticalAlign === 'bottom' ? 94 - height : (100 - height) / 2
+  const y = theme.textBoxY == null ? Math.max(0, anchor) : boundedEffect(theme.textBoxY, 0, 100 - height, anchor)
+  return { x: canvas.width * x / 100, y: canvas.height * y / 100, width: canvas.width * width / 100, height: canvas.height * height / 100 }
 }
 
 export function presentationElementFill(content: Record<string, unknown>): string {
@@ -340,6 +403,7 @@ export type OutputSlice = {
 
 export type OutputLook = {
   background?: string
+  backgroundOverride?: boolean
   template?: string
   layers?: string[]
   sceneLayers?: string[]

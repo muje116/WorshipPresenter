@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import { useStore } from '../store'
 import { dbService } from '../services/db'
-import { AUDIO_BUSES, AudioBus, formatPlaybackTime, MediaPlaybackSettings, VideoCountdownPosition } from '../../../shared/presentation'
+import { AUDIO_BUSES, AudioBus, formatPlaybackTime, MediaPlaybackSettings, VideoCountdownPosition, presentationAssetUrl, presentationAssetName, presentationMediaType } from '../../../shared/presentation'
 import { AppIcon, IconName } from './ui'
+import { browserMedia, pickBrowserMedia } from '../services/browserMedia'
 
 declare const window: any
 
@@ -11,8 +12,8 @@ interface MediaAsset {
   path: string
   type: 'image' | 'video'
   name?: string
-  thumbnail?: string
-  duration?: number
+  thumbnail?: string | null
+  duration?: number | null
   folder_id?: number | null
   tags?: string[] | string
   missing?: boolean
@@ -33,7 +34,7 @@ interface MediaLibraryProps {
   mediaType: 'image' | 'video'
   onMediaSelect: (asset: MediaAsset) => void
   onSendToPreview?: (asset: MediaAsset, playback?: MediaPlaybackSettings) => void
-  onSendToLive?: (asset: MediaAsset, playback?: MediaPlaybackSettings) => void
+  onSendToLive?: (asset: MediaAsset, playback?: MediaPlaybackSettings) => boolean | void
   onQueueAsset?: (asset: MediaAsset, playback?: MediaPlaybackSettings) => Promise<void> | void
   onMediaAssetsChanged?: () => void | Promise<void>
   onNotify?: (title: string, detail?: string, tone?: 'info' | 'success' | 'warn') => void
@@ -41,16 +42,12 @@ interface MediaLibraryProps {
 
 type MediaFilter = 'all' | 'image' | 'video' | 'background' | 'loop'
 
-const mediaFileUrl = (value: string) => {
-  if (/^(https?:|file:)/i.test(value)) return value
-  const normalized = value.replace(/\\/g, '/')
-  return encodeURI(normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`)
-}
+const mediaFileUrl = (value: string) => presentationAssetUrl(value)
 
 const getMediaOptimizationProfile = (asset: MediaAsset, metadata?: PreviewMetadata | null): MediaOptimizationProfile => {
   const flags: string[] = []
   const tips: string[] = []
-  const extension = asset.path.split(/[\\/]/).pop()?.split('.').pop()?.toLowerCase() || ''
+  const extension = (asset.path.startsWith('data:') ? asset.name || '' : asset.path).split(/[\\/]/).pop()?.split('.').pop()?.toLowerCase() || ''
   const width = metadata?.path === asset.path ? metadata.width : 0
   const height = metadata?.path === asset.path ? metadata.height : 0
   const fileSize = Number(asset.fileSize || 0)
@@ -83,6 +80,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([])
   const [folders, setFolders] = useState<MediaFolder[]>([])
   const [selectedAsset, setSelectedAsset] = useState<MediaAsset | null>(null)
+  const [previewError, setPreviewError] = useState('')
   const [isImporting, setIsImporting] = useState(false)
   const [activeFilter, setActiveFilter] = useState<MediaFilter>('all')
   const [currentFolderId, setCurrentFolderId] = useState<number | null>(null)
@@ -134,6 +132,8 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
     updatePreviewCountdown(videoPreviewRef.current)
   }, [videoCountdownMode, videoPlaybackRate, selectedAsset?.path])
 
+  useEffect(() => { setPreviewError('') }, [selectedAsset?.path])
+
   const getVideoPlaybackSettings = (): MediaPlaybackSettings => ({
     loop: videoLoop,
     muted: videoMuted,
@@ -162,7 +162,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
       const normalized = (results || []).map((asset: any) => ({
         ...asset,
         tags: Array.isArray(asset.tags) ? asset.tags : (() => { try { return JSON.parse(asset.tags || '[]') } catch { return [] } })(),
-        name: asset.name || asset.path?.split('\\').pop() || asset.path?.split('/').pop() || 'Untitled'
+        name: asset.name || presentationAssetName(asset.path || '')
       }))
       setMediaAssets(normalized)
       setSelectedAsset((current) => current ? normalized.find((asset: MediaAsset) => asset.id === current.id) || current : current)
@@ -184,34 +184,27 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
   const handleImport = async () => {
     setIsImporting(true)
     try {
-      const type = activeFilter === 'video' || activeFilter === 'loop' ? 'video' : 'image'
-      const extensions = type === 'image'
-        ? ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg']
-        : ['mp4', 'mov', 'mkv', 'webm', 'avi']
-      const title = type === 'image' ? 'Import Images' : 'Import Videos'
-
-      const filePaths: string[] = await window.worship.dialog.openFiles({
-        title,
-        filters: [{ name: title, extensions }],
-        multiSelections: true
-      })
-
+      const type = activeFilter === 'video' || activeFilter === 'loop' ? 'video' : activeFilter === 'image' || activeFilter === 'background' ? 'image' : undefined
+      const extensions = type === 'image' ? ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'] : type === 'video' ? ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v'] : ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v']
+      const title = type === 'image' ? 'Import Images' : type === 'video' ? 'Import Videos' : 'Import Images and Videos'
+      if (!window.worship?.dialog?.openFiles) {
+        const files = await pickBrowserMedia(type === 'image' ? 'image/*' : type === 'video' ? 'video/*' : 'image/*,video/*')
+        if (!files.length) return
+        await browserMedia.importFiles(files, currentFolderId)
+        await loadMediaAssets(); await onMediaAssetsChanged?.()
+        onNotify?.('Media imported', `${files.length} item(s) added to this browser`, 'success')
+        return
+      }
+      const filePaths: string[] = await window.worship.dialog.openFiles({ title, filters: [{ name: title, extensions }], multiSelections: true })
       if (filePaths.length > 0) {
-        const assets = filePaths.map((filePath) => ({
-          path: filePath,
-          type,
-          name: filePath.split('\\').pop() || filePath.split('/').pop() || '',
-          duration: type === 'video' ? 0 : null,
-          folderId: currentFolderId,
-        }))
+        const assets = filePaths.map((filePath) => ({ path: filePath, type: presentationMediaType(filePath) || type || 'image', name: presentationAssetName(filePath), duration: presentationMediaType(filePath) === 'video' ? 0 : null, folderId: currentFolderId }))
         await dbService.media.createAssets(assets)
-        await loadMediaAssets()
-        await onMediaAssetsChanged?.()
+        await loadMediaAssets(); await onMediaAssetsChanged?.()
         onNotify?.('Media imported', `${filePaths.length} item(s) added`, 'success')
       }
     } catch (error) {
       console.error('Failed to import media:', error)
-      onNotify?.('Import failed', 'Could not import selected files', 'warn')
+      onNotify?.('Import failed', error instanceof Error ? error.message : 'Could not import selected files', 'warn')
     } finally {
       setIsImporting(false)
     }
@@ -420,36 +413,45 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
 
   const relinkAsset = async () => {
     if (!selectedAsset) return
-    const extensions = selectedAsset.type === 'image' ? ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] : ['mp4', 'mov', 'mkv', 'webm', 'avi']
-    const paths: string[] = await window.worship.dialog.openFiles({ title: 'Locate missing media file', filters: [{ name: 'Media files', extensions }], multiSelections: false })
-    if (!paths?.[0]) return
+    const extensions = selectedAsset.type === 'image' ? ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'] : ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v']
     try {
-      await dbService.media.updateAsset({ id: selectedAsset.id, path: paths[0] })
-      setSelectedAsset({ ...selectedAsset, path: paths[0], missing: false })
+      if (!window.worship?.dialog?.openFiles) {
+        const files = await pickBrowserMedia(selectedAsset.type === 'image' ? 'image/*' : 'video/*', false)
+        if (!files.length) return
+        const updated = await browserMedia.relinkAsset(selectedAsset.id, files[0])
+        setSelectedAsset({ ...selectedAsset, ...updated, type: selectedAsset.type })
+      } else {
+        const paths: string[] = await window.worship.dialog.openFiles({ title: 'Locate missing media file', filters: [{ name: 'Media files', extensions }], multiSelections: false })
+        if (!paths?.[0]) return
+        const expectedType = presentationMediaType(paths[0])
+        if (expectedType && expectedType !== selectedAsset.type) throw new Error(`Choose ${selectedAsset.type === 'image' ? 'an' : 'a'} ${selectedAsset.type} file to replace this asset.`)
+        await dbService.media.updateAsset({ id: selectedAsset.id, path: paths[0] })
+        setSelectedAsset({ ...selectedAsset, path: paths[0], missing: false })
+      }
+      setPreviewError('')
       await loadMediaAssets()
-      onNotify?.('Media file relinked', selectedAsset.name || paths[0], 'success')
-    } catch (error) { onNotify?.('Could not relink media', String(error), 'warn') }
+      await onMediaAssetsChanged?.()
+      onNotify?.('Media file relinked', selectedAsset.name || 'Media asset updated', 'success')
+    } catch (error) { onNotify?.('Could not relink media', error instanceof Error ? error.message : String(error), 'warn') }
   }
 
   const handleUseAsBackground = () => {
     if (!selectedAsset) return
-    setTheme({ ...theme, backgroundImage: selectedAsset.path })
+    setTheme({ ...theme, backgroundImage: selectedAsset.path, backgroundType: selectedAsset.type, gradient: '' })
     onNotify?.('Background updated', selectedAsset.name || 'Media background applied', 'success')
   }
 
   const handleSendToLive = () => {
     if (!selectedAsset) return
-    onSendToLive?.(selectedAsset, getVideoPlaybackSettings())
-    setTheme({ ...theme, backgroundImage: selectedAsset.path })
-    setLiveSlide('')
+    if (onSendToLive?.(selectedAsset, getVideoPlaybackSettings()) === false) return
+    setLiveSlide(selectedAsset.name || presentationAssetName(selectedAsset.path))
     onNotify?.('Sent live', selectedAsset.name || 'Media pushed to outputs', 'success')
   }
 
   const handleSendToPreview = () => {
     if (!selectedAsset) return
     onSendToPreview?.(selectedAsset, getVideoPlaybackSettings())
-    setTheme({ ...theme, backgroundImage: selectedAsset.path })
-    setCurrentSlide('')
+    setCurrentSlide(selectedAsset.name || presentationAssetName(selectedAsset.path))
     onNotify?.('Sent to preview', selectedAsset.name || 'Preview updated', 'info')
   }
 
@@ -697,7 +699,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
                         const image = event.currentTarget
                         if (selectedAsset?.id === asset.id) setPreviewMetadata({ path: asset.path, width: image.naturalWidth, height: image.naturalHeight })
                       }}
-                      onError={(e) => { e.currentTarget.style.display = 'none' }}
+                      onError={(e) => { e.currentTarget.style.display = 'none'; if (selectedAsset?.id === asset.id) setPreviewError('This file could not be decoded. Use a supported image or H.264 MP4 / VP8 WebM video.') }}
                     />
                   ) : (
                     <span className="video-icon"><AppIcon name="play" size={22} /></span>
@@ -740,7 +742,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
               >
                 <div className="media-list-thumb">
                   {asset.type === 'image' ? (
-                    <img src={mediaFileUrl(asset.path)} alt={asset.name} onError={(e) => { e.currentTarget.style.display = 'none' }} />
+                    <img src={mediaFileUrl(asset.path)} alt={asset.name} onError={(e) => { e.currentTarget.style.display = 'none'; if (selectedAsset?.id === asset.id) setPreviewError('This file could not be decoded. Use a supported image or H.264 MP4 / VP8 WebM video.') }} />
                   ) : (
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', fontSize: '1rem' }}><AppIcon name="play" size={18} /></div>
                   )}
@@ -781,7 +783,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
                     const image = event.currentTarget
                     setPreviewMetadata({ path: selectedAsset.path, width: image.naturalWidth, height: image.naturalHeight })
                   }}
-                  onError={(e) => { e.currentTarget.style.display = 'none' }}
+                  onError={(e) => { e.currentTarget.style.display = 'none'; setPreviewError('This file could not be decoded. Use a supported image or H.264 MP4 / VP8 WebM video.') }}
                 />
               ) : (
                 <video
@@ -798,6 +800,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
                     updatePreviewCountdown(video)
                     setPreviewMetadata({ path: selectedAsset.path, width: video.videoWidth, height: video.videoHeight, duration: video.duration })
                   }}
+                  onError={() => setPreviewError('This video could not be decoded. Try an H.264 MP4 or VP8 WebM copy; MOV/MKV/AVI containers may require conversion.')}
                   onTimeUpdate={(event) => updatePreviewCountdown(event.currentTarget)}
                   onSeeked={(event) => updatePreviewCountdown(event.currentTarget)}
                 />
@@ -808,6 +811,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
               >{formatPlaybackTime(previewRemainingSeconds)}</span>}
             </div>
 
+            {previewError && <div className="media-missing-warning" role="status"><strong>Playback issue</strong><span>{previewError}</span></div>}
             {selectedAsset.type === 'video' && (
               <>
                 <div className="asset-meta-grid" style={{ marginBottom: 12 }}>
@@ -859,6 +863,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
 
             <label className="scene-field media-tags-editor"><span>Tags · comma separated</span><input value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} placeholder="worship, background, announcement" /></label>
 
+            <div className="media-attached-path"><span>Attached path</span><code title={selectedAsset.path}>{selectedAsset.path.startsWith('data:') ? `${selectedAsset.name || 'Browser file'} · stored in this browser` : selectedAsset.path}</code></div>
             <div className="asset-tags">
               <span className="chip">{selectedAsset.type === 'image' ? 'Image' : 'Video'}</span>
               <span className="chip">Local</span>
@@ -868,7 +873,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({ mediaType: _initialT
             <div className="asset-meta-grid">
               <div className="meta-card">
                 <div className="meta-card-label">Type</div>
-                <div className="meta-card-value">{selectedAsset.type === 'image' ? 'Image' : 'Video'} · {selectedAsset.path.split(/[\\/]/).pop()?.split('.').pop()?.toUpperCase() || 'FILE'}</div>
+                <div className="meta-card-value">{selectedAsset.type === 'image' ? 'Image' : 'Video'} · {(selectedAsset.path.startsWith('data:') ? selectedAsset.name || '' : selectedAsset.path).split(/[\\/]/).pop()?.split('.').pop()?.toUpperCase() || 'FILE'}</div>
               </div>
               <div className="meta-card">
                 <div className="meta-card-label">Resolution</div>

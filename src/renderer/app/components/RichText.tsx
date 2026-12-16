@@ -1,4 +1,5 @@
 import React from 'react'
+import { presentationTextGeometry } from '../../../shared/presentation'
 
 const ALLOWED_TAGS = new Set([
   'B', 'STRONG', 'I', 'EM', 'U', 'S', 'BR', 'P', 'DIV', 'SPAN',
@@ -141,6 +142,9 @@ type FitTextProps = {
   verticalAlign?: 'top' | 'center' | 'bottom'
   textBoxWidth?: number
   textBoxHeight?: number
+  textBoxX?: number
+  textBoxY?: number
+  sceneElement?: { width: number; height: number }
   style?: React.CSSProperties
   'aria-label'?: string
 }
@@ -157,22 +161,27 @@ export const FitText: React.FC<FitTextProps> = ({
   verticalAlign = 'center',
   textBoxWidth = 90,
   textBoxHeight = 90,
+  textBoxX,
+  textBoxY,
+  sceneElement,
   style,
   'aria-label': ariaLabel,
 }) => {
   const viewportRef = React.useRef<HTMLDivElement | null>(null)
   const contentRef = React.useRef<HTMLDivElement | null>(null)
   const [fit, setFit] = React.useState({ fontSize: baseFontSize, scale: 1 })
+  const geometry = presentationTextGeometry({ textBoxWidth, textBoxHeight, textBoxX, textBoxY, verticalAlign }, { width: 100, height: 100 })
 
   const measure = React.useCallback(() => {
     const viewport = viewportRef.current
     const content = contentRef.current
     if (!viewport || !content || viewport.clientWidth <= 0 || viewport.clientHeight <= 0) return
 
-    const availableWidth = Math.max(1, viewport.clientWidth)
-    const availableHeight = Math.max(1, viewport.clientHeight)
-    const minimum = Math.max(8, Math.min(minFontSize, baseFontSize))
-    const maximum = Math.max(minimum, baseFontSize)
+    const availableWidth = Math.max(1, viewport.clientWidth * geometry.width / 100)
+    const availableHeight = Math.max(1, viewport.clientHeight * geometry.height / 100)
+    const sceneScale = sceneElement ? Math.min(viewport.clientWidth / Math.max(1, sceneElement.width), viewport.clientHeight / Math.max(1, sceneElement.height)) : 1
+    const minimum = Math.max(1, Math.min(minFontSize * sceneScale, baseFontSize * sceneScale))
+    const maximum = Math.max(minimum, baseFontSize * sceneScale)
     const canFit = (fontSize: number) => {
       content.style.fontSize = `${fontSize}px`
       content.style.transform = 'none'
@@ -204,7 +213,7 @@ export const FitText: React.FC<FitTextProps> = ({
         ? previous
         : { fontSize: best, scale: nextScale }
     ))
-  }, [baseFontSize, minFontSize, value, textBoxHeight, textBoxWidth])
+  }, [baseFontSize, minFontSize, value, geometry.width, geometry.height, sceneElement?.width, sceneElement?.height])
 
   React.useLayoutEffect(() => {
     let frame = 0
@@ -253,8 +262,9 @@ export const FitText: React.FC<FitTextProps> = ({
         ref={contentRef}
         className="fit-text-content"
         style={{
-          width: `${Math.min(100, Math.max(30, textBoxWidth))}%`,
-          minHeight: `${Math.min(100, Math.max(0, textBoxHeight))}%`,
+          position: 'absolute', left: `${geometry.x}%`, top: `${geometry.y}%`,
+          width: `${geometry.width}%`, height: `${geometry.height}%`,
+          display: 'flex', flexDirection: 'column', justifyContent: alignItems,
           fontSize: `${fit.fontSize}px`,
           lineHeight,
           fontFamily,

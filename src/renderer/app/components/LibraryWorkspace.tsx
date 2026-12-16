@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 import { AppIcon, Panel, MediaCard, Chip } from './ui'
 import type { IconName } from './ui'
 import { filterSongs } from '../services/songSearch'
+import { presentationAssetUrl, presentationAssetName } from '../../../shared/presentation'
 
 type Song = { id: number; title: string; artist?: string; sections: any[] }
 type MediaAsset = { id: number; path: string; type: string; name?: string; folderId?: number | null }
@@ -31,11 +32,7 @@ type Props = {
   onDeleteSong: (song: Song) => void
 }
 
-const mediaFileUrl = (value: string) => {
-  if (/^(https?:|file:)/i.test(value)) return value
-  const normalized = value.replace(/\\/g, '/')
-  return encodeURI(normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`)
-}
+const mediaFileUrl = (value: string) => presentationAssetUrl(value)
 
 const CATEGORY_META: Array<{ key: LibraryCategory; label: string; icon: IconName }> = [
   { key: 'songs', label: 'Songs', icon: 'library' },
@@ -95,7 +92,7 @@ export const LibraryWorkspace: React.FC<Props> = ({
     }
   }, [category, mediaAssets, videoAssets, imageAssets])
 
-  const assetLabel = (asset: MediaAsset) => asset.name || asset.path.split(/[\\/]/).pop() || 'Untitled'
+  const assetLabel = (asset: MediaAsset) => asset.name || presentationAssetName(asset.path)
 
   const visibleMediaAssets = useMemo(() => {
     const terms = mediaSearch.trim().toLowerCase().split(/\s+/).filter(Boolean)

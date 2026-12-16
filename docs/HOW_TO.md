@@ -4,11 +4,11 @@
 
 1. Connect the projector, TV, monitor, or other display to the computer.
 2. Open WorshipPresenter and go to Settings.
-3. Check **Detected Displays** and select an output card. The card’s **Display** dropdown assigns that output to a connected physical display; **Routing enabled** controls whether it is included when no output windows are open.
+3. Under **Settings → Displays**, check **Detected Displays** and select an output card. The card’s **Display** dropdown assigns that output to a connected physical display; **Routing enabled** controls whether it is included when no output windows are open.
 4. Choose **Go Live Here** to open or reuse a fullscreen output on a selected display, or **Window Here** for a windowed preview.
 5. Choose **Go Live on All Secondary** to open fullscreen outputs on every non-primary display.
 6. Use **Show** to bring a hidden output window back, **Fullscreen** to toggle presentation mode, and **Resize** for a windowed preview.
-7. Select an output, set resolution, aspect ratio and overscan, then choose **Apply Changes**. Assignments and geometry are saved locally; a configured output is reopened on its assigned display when available.
+7. Select an output, open **Canvas & Geometry**, set resolution, aspect ratio and overscan, then choose **Apply Changes**. Assignments and geometry are saved locally; a configured output is reopened on its assigned display when available. **Routing & Windows** groups output windows and Looks; use **Appearance & Looks → Scene** to return an output to its scene background after a color override. **Stage Display** contains the stage layout and chord guidance.
 
 When an external display is detected while the app is running, WorshipPresenter automatically creates or restores a fullscreen output on that display. Browser preview opens output tabs, not physical monitors; use the desktop app for native monitor assignment and fullscreen.
 
@@ -52,14 +52,20 @@ WorshipPresenter can also try to import readable EasyWorship `.ewb` Bible files 
 
 ## Positioning and Resizing Words
 
-1. Open Song Editor.
-2. Expand Background & Style.
-3. Set Vertical Position to Top Half, Center, or Bottom Half.
-4. Adjust Content Width and Content Height to resize the lyric/scripture area.
-5. Set Text Alignment for left, centered, or right-aligned words.
-6. Send Live to apply the layout to the projector/output windows.
+1. Open **Song Editor** and select **Text & Position** in the inspector.
+2. Set **Vertical Position** to Top Half, Center, or Bottom Half; adjust **Content Width** and **Content Height** to resize the lyric/scripture area.
+3. Set **Text Alignment**, font and color. Use **Horizontal offset** and **Vertical offset** for precise positioning, or **Reset offsets** to return to automatic alignment.
+4. Open **Background & Style** to choose an image/video, gradient or color. The editor preview and live output share the same geometry; send live to apply it.
+5. Select **Save as Template** to save the complete style. Reopen **Settings → Canvas & Geometry → Theme Presets** to apply it, including after an app/browser reload. Re-saving the same name updates that template.
 
-Words can be shown over still images and videos. The output renderer keeps media full-screen and overlays the text area using the chosen position, width, height, font, and color.
+Words can be shown over still images and videos. The output renderer keeps media full-screen and overlays the text area using the chosen position, width, height, font, and color. In **Scripture**, the same positioning controls are available in the **Presentation** panel.
+
+## Media and Slide Designer
+
+- In **Media**, select **Import Media** to add images or videos. The browser preview accepts files up to 25 MB each and stores them in the current browser; use Electron for larger media. Browser preview is not a substitute for native codec testing.
+- Select an asset to inspect its file, preview it, or send it to preview/live. When a file is marked missing, **Relink File** updates the same asset without creating a duplicate or discarding its name, folder or tags.
+- In **Slide Designer**, choose **New Slide**, add text, scripture, images, video, shapes, overlays or other layers, then use **Preview** or **Send Live**. Use **Save** to retain a slide. Without an open desktop project, browser drafts are saved in the current browser; reusable scene templates require a desktop project. The canvas composites all visible layers; hidden layers do not appear in the preview or output.
+- A browser output is a separate tab, not a physical monitor; use Electron to assign native displays and fullscreen outputs.
 
 ## Building an Installer
 

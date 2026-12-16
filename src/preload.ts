@@ -88,7 +88,7 @@ type API = {
   }
   themes: {
     getAll: () => Promise<any[]>
-    create: (args: { name: string; bg: string; textStyle: string; backgroundImage?: string; textColor?: string; fontSize?: number }) => Promise<any>
+    create: (args: { name: string; bg: string; textStyle: string; backgroundImage?: string; textColor?: string; fontSize?: number; settings?: Record<string, unknown> }) => Promise<any>
   }
   media: {
     getFolders: () => Promise<any[]>

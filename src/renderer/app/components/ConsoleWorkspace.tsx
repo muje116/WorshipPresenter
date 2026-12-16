@@ -1,8 +1,9 @@
 import React from 'react'
 import { AppIcon, Panel, SectionHeader, StatusBadge } from './ui'
 import { FitText, richTextToPlainText } from './RichText'
-import { SceneRenderer } from './OutputView'
-import { DEFAULT_PRODUCTION_OVERLAYS, DEFAULT_STAGE_LAYOUT, OutputLook, PresentationScene, ProductionOverlayState, StageDisplayLayout } from '../../../shared/presentation'
+import { PresentationBackground, SceneRenderer } from './OutputView'
+import { browserOutputs } from '../services/browserOutput'
+import { DEFAULT_PRODUCTION_OVERLAYS, DEFAULT_STAGE_LAYOUT, presentationAssetName, presentationMediaType, OutputLook, PresentationScene, ProductionOverlayState, StageDisplayLayout } from '../../../shared/presentation'
 import { VideoPreloadStatus } from '../services/videoPreloader'
 
 declare const window: any
@@ -41,6 +42,7 @@ type Theme = {
   bg: string
   color: string
   backgroundImage?: string
+  backgroundType?: 'image' | 'video'
   fontSize: number
   opacity?: number
   blur?: number
@@ -51,6 +53,8 @@ type Theme = {
   verticalAlign?: 'top' | 'center' | 'bottom'
   textBoxWidth?: number
   textBoxHeight?: number
+  textBoxX?: number
+  textBoxY?: number
 }
 
 type Props = {
@@ -390,8 +394,6 @@ export const ConsoleWorkspace: React.FC<Props> = ({
   }, [])
   const previewStyle: React.CSSProperties = {
     backgroundColor: theme.bg,
-    backgroundImage: theme.backgroundImage ? `url(${theme.backgroundImage})` : undefined,
-    backgroundSize: 'cover',
     color: theme.color,
   }
 
@@ -418,10 +420,11 @@ export const ConsoleWorkspace: React.FC<Props> = ({
       : `${minutes}:${String(seconds).padStart(2, '0')}`
   }
 
-  const liveHasVideo = Boolean(liveScene && liveScene.layers.some((layer) => layer.elements.some((element) => element.type === 'video')))
+  const liveHasVideo = Boolean(liveScene ? liveScene.layers.some((layer) => layer.elements.some((element) => element.type === 'video')) || presentationMediaType(liveScene.theme?.backgroundImage, liveScene.theme?.backgroundType) === 'video' : presentationMediaType(theme.backgroundImage, theme.backgroundType) === 'video')
   const sendMediaAction = (action: 'play' | 'pause' | 'stop' | 'seek', seconds?: number) => {
     try {
-      void window?.worship?.outputs?.actions?.media?.(action, seconds)
+      if (window.worship?.outputs?.actions?.media) void window.worship.outputs.actions.media(action, seconds)
+      else if (!window.worship) browserOutputs.action(`MEDIA_${action.toUpperCase()}`, undefined, seconds)
     } catch {
       // Transport is best-effort; outputs may be closed.
     }
@@ -549,9 +552,9 @@ export const ConsoleWorkspace: React.FC<Props> = ({
               </div>
             </div>
             <div className="slide-frame" style={previewStyle}>
-              <div className="slide-overlay" />
+              {(!previewScene || previewScene.title !== currentSlide) && <div className="slide-overlay" />}
               <span className="frame-badge preview-badge">PREVIEW</span>
-              <FitText
+              {(!previewScene || previewScene.title !== currentSlide) && <><PresentationBackground source={theme.backgroundImage} type={theme.backgroundType} gradient={theme.gradient} opacity={theme.opacity} blur={theme.blur} /><FitText
                 value={currentSlide || 'Select a slide to preview'}
                 className="slide-fit"
                 baseFontSize={theme.fontSize}
@@ -560,10 +563,12 @@ export const ConsoleWorkspace: React.FC<Props> = ({
                 textAlign={theme.textAlign || 'center'}
                 verticalAlign={theme.verticalAlign || 'center'}
                 textBoxWidth={theme.textBoxWidth ?? 90}
-                textBoxHeight={theme.textBoxHeight ?? 90}
-                style={previewStyle}
+                textBoxHeight={theme.textBoxHeight ?? 70}
+                textBoxX={theme.textBoxX}
+                textBoxY={theme.textBoxY}
+                style={{ color: theme.color, position: 'absolute', inset: 0, zIndex: 2 }}
                 aria-label="Preview slide content"
-              />
+              /></>}
               {previewScene && previewScene.title === currentSlide && <SceneRenderer key={`${previewScene.id ?? 'draft'}-${previewScene.cueId ?? ''}`} scene={previewScene} look={looks[1]} showSafeAreaGuide />}
             </div>
             {arrangement.length > 0 && <div className="arrangement-strip"><span>CUE SLIDES</span>{arrangement.flatMap((section, index) => {
@@ -597,9 +602,9 @@ export const ConsoleWorkspace: React.FC<Props> = ({
               </div>
             </div>
             <div className="slide-frame" style={previewStyle}>
-              <div className="slide-overlay live" />
+              {(!liveScene || liveScene.title !== liveSlide) && <div className="slide-overlay live" />}
               <span className="frame-badge live-badge">{isOnAir ? 'LIVE' : 'STANDBY'}</span>
-              <FitText
+              {(!liveScene || liveScene.title !== liveSlide) && <><PresentationBackground source={theme.backgroundImage} type={theme.backgroundType} gradient={theme.gradient} opacity={theme.opacity} blur={theme.blur} /><FitText
                 value={liveSlide || 'Nothing live yet'}
                 className="slide-fit"
                 baseFontSize={theme.fontSize}
@@ -608,10 +613,12 @@ export const ConsoleWorkspace: React.FC<Props> = ({
                 textAlign={theme.textAlign || 'center'}
                 verticalAlign={theme.verticalAlign || 'center'}
                 textBoxWidth={theme.textBoxWidth ?? 90}
-                textBoxHeight={theme.textBoxHeight ?? 90}
-                style={previewStyle}
+                textBoxHeight={theme.textBoxHeight ?? 70}
+                textBoxX={theme.textBoxX}
+                textBoxY={theme.textBoxY}
+                style={{ color: theme.color, position: 'absolute', inset: 0, zIndex: 2 }}
                 aria-label="Live slide content"
-              />
+              /></>}
               {liveScene && liveScene.title === liveSlide && <SceneRenderer key={`${liveScene.id ?? 'draft'}-${liveScene.cueId ?? ''}`} scene={liveScene} look={looks[2]} />}
               {isOnAir && liveHasVideo && (
                 <div className="media-transport-overlay" role="group" aria-label="Live media transport">
@@ -682,19 +689,19 @@ export const ConsoleWorkspace: React.FC<Props> = ({
                 <div><button className="soft-button" disabled={!overlayDrafts[kind].trim()} onClick={() => { onPublishOverlay(kind, overlayDrafts[kind]); setOverlayDrafts((current) => ({ ...current, [kind]: current[kind].trim() })) }}>Publish</button><button className="text-button" disabled={!productionOverlays[kind]} onClick={() => { onPublishOverlay(kind, ''); setOverlayDrafts((current) => ({ ...current, [kind]: '' })) }}>Clear</button></div>
               </div>)}
               <div className="production-overlay-field production-overlay-media-field">
-                <label className="scene-field"><span>Announcement image</span><select value={announcementImageDraft} onChange={(event) => setAnnouncementImageDraft(event.target.value)}><option value="">No image</option>{announcementImageDraft && !mediaAssets.some((asset) => asset.path === announcementImageDraft) && <option value={announcementImageDraft}>Current image · not in Media Library</option>}{mediaAssets.filter((asset) => asset.type === 'image').map((asset) => <option key={asset.id} value={asset.path}>{asset.name || asset.path.split('\\').pop()?.split('/').pop() || 'Image'}</option>)}</select></label>
+                <label className="scene-field"><span>Announcement image</span><select value={announcementImageDraft} onChange={(event) => setAnnouncementImageDraft(event.target.value)}><option value="">No image</option>{announcementImageDraft && !mediaAssets.some((asset) => asset.path === announcementImageDraft) && <option value={announcementImageDraft}>Current image · not in Media Library</option>}{mediaAssets.filter((asset) => asset.type === 'image').map((asset) => <option key={asset.id} value={asset.path}>{asset.name || presentationAssetName(asset.path)}</option>)}</select></label>
                 <div><button className="soft-button" disabled={!announcementImageDraft || announcementImageDraft === productionOverlays.announcementImagePath} onClick={() => onPublishOverlay('announcementImagePath', announcementImageDraft)}>Publish</button><button className="text-button" disabled={!productionOverlays.announcementImagePath} onClick={() => { setAnnouncementImageDraft(''); onPublishOverlay('announcementImagePath', '') }}>Clear</button></div>
               </div>
               <div className="production-overlay-field production-overlay-media-field">
-                <label className="scene-field"><span>Props image</span><select value={propsImageDraft} onChange={(event) => setPropsImageDraft(event.target.value)}><option value="">No image</option>{propsImageDraft && !mediaAssets.some((asset) => asset.path === propsImageDraft) && <option value={propsImageDraft}>Current image · not in Media Library</option>}{mediaAssets.filter((asset) => asset.type === 'image').map((asset) => <option key={asset.id} value={asset.path}>{asset.name || asset.path.split('\\').pop()?.split('/').pop() || 'Image'}</option>)}</select></label>
+                <label className="scene-field"><span>Props image</span><select value={propsImageDraft} onChange={(event) => setPropsImageDraft(event.target.value)}><option value="">No image</option>{propsImageDraft && !mediaAssets.some((asset) => asset.path === propsImageDraft) && <option value={propsImageDraft}>Current image · not in Media Library</option>}{mediaAssets.filter((asset) => asset.type === 'image').map((asset) => <option key={asset.id} value={asset.path}>{asset.name || presentationAssetName(asset.path)}</option>)}</select></label>
                 <div><button className="soft-button" disabled={!propsImageDraft || propsImageDraft === productionOverlays.propsImagePath} onClick={() => onPublishOverlay('propsImagePath', propsImageDraft)}>Publish</button><button className="text-button" disabled={!productionOverlays.propsImagePath} onClick={() => { setPropsImageDraft(''); onPublishOverlay('propsImagePath', '') }}>Clear</button></div>
               </div>
               <div className="production-overlay-field production-overlay-media-field">
-                <label className="scene-field"><span>Alert image</span><select value={alertImageDraft} onChange={(event) => setAlertImageDraft(event.target.value)}><option value="">No image</option>{alertImageDraft && !mediaAssets.some((asset) => asset.path === alertImageDraft) && <option value={alertImageDraft}>Current image · not in Media Library</option>}{mediaAssets.filter((asset) => asset.type === 'image').map((asset) => <option key={asset.id} value={asset.path}>{asset.name || asset.path.split('\\').pop()?.split('/').pop() || 'Image'}</option>)}</select></label>
+                <label className="scene-field"><span>Alert image</span><select value={alertImageDraft} onChange={(event) => setAlertImageDraft(event.target.value)}><option value="">No image</option>{alertImageDraft && !mediaAssets.some((asset) => asset.path === alertImageDraft) && <option value={alertImageDraft}>Current image · not in Media Library</option>}{mediaAssets.filter((asset) => asset.type === 'image').map((asset) => <option key={asset.id} value={asset.path}>{asset.name || presentationAssetName(asset.path)}</option>)}</select></label>
                 <div><button className="soft-button" disabled={!alertImageDraft || alertImageDraft === productionOverlays.alertImagePath} onClick={() => onPublishOverlay('alertImagePath', alertImageDraft)}>Publish</button><button className="text-button" disabled={!productionOverlays.alertImagePath} onClick={() => { setAlertImageDraft(''); onPublishOverlay('alertImagePath', '') }}>Clear</button></div>
               </div>
               <div className="production-overlay-field production-overlay-media-field">
-                <label className="scene-field"><span>Lower-third image</span><select value={lowerThirdImageDraft} onChange={(event) => setLowerThirdImageDraft(event.target.value)}><option value="">No image</option>{lowerThirdImageDraft && !mediaAssets.some((asset) => asset.path === lowerThirdImageDraft) && <option value={lowerThirdImageDraft}>Current image · not in Media Library</option>}{mediaAssets.filter((asset) => asset.type === 'image').map((asset) => <option key={asset.id} value={asset.path}>{asset.name || asset.path.split('\\').pop()?.split('/').pop() || 'Image'}</option>)}</select></label>
+                <label className="scene-field"><span>Lower-third image</span><select value={lowerThirdImageDraft} onChange={(event) => setLowerThirdImageDraft(event.target.value)}><option value="">No image</option>{lowerThirdImageDraft && !mediaAssets.some((asset) => asset.path === lowerThirdImageDraft) && <option value={lowerThirdImageDraft}>Current image · not in Media Library</option>}{mediaAssets.filter((asset) => asset.type === 'image').map((asset) => <option key={asset.id} value={asset.path}>{asset.name || presentationAssetName(asset.path)}</option>)}</select></label>
                 <div><button className="soft-button" disabled={!lowerThirdImageDraft || lowerThirdImageDraft === productionOverlays.lowerThirdImagePath} onClick={() => onPublishOverlay('lowerThirdImagePath', lowerThirdImageDraft)}>Publish</button><button className="text-button" disabled={!productionOverlays.lowerThirdImagePath} onClick={() => { setLowerThirdImageDraft(''); onPublishOverlay('lowerThirdImagePath', '') }}>Clear</button></div>
               </div>
               <div className="production-overlay-footer"><small>Enable the matching Announcements, Props, Lower Thirds, or Alerts layer in each audience output Look.</small><button className="soft-button danger-ghost" disabled={Object.values(productionOverlays).every((value) => !value)} onClick={() => { setOverlayDrafts(DEFAULT_PRODUCTION_OVERLAYS); onClearProductionOverlays() }}>Clear all overlays</button></div>

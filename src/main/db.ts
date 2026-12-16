@@ -110,7 +110,8 @@ export async function initDB(): Promise<void> {
       text_style TEXT,
       backgroundImage TEXT,
       text_color TEXT,
-      font_size INTEGER
+      font_size INTEGER,
+      settings_json TEXT NOT NULL DEFAULT '{}'
     );
     CREATE TABLE IF NOT EXISTS media_assets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -379,6 +380,7 @@ export async function initDB(): Promise<void> {
     ensureColumn('show_elements', 'group_id', 'TEXT')
     ensureColumn('themes', 'text_color', 'TEXT')
     ensureColumn('themes', 'font_size', 'INTEGER')
+    ensureColumn('themes', 'settings_json', "TEXT NOT NULL DEFAULT '{}'")
     ensureColumn('bibles', 'name', 'TEXT')
     ensureColumn('media_assets', 'name', 'TEXT')
     ensureColumn('media_assets', 'thumbnail', 'TEXT')

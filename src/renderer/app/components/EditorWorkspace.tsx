@@ -1,6 +1,8 @@
 import React, { useState } from 'react'
 import { AppIcon } from './ui'
 import { FitText, RichTextEditor } from './RichText'
+import { PresentationBackground } from './OutputView'
+import { presentationAssetUrl, presentationMediaType } from '../../../shared/presentation'
 
 declare const window: any
 
@@ -13,11 +15,11 @@ type Section = { id: number; type: string; text: string }
 type Song = { id: number; title: string; artist?: string; sections: Section[] }
 type MediaAsset = { id: number; path: string; type: string; name?: string }
 type Theme = {
-  bg: string; color: string; backgroundImage?: string; fontSize: number
+  bg: string; color: string; backgroundImage?: string; backgroundType?: 'image' | 'video'; fontSize: number
   opacity?: number; blur?: number; gradient?: string; fontFamily?: string
   fontWeight?: number; textAlign?: 'left' | 'center' | 'right'
   verticalAlign?: 'top' | 'center' | 'bottom'
-  textBoxWidth?: number; textBoxHeight?: number
+  textBoxWidth?: number; textBoxHeight?: number; textBoxX?: number; textBoxY?: number
 }
 
 type Props = {
@@ -111,25 +113,9 @@ export const EditorWorkspace: React.FC<Props> = ({
   isOnAir = false,
   onApplyToCurrentServiceItem,
 }) => {
-  const backgroundAssets = mediaAssets.filter((asset) => asset.type === 'image' && asset.path)
-  const toFileUrl = (value: string) => {
-    if (value.startsWith('file://') || value.startsWith('http://') || value.startsWith('https://')) return value
-    return /^[a-z]:[\\/]/i.test(value)
-      ? `file:///${value.replace(/\\/g, '/')}`
-      : `file://${value}`
-  }
-
-  const bgStyle: React.CSSProperties = {
-    backgroundColor: theme.bg,
-    backgroundImage: theme.gradient
-      ? `linear-gradient(135deg, ${gradientStart}, ${gradientEnd})`
-      : theme.backgroundImage
-      ? `url(${theme.backgroundImage})`
-      : undefined,
-    backgroundSize: 'cover',
-    color: theme.color,
-    filter: (theme.blur ?? 0) > 0 ? `blur(${theme.blur}px)` : undefined,
-  }
+  const [inspectorTab, setInspectorTab] = useState<'content' | 'background' | 'text'>('content')
+  const backgroundAssets = mediaAssets.filter((asset) => (asset.type === 'image' || asset.type === 'video') && asset.path)
+  const toFileUrl = (value: string) => presentationAssetUrl(value)
 
   return (
     <div
@@ -200,16 +186,8 @@ export const EditorWorkspace: React.FC<Props> = ({
             </button>
           </div>
         </div>
-        <div className="stage-canvas" style={{ position: 'relative', color: theme.color }}>
-          <div
-            style={{
-              ...bgStyle,
-              position: 'absolute',
-              inset: 0,
-              opacity: (theme.opacity ?? 100) / 100,
-              borderRadius: 'inherit',
-            }}
-          />
+        <div className="stage-canvas" style={{ position: 'relative', color: theme.color, background: theme.bg }}>
+          <PresentationBackground source={theme.backgroundImage} type={theme.backgroundType} gradient={theme.gradient} opacity={theme.opacity} blur={theme.blur} />
           <div className="slide-overlay live" />
           <FitText
             value={currentSlide || 'Select a section'}
@@ -221,7 +199,9 @@ export const EditorWorkspace: React.FC<Props> = ({
             verticalAlign={theme.verticalAlign || 'center'}
             textBoxWidth={theme.textBoxWidth ?? 90}
             textBoxHeight={theme.textBoxHeight ?? 70}
-            style={{ position: 'absolute', inset: 0, zIndex: 1, padding: '40px 60px', color: theme.color }}
+            textBoxX={theme.textBoxX}
+            textBoxY={theme.textBoxY}
+            style={{ position: 'absolute', inset: 0, zIndex: 1, color: theme.color }}
             aria-label="Song slide preview"
           />
           <span className={`live-pill stage${isOnAir ? ' on-air' : ''}`}>
@@ -245,6 +225,10 @@ export const EditorWorkspace: React.FC<Props> = ({
       <aside className="panel inspector-panel">
         <div className="panel-header"><div><span className="panel-eyebrow">INSPECTOR</span><h2>Editor</h2></div><AppIcon name="settings" size={16} /></div>
         <div className="inspector-content">
+          <div className="editor-inspector-tabs" role="tablist" aria-label="Song editor inspector">
+            {([['content', 'Content'], ['background', 'Background & Style'], ['text', 'Text & Position']] as const).map(([key, label]) => <button key={key} role="tab" aria-selected={inspectorTab === key} className={inspectorTab === key ? 'active' : ''} onClick={() => setInspectorTab(key)}>{label}</button>)}
+          </div>
+          {inspectorTab === 'content' && <div className="editor-inspector-section" role="tabpanel">
           <label>Section Type</label>
           <select className="input" value={editorType} onChange={(event) => onEditorTypeChange(event.target.value)}>
             {SECTION_TYPES.map((item) => <option key={item} value={item}>{item}</option>)}
@@ -258,9 +242,8 @@ export const EditorWorkspace: React.FC<Props> = ({
             aria-label="Section rich text"
           />
 
-          <details className="collapsible-section">
-            <summary>Background &amp; Style</summary>
-            <div className="collapsible-inner">
+          </div>}
+          {inspectorTab === 'background' && <div className="editor-inspector-section" role="tabpanel">
               <div className="bg-tab-group">
                 <button className={`bg-tab ${bgManagerTab === 'media' ? 'active' : ''}`} onClick={() => onSetBgManagerTab('media')}><AppIcon name="media" size={13} /> Media</button>
                 <button className={`bg-tab ${bgManagerTab === 'gradient' ? 'active' : ''}`} onClick={() => onSetBgManagerTab('gradient')}><AppIcon name="spark" size={13} /> Gradient</button>
@@ -272,27 +255,24 @@ export const EditorWorkspace: React.FC<Props> = ({
                   <label>Active Media</label>
                   <div className="active-media-preview">
                     {theme.backgroundImage ? (
-                      <img
-                        src={toFileUrl(theme.backgroundImage)}
-                        alt="Background"
-                        onError={(e) => { e.currentTarget.style.display = 'none' }}
-                      />
+                      <PresentationBackground source={theme.backgroundImage} type={theme.backgroundType} />
                     ) : (
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', fontSize: '0.78rem' }}>
                         No media selected
                       </div>
                     )}
                   </div>
-                  <label>Background Image</label>
+                  <label>Background image or video path</label>
                   <input
                     className="input"
-                    value={theme.backgroundImage || ''}
-                    onChange={(event) => onSetTheme({ ...theme, backgroundImage: event.target.value, gradient: '' })}
-                    placeholder="file://... or https://..."
+                    value={theme.backgroundImage?.startsWith('data:') ? 'Imported browser media' : theme.backgroundImage || ''}
+                    readOnly={theme.backgroundImage?.startsWith('data:')}
+                    onChange={(event) => onSetTheme({ ...theme, backgroundImage: event.target.value, backgroundType: presentationMediaType(event.target.value), gradient: '' })}
+                    placeholder="Choose a file, paste a path, or enter an HTTPS URL"
                   />
                   <label className="background-picker-label">
                     <span>Quick Picker</span>
-                    <small>{backgroundAssets.length} image{backgroundAssets.length === 1 ? '' : 's'}</small>
+                    <small>{backgroundAssets.length} asset{backgroundAssets.length === 1 ? '' : 's'}</small>
                   </label>
                   <div className="quick-picker-grid">
                     {backgroundAssets.map((asset) => (
@@ -303,14 +283,14 @@ export const EditorWorkspace: React.FC<Props> = ({
                         onClick={() => onPickBackground(asset)}
                         title={`Use ${asset.name || 'background'}`}
                       >
-                        <img src={toFileUrl(asset.path)} alt={asset.name || 'Background'} />
+                        {asset.type === 'video' ? <video src={toFileUrl(asset.path)} muted playsInline preload="metadata" /> : <img src={toFileUrl(asset.path)} alt={asset.name || 'Background'} />}
                         <span>{asset.name || 'Background'}</span>
                       </button>
                     ))}
-                    <button className="quick-picker-add" type="button" onClick={onAddBackground} aria-label="Add background" title="Add background image">+</button>
+                    <button className="quick-picker-add" type="button" onClick={onAddBackground} aria-label="Add background" title="Add image or video background">+</button>
                   </div>
                   {!backgroundAssets.length && (
-                    <div className="background-picker-empty">No image backgrounds yet. Add one here or import it from Media.</div>
+                    <div className="background-picker-empty">No backgrounds yet. Add an image or video here, or import it from Media.</div>
                   )}
                 </>
               )}
@@ -362,20 +342,22 @@ export const EditorWorkspace: React.FC<Props> = ({
                   onChange={(e) => onSetTheme({ ...theme, blur: Number(e.target.value) })} />
               </div>
 
+          </div>}
+          {inspectorTab === 'text' && <div className="editor-inspector-section" role="tabpanel">
               <label>Font Size ({theme.fontSize}px)</label>
               <input type="range" min={24} max={96} value={theme.fontSize}
                 onChange={(event) => onSetTheme({ ...theme, fontSize: Number(event.target.value) })} />
 
               <label>Content Width ({theme.textBoxWidth ?? 90}%)</label>
-              <input type="range" min={40} max={100} value={theme.textBoxWidth ?? 90}
+              <input type="range" aria-label="Content Width" min={40} max={100} value={theme.textBoxWidth ?? 90}
                 onChange={(event) => onSetTheme({ ...theme, textBoxWidth: Number(event.target.value) })} />
 
               <label>Content Height ({theme.textBoxHeight ?? 70}%)</label>
-              <input type="range" min={25} max={100} value={theme.textBoxHeight ?? 70}
+              <input type="range" aria-label="Content Height" min={25} max={100} value={theme.textBoxHeight ?? 70}
                 onChange={(event) => onSetTheme({ ...theme, textBoxHeight: Number(event.target.value) })} />
 
               <label>Font Family</label>
-              <select className="input" value={theme.fontFamily || 'Manrope'}
+              <select className="input" aria-label="Font Family" value={theme.fontFamily || 'Manrope'}
                 onChange={(event) => onSetTheme({ ...theme, fontFamily: event.target.value })}>
                 <option value="Manrope">Manrope</option>
                 <option value="Inter">Inter</option>
@@ -387,7 +369,7 @@ export const EditorWorkspace: React.FC<Props> = ({
                 onChange={(event) => onSetTheme({ ...theme, fontWeight: Number(event.target.value) })} />
 
               <label>Text Alignment</label>
-              <select className="input" value={theme.textAlign || 'center'}
+              <select className="input" aria-label="Text Alignment" value={theme.textAlign || 'center'}
                 onChange={(event) => onSetTheme({ ...theme, textAlign: event.target.value as 'left' | 'center' | 'right' })}>
                 <option value="left">Left</option>
                 <option value="center">Center</option>
@@ -395,18 +377,22 @@ export const EditorWorkspace: React.FC<Props> = ({
               </select>
 
               <label>Vertical Position</label>
-              <select className="input" value={theme.verticalAlign || 'center'}
-                onChange={(event) => onSetTheme({ ...theme, verticalAlign: event.target.value as 'top' | 'center' | 'bottom' })}>
+              <select className="input" aria-label="Vertical Position" value={theme.verticalAlign || 'center'}
+                onChange={(event) => onSetTheme({ ...theme, verticalAlign: event.target.value as 'top' | 'center' | 'bottom', textBoxY: undefined })}>
                 <option value="top">Top Half</option>
                 <option value="center">Center</option>
                 <option value="bottom">Bottom Half</option>
               </select>
 
+              <div className="editor-position-grid">
+                <label>Horizontal offset ({theme.textBoxX ?? 'auto'}%)<input aria-label="Horizontal offset" type="range" min={0} max={100 - (theme.textBoxWidth ?? 90)} value={theme.textBoxX ?? (100 - (theme.textBoxWidth ?? 90)) / 2} onChange={(event) => onSetTheme({ ...theme, textBoxX: Number(event.target.value) })} /></label>
+                <label>Vertical offset ({theme.textBoxY ?? 'auto'}%)<input aria-label="Vertical offset" type="range" min={0} max={100 - (theme.textBoxHeight ?? 70)} value={theme.textBoxY ?? (theme.verticalAlign === 'top' ? 6 : theme.verticalAlign === 'bottom' ? 94 - (theme.textBoxHeight ?? 70) : (100 - (theme.textBoxHeight ?? 70)) / 2)} onChange={(event) => onSetTheme({ ...theme, textBoxY: Number(event.target.value) })} /></label>
+              </div>
+              <button className="text-button" onClick={() => onSetTheme({ ...theme, textBoxX: undefined, textBoxY: undefined })}>Reset offsets</button>
               <label>Text Color</label>
               <input type="color" value={theme.color}
                 onChange={(event) => onSetTheme({ ...theme, color: event.target.value })} />
-            </div>
-          </details>
+          </div>}
 
           <div className="button-row">
             <button className="soft-button full" onClick={onSaveSectionEdits}><AppIcon name="save" size={14} /> Save Section</button>

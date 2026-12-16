@@ -5,6 +5,10 @@ import { AppIcon } from './ui'
 import type { ScriptureVerse } from '../../../shared/scriptureMatching'
 import { formatScriptureSelection, matchingBibleBooks, parseScriptureSearch, scriptureVerseKey } from '../../../shared/scriptureSearch'
 import { bibleApi, browserBible, searchBible } from '../services/browserBible'
+import { browserMedia, pickBrowserMedia } from '../services/browserMedia'
+import { presentationMediaType } from '../../../shared/presentation'
+import { createGeneratedTextScene } from '../../../shared/presentationScenes'
+import { SceneRenderer } from './OutputView'
 
 declare const window: any
 
@@ -118,6 +122,16 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   selectedRef.current = selectedVerses
   const setSelectedVerse = (verse: PickerVerse | null) => { setSelectedVerseState(verse); setSelectedVerses(verse ? [verse] : []); if (!verse) selectionAnchor.current = '' }
   const selection = formatScriptureSelection(selectedVerses)
+  const themeKey = JSON.stringify([theme.bg, theme.color, theme.backgroundImage, theme.backgroundType, theme.gradient, theme.fontSize, theme.fontFamily, theme.fontWeight, theme.textAlign, theme.verticalAlign, theme.textBoxWidth, theme.textBoxHeight, theme.textBoxX, theme.textBoxY, theme.opacity, theme.blur])
+  const previousTheme = React.useRef(themeKey)
+  const themeActions = React.useRef({ preview: (_items: PickerVerse[]) => {}, send: (_items: PickerVerse[]) => {} })
+  useEffect(() => {
+    const changed = previousTheme.current !== themeKey
+    previousTheme.current = themeKey
+    if (!changed || !showThemeEditor || !selectedVerses.length) return
+    themeActions.current.preview(selectedVerses)
+    if (liveSlide === selection.reference) themeActions.current.send(selectedVerses)
+  }, [themeKey, showThemeEditor])
   const visibleVerses = searchQuery.trim() ? searchResults : verses
   const bookSuggestions = matchingBibleBooks(searchQuery)
 
@@ -553,6 +567,21 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
     try { const windows = await window?.worship?.outputs?.list?.(); if (Array.isArray(windows) && windows.length) outputIds = windows.map((item) => Number(item.id)).filter(Boolean) } catch { /* fallback */ }
     outputIds.forEach((id) => window?.worship?.outputs?.setState?.(id, { slideTitle: slideText }))
     setToast({ title: formatted.verses.length > 1 ? 'Passage sent live' : 'Verse sent live', detail: `${formatted.reference} · ${selectedTranslation.toUpperCase()}` })
+  }
+
+  themeActions.current = { preview: previewSelection, send: (items) => { void sendVerseToProjector(items) } }
+
+  const chooseBackground = async () => {
+    try {
+      if (window.worship?.dialog?.openFiles) {
+        const paths = await window.worship.dialog.openFiles({ title: 'Choose Scripture Background', filters: [{ name: 'Images and videos', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'mp4', 'webm', 'mov', 'm4v'] }] })
+        if (paths?.[0]) setTheme({ ...theme, backgroundImage: paths[0], backgroundType: presentationMediaType(paths[0]), gradient: '' })
+      } else {
+        const files = await pickBrowserMedia(); if (!files.length) return
+        const [asset] = await browserMedia.importFiles(files.slice(0, 1))
+        if (asset) setTheme({ ...theme, backgroundImage: asset.path, backgroundType: asset.type as 'image' | 'video', gradient: '' })
+      }
+    } catch (error) { setToast({ title: 'Could not attach background', detail: String(error) }) }
   }
 
   const sendToProjector = async () => { await sendVerseToProjector(selectedVerses) }
@@ -1026,7 +1055,8 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
                   <label>Font Size ({theme.fontSize})</label>
                   <input
                     type="range"
-                    min={28}
+                    aria-label="Verse font size"
+                    min={24}
                     max={90}
                     value={theme.fontSize}
                     onChange={(event) => setTheme({ ...theme, fontSize: Number(event.target.value) })}
@@ -1037,14 +1067,21 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
                   </div>
                   <div className="scripture-theme-colors">
                     <label>Align
-                      <select className="input" value={theme.textAlign || 'center'} onChange={(event) => setTheme({ ...theme, textAlign: event.target.value as 'left' | 'center' | 'right' })}>
+                      <select aria-label="Verse text alignment" className="input" value={theme.textAlign || 'center'} onChange={(event) => setTheme({ ...theme, textAlign: event.target.value as 'left' | 'center' | 'right' })}>
                         <option value="left">Left</option>
                         <option value="center">Center</option>
                         <option value="right">Right</option>
                       </select>
                     </label>
                   </div>
-                  <small>Theme changes apply immediately to all projected text, including the verse already on screen.</small>
+                  <label>Vertical Position<select className="input" aria-label="Verse vertical position" value={theme.verticalAlign || 'center'} onChange={(event) => setTheme({ ...theme, verticalAlign: event.target.value as 'top' | 'center' | 'bottom', textBoxY: undefined })}><option value="top">Top Half</option><option value="center">Center</option><option value="bottom">Bottom Half</option></select></label>
+                  <label>Content Width · {theme.textBoxWidth ?? 90}%<input type="range" aria-label="Verse content width" min={40} max={100} value={theme.textBoxWidth ?? 90} onChange={(event) => setTheme({ ...theme, textBoxWidth: Number(event.target.value) })} /></label>
+                  <label>Content Height · {theme.textBoxHeight ?? 70}%<input type="range" aria-label="Verse content height" min={25} max={100} value={theme.textBoxHeight ?? 70} onChange={(event) => setTheme({ ...theme, textBoxHeight: Number(event.target.value) })} /></label>
+                  <div className="scripture-theme-colors"><label>Horizontal offset<input type="range" aria-label="Verse horizontal offset" min={0} max={100 - (theme.textBoxWidth ?? 90)} value={theme.textBoxX ?? (100 - (theme.textBoxWidth ?? 90)) / 2} onChange={(event) => setTheme({ ...theme, textBoxX: Number(event.target.value) })} /></label><label>Vertical offset<input type="range" aria-label="Verse vertical offset" min={0} max={100 - (theme.textBoxHeight ?? 70)} value={theme.textBoxY ?? (theme.verticalAlign === 'top' ? 6 : theme.verticalAlign === 'bottom' ? 94 - (theme.textBoxHeight ?? 70) : (100 - (theme.textBoxHeight ?? 70)) / 2)} onChange={(event) => setTheme({ ...theme, textBoxY: Number(event.target.value) })} /></label></div>
+                  <button className="text-button" onClick={() => setTheme({ ...theme, textBoxX: undefined, textBoxY: undefined })}>Reset offsets</button>
+                  <label>Background media path<input className="input" aria-label="Verse background path" value={theme.backgroundImage?.startsWith('data:') ? 'Imported browser media' : theme.backgroundImage || ''} readOnly={theme.backgroundImage?.startsWith('data:')} placeholder="File path or HTTPS URL" onChange={(event) => setTheme({ ...theme, backgroundImage: event.target.value, backgroundType: presentationMediaType(event.target.value), gradient: '' })} /></label>
+                  <div className="scripture-theme-colors"><button className="soft-button" onClick={() => { void chooseBackground() }}>Choose image or video</button><button className="text-button" onClick={() => setTheme({ ...theme, backgroundImage: '', backgroundType: undefined })}>Remove background</button></div>
+                  <small>Theme changes apply immediately to the selected verse, including when it is already live.</small>
                 </div>
               )}
 
@@ -1076,22 +1113,8 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
               </div>
             </div>
 
-            <div className="projection-preview">
-              <div className="preview-text">
-                {(selection.text || selectedVerse.text).slice(0, 160)}{(selection.text || selectedVerse.text).length > 160 ? '...' : ''}
-                {dualMode && secondTranslation && secondTranslation !== selectedTranslation && (() => {
-                  const secondary = secondVerses.find((item) => item.verse === selectedVerse.verse)
-                  if (!secondary?.text) return null
-                  return (
-                    <>
-                      <br />
-                      <span style={{ opacity: 0.75, fontSize: '0.9em' }}>
-                        {secondTranslation.toUpperCase()}: {secondary.text.slice(0, 80)}{secondary.text.length > 80 ? '...' : ''}
-                      </span>
-                    </>
-                  )
-                })()}
-              </div>
+            <div className="projection-preview" aria-label="Scripture projection preview">
+              <SceneRenderer scene={createGeneratedTextScene({ projectId: 0, cueId: 0, title: selection.reference, text: selection.text || selectedVerse.text, theme: theme as unknown as Record<string, unknown>, order: 1, kind: 'scripture', reference: `${selection.reference} · ${selectedTranslation}`, slideIndex: 1 })} />
               <span className="preview-label">Preview{dualMode && secondTranslation ? ' · Dual' : ''}</span>
             </div>
           </>

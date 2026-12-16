@@ -16,6 +16,8 @@ import type { SharedHistoryTable } from './presentationRepository'
 import { getOscInputStatus, invalidateOscOutputFeedback, readOscInputConfig, sendOscFeedbackTest, sendOscMessage, sendOscOutputFeedback, startOscInput, stopOscInput, writeOscInputConfig } from './osc'
 import { isApprovedMidiAction, readMidiInputConfig, writeMidiInputConfig } from './midi'
 import path from 'path'
+import { mediaFileInfo } from './mediaPaths'
+import { displayNativeSize } from '../shared/displays'
 import fs from 'fs'
 import https from 'https'
 
@@ -442,6 +444,7 @@ export function setupIPC() {
       label: primary.label || (primary.internal ? 'Built-in Display' : `Display ${primary.id}`),
       bounds: primary.bounds,
       size: primary.size,
+      nativeSize: displayNativeSize(primary),
       isPrimary: true,
       scaleFactor: primary.scaleFactor,
     }
@@ -823,12 +826,20 @@ export function setupIPC() {
     return db.prepare('SELECT * FROM themes ORDER BY id').all()
   })
 
-  ipcMain.handle('themes.create', async (_ev, args: { name: string, bg: string, textStyle: string, backgroundImage?: string, textColor?: string, fontSize?: number }) => {
-    return trackSharedEdit('Create theme', () => {
-      const info = db.prepare(
-        'INSERT INTO themes (name, background, text_style, backgroundImage, text_color, font_size) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(args.name, args.bg, args.textStyle, args.backgroundImage || '', args.textColor || '#ffffff', args.fontSize || 42)
-      return { id: info.lastInsertRowid as number, ...args }
+  ipcMain.handle('themes.create', async (_ev, args: { name: string, bg: string, textStyle: string, backgroundImage?: string, textColor?: string, fontSize?: number; settings?: Record<string, unknown> }) => {
+    const name = String(args.name || '').trim().slice(0, 120)
+    if (!name) throw new Error('Enter a template name.')
+    const settings = JSON.stringify({ ...args.settings, name })
+    if (Buffer.byteLength(settings, 'utf8') > 200_000) throw new Error('Theme settings exceed the 200 KB limit.')
+    return trackSharedEdit('Save theme', () => {
+      const existing = db.prepare('SELECT id FROM themes WHERE name = ? ORDER BY id DESC LIMIT 1').get(name) as { id: number } | undefined
+      const values = [args.bg, args.textStyle, args.backgroundImage || '', args.textColor || '#ffffff', args.fontSize || 42, settings]
+      if (existing) {
+        db.prepare('UPDATE themes SET background = ?, text_style = ?, backgroundImage = ?, text_color = ?, font_size = ?, settings_json = ? WHERE id = ?').run(...values, existing.id)
+        return { id: existing.id, ...args, name }
+      }
+      const info = db.prepare('INSERT INTO themes (name, background, text_style, backgroundImage, text_color, font_size, settings_json) VALUES (?, ?, ?, ?, ?, ?, ?)').run(name, ...values)
+      return { id: Number(info.lastInsertRowid), ...args, name }
     }, ['themes'])
   })
 
@@ -871,8 +882,8 @@ export function setupIPC() {
     const rows = db.prepare(sql).all(...params) as Array<Record<string, any>>
     return rows.map((row) => {
       try {
-        const stat = fs.statSync(String(row.path || ''))
-        return { ...row, missing: !stat.isFile(), fileSize: stat.size, modifiedAt: stat.mtimeMs }
+        const info = mediaFileInfo(String(row.path || ''))
+        return { ...row, missing: !info.exists, fileSize: info.size, modifiedAt: info.modifiedAt }
       } catch { return { ...row, missing: true, fileSize: 0, modifiedAt: null } }
     })
   })
@@ -915,8 +926,7 @@ export function setupIPC() {
 
   ipcMain.handle('media.getAssetInfo', async (_ev, filePath: string) => {
     try {
-      const info = fs.statSync(filePath)
-      return { exists: info.isFile(), size: info.size, modifiedAt: info.mtimeMs }
+      return mediaFileInfo(filePath)
     } catch { return { exists: false, size: 0, modifiedAt: null } }
   })
 

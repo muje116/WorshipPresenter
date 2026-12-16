@@ -1,6 +1,8 @@
 import { Song, Section, ScheduleItem, Theme } from '../store'
 import { OutputLook, StageDisplayLayout } from '../../../shared/presentation'
 import { browserSongs, hasBrowserStorage } from './browserSongs'
+import { browserMedia } from './browserMedia'
+import { browserThemes } from './browserThemes'
 
 declare const window: any
 
@@ -112,26 +114,30 @@ export const dbService = {
 
   themes: {
     async getAll(): Promise<Theme[]> {
+      if (hasBrowserStorage()) return browserThemes.getAll()
       if (typeof window === 'undefined' || !window.worship?.themes?.getAll) return []
-      const rows = await window.worship.themes.getAll()
-      return rows.map((r: any) => ({
-        name: r.name,
-        bg: r.background,
-        color: r.text_color || '#ffffff',
-        backgroundImage: r.backgroundImage || '',
-        fontSize: r.font_size || 42
-      }))
+      const rows = await window.worship.themes.getAll() || []
+      const byName = new Map<string, Theme>()
+      for (const row of rows) {
+        let settings: Partial<Theme> = {}
+        try { const parsed = JSON.parse(row.settings_json || '{}'); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) settings = parsed } catch { /* legacy theme */ }
+        const theme = { ...settings, name: row.name, bg: row.background || settings.bg || '#1a1a1a', color: row.text_color || settings.color || '#ffffff', backgroundImage: row.backgroundImage || settings.backgroundImage || '', fontSize: row.font_size || settings.fontSize || 42 }
+        byName.set(row.name, theme)
+      }
+      return [...byName.values()]
     },
 
     async create(name: string, theme: Theme): Promise<any> {
-      if (typeof window === 'undefined' || !window.worship?.themes?.create) return
+      if (hasBrowserStorage()) return browserThemes.create(name, theme)
+      if (typeof window === 'undefined' || !window.worship?.themes?.create) throw new Error('Theme storage is unavailable.')
       return window.worship.themes.create({
         name,
         bg: theme.bg,
         textStyle: 'bold',
         backgroundImage: theme.backgroundImage,
         textColor: theme.color,
-        fontSize: theme.fontSize
+        fontSize: theme.fontSize,
+        settings: { ...theme, name }
       })
     }
   },
@@ -172,26 +178,31 @@ export const dbService = {
 
   media: {
     async getFolders(): Promise<any[]> {
+      if (hasBrowserStorage()) return browserMedia.getFolders()
       if (typeof window === 'undefined' || !window.worship?.media?.getFolders) return []
       return window.worship.media.getFolders()
     },
 
     async createFolder(name: string, parentId?: number | null): Promise<any> {
+      if (hasBrowserStorage()) return browserMedia.createFolder(name, parentId)
       if (typeof window === 'undefined' || !window.worship?.media?.createFolder) return
       return window.worship.media.createFolder({ name, parentId })
     },
 
     async getAssets(folderId?: number | null, type?: string): Promise<any[]> {
+      if (hasBrowserStorage()) return browserMedia.getAssets(folderId, type)
       if (typeof window === 'undefined' || !window.worship?.media?.getAssets) return []
       return window.worship.media.getAssets({ folderId, type })
     },
 
     async createAsset(path: string, type: string, name: string, duration?: number | null, folderId?: number | null, thumbnail?: string, tags?: string[]): Promise<any> {
+      if (hasBrowserStorage()) return browserMedia.createAsset(path, type, name, duration, folderId, thumbnail, tags)
       if (typeof window === 'undefined' || !window.worship?.media?.createAsset) return
       return window.worship.media.createAsset({ path, type, name, duration, folderId, thumbnail, tags })
     },
 
     async createAssets(assets: Array<{ path: string; type: string; name: string; duration?: number | null; folderId?: number | null; thumbnail?: string; tags?: string[] }>): Promise<any[]> {
+      if (hasBrowserStorage()) return browserMedia.createAssets(assets)
       if (typeof window === 'undefined' || !window.worship?.media?.createAssets) {
         const imported: any[] = []
         for (const asset of assets) imported.push(await dbService.media.createAsset(asset.path, asset.type, asset.name, asset.duration, asset.folderId, asset.thumbnail, asset.tags))
@@ -201,16 +212,19 @@ export const dbService = {
     },
 
     async updateAsset(args: { id: number; name?: string; path?: string; tags?: string[]; folderId?: number | null }): Promise<any> {
+      if (hasBrowserStorage()) return browserMedia.updateAsset(args)
       if (typeof window === 'undefined' || !window.worship?.media?.updateAsset) return
       return window.worship.media.updateAsset(args)
     },
 
     async getAssetInfo(filePath: string): Promise<{ exists: boolean; size: number; modifiedAt: number | null }> {
+      if (hasBrowserStorage()) return { exists: true, size: 0, modifiedAt: null }
       if (typeof window === 'undefined' || !window.worship?.media?.getAssetInfo) return { exists: true, size: 0, modifiedAt: null }
       return window.worship.media.getAssetInfo(filePath)
     },
 
     async deleteAsset(id: number): Promise<void> {
+      if (hasBrowserStorage()) return browserMedia.deleteAsset(id)
       if (typeof window === 'undefined' || !window.worship?.media?.deleteAsset) return
       return window.worship.media.deleteAsset({ id })
     }

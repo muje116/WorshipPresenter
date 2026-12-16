@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import { fileURLToPath } from 'url'
+import { localMediaPath } from './mediaPaths'
 import { randomUUID } from 'crypto'
 import { db } from './db'
 import { assertPresentationScene } from '../shared/presentation'
@@ -29,7 +29,7 @@ import {
 
 const BUNDLE_VERSION = 2
 const MAX_BUNDLE_JSON_BYTES = 50 * 1024 * 1024
-const ASSET_PATH_KEYS = new Set(['src', 'path', 'thumbnail', 'backgroundImage', 'fillImagePath', 'mediaPath', 'propsImagePath'])
+const ASSET_PATH_KEYS = new Set(['src', 'path', 'thumbnail', 'poster', 'backgroundImage', 'fillImagePath', 'mediaPath', 'propsImagePath', 'announcementImagePath', 'lowerThirdImagePath', 'alertImagePath'])
 
 type BundlePayload = {
   format: 'worship-presenter-project'
@@ -49,12 +49,7 @@ type BundlePayload = {
   mediaManifest: Array<{ source: string; bundlePath: string | null; missing: boolean }>
 }
 
-const sourcePath = (value: string): string => {
-  try {
-    if (value.startsWith('file://')) return fileURLToPath(value)
-  } catch { /* preserve a path-like string if the file URL is malformed */ }
-  return value
-}
+const sourcePath = (value: string): string => localMediaPath(value)
 
 const safeBaseName = (value: string) => path.basename(value).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 150) || 'media'
 
@@ -312,7 +307,7 @@ export function exportProjectBundle(projectId: number, parentDirectory: string):
   const usedNames = new Set<string>()
   const mediaManifest: BundlePayload['mediaManifest'] = []
   const copyFileReference = (rawPath: string): string => {
-    if (/^(https?:|data:|assets\/)/i.test(rawPath)) return rawPath
+    if (/^(https?:|data:|blob:|assets\/)/i.test(rawPath)) return rawPath
     const absolute = sourcePath(rawPath)
     let stat: fs.Stats | null = null
     try { stat = fs.statSync(absolute) } catch { /* collect missing references for repair */ }

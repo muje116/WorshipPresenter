@@ -9,6 +9,7 @@ export type Theme = {
   bg: string
   color: string
   backgroundImage?: string
+  backgroundType?: 'image' | 'video'
   fontSize: number
   name?: string
   opacity?: number
@@ -20,6 +21,8 @@ export type Theme = {
   verticalAlign?: 'top' | 'center' | 'bottom'
   textBoxWidth?: number
   textBoxHeight?: number
+  textBoxX?: number
+  textBoxY?: number
 }
 export type OutputRole = 'primary' | 'extended' | 'stage' | 'key-fill'
 export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean; aspectRatio?: '16:9' | '4:3' | '21:9' | 'FREE'; overscanPercent?: number; displayId?: number | null }
@@ -29,6 +32,7 @@ export type DisplayInfo = {
   label: string
   bounds: { x: number; y: number; width: number; height: number }
   size: { width: number; height: number }
+  nativeSize?: { width: number; height: number }
   workArea: { x: number; y: number; width: number; height: number }
   isPrimary: boolean
   scaleFactor: number
@@ -75,7 +79,7 @@ type Store = {
   moveSchedule: (from: number, to: number) => void
   setTheme: (t: Theme) => void
   applyPreset: (preset: Theme) => void
-  saveTemplate: (name: string) => void
+  saveTemplate: (name: string) => Promise<void>
   looks: Record<number, OutputLook>
   setLook: (outId: number, look: OutputLook) => void
   outputConfigs: OutputConfig[]
@@ -266,10 +270,9 @@ export const useStore = create<Store>((set, get) => ({
   },
   setTheme: (t) => set({ theme: t }),
   applyPreset: (preset) => set({ theme: { ...preset, opacity: preset.opacity ?? 100, blur: preset.blur ?? 0, gradient: preset.gradient ?? '', textAlign: preset.textAlign ?? 'center', verticalAlign: preset.verticalAlign ?? 'center', textBoxWidth: preset.textBoxWidth ?? 90, textBoxHeight: preset.textBoxHeight ?? 70 } }),
-  saveTemplate: (name: string) => {
-    const theme = get().theme
-    dbService.themes.create(name, theme).catch(err => {
-      console.error('Failed to save template:', err)
-    })
+  saveTemplate: async (name: string) => {
+    const trimmed = name.trim()
+    if (!trimmed) throw new Error('Enter a template name.')
+    await dbService.themes.create(trimmed, get().theme)
   },
 }))
