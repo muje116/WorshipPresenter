@@ -1,0 +1,156 @@
+{
+  "name": "worship-presenter",
+  "version": "1.3.0",
+  "description": "WorshipPresenter - Cross-platform worship presentation software for churches",
+  "author": "WorshipPresenter Team",
+  "license": "MIT",
+  "main": "dist/src/main/electron.js",
+  "scripts": {
+    "start": "electron .",
+    "prestart": "npm run build",
+    "build": "tsc && node scripts/build-renderer.js && echo Build complete;",
+    "build:ts": "tsc",
+    "build:renderer": "node scripts/build-renderer.js",
+    "postinstall": "electron-builder install-app-deps",
+    "test": "jest",
+    "test:e2e": "playwright test",
+    "test:browser": "node scripts/browser-smoke.js",
+    "pretest:browser": "npm run build",
+    "dev": "tsc && node scripts/build-renderer.js && electron .",
+    "dev:watch": "tsc && node scripts/build-renderer.js && start tsc -w && start node scripts/build-renderer.js --watch && electron .",
+    "dist": "npm run build && electron-builder",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:linux": "npm run build && electron-builder --linux",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test -- --runInBand",
+    "test:ci": "jest --runInBand",
+    "speech:setup": "node scripts/setup-speech.js",
+    "speech:server": "python3 scripts/whisper_server.py",
+    "preview": "node scripts/preview-server.js",
+    "prepreview": "npm run build"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^25.6.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@types/ws": "^8.18.1",
+    "electron": "^42.11.18",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "jest": "30.5.2",
+    "ts-jest": "^29.4.15",
+    "tslib": "^2.8.1",
+    "typescript": "^6.0.2",
+    "@playwright/test": "^1.56.1",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/jest-dom": "^6.9.1",
+    "jest-environment-jsdom": "30.5.2"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.9.0",
+    "path": "^0.12.7",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "tailwindcss": "^4.2.2",
+    "ws": "^8.23.2",
+    "zustand": "^5.0.12"
+  },
+  "build": {
+    "appId": "com.worshipresenter.app",
+    "productName": "WorshipPresenter",
+    "copyright": "Copyright © 2026 WorshipPresenter Team",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "assets/bibles/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": null
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "WorshipPresenter",
+      "uninstallDisplayName": "WorshipPresenter",
+      "installerIcon": null,
+      "uninstallerIcon": null
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "entitlements": "config/entitlements.mac.plist",
+      "entitlementsInherit": "config/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "WorshipPresenter uses the microphone only when you start Live Scripture to transcribe speech and identify Bible passages.",
+        "NSCameraUsageDescription": "WorshipPresenter uses cameras only when you start a local camera preview."
+      }
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Productivity"
+    },
+    "extraResources": [
+      {
+        "from": "scripts/whisper_server.py",
+        "to": "speech/whisper_server.py"
+      },
+      {
+        "from": "scripts/speech-requirements.txt",
+        "to": "speech/speech-requirements.txt"
+      }
+    ]
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "overrides": {
+    "semver": "^7.8.6",
+    "brace-expansion@1": "^1.1.22",
+    "browserslist": "^4.29.6",
+    "baseline-browser-mapping": "^2.11.44",
+    "tar": "^8.1.9",
+    "@babel/core": "^7.29.20",
+    "@jest/reporters": {
+      "glob": "14.0.6"
+    },
+    "jest-config": {
+      "glob": "14.0.6"
+    },
+    "jest-runtime": {
+      "glob": "14.0.6"
+    },
+    "test-exclude": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.13"
+    },
+    "app-builder-lib": {
+      "minimatch": "11.0.13"
+    },
+    "@electron/universal": {
+      "minimatch": "11.0.13"
+    }
+  }
+}
