@@ -7,22 +7,15 @@ exports.exportProjectBundle = exportProjectBundle;
 exports.importProjectBundle = importProjectBundle;
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
-const url_1 = require("url");
+const mediaPaths_1 = require("./mediaPaths");
 const crypto_1 = require("crypto");
 const db_1 = require("./db");
 const presentation_1 = require("../shared/presentation");
 const presentationRepository_1 = require("./presentationRepository");
 const BUNDLE_VERSION = 2;
 const MAX_BUNDLE_JSON_BYTES = 50 * 1024 * 1024;
-const ASSET_PATH_KEYS = new Set(['src', 'path', 'thumbnail', 'backgroundImage', 'fillImagePath', 'mediaPath', 'propsImagePath']);
-const sourcePath = (value) => {
-    try {
-        if (value.startsWith('file://'))
-            return (0, url_1.fileURLToPath)(value);
-    }
-    catch { /* preserve a path-like string if the file URL is malformed */ }
-    return value;
-};
+const ASSET_PATH_KEYS = new Set(['src', 'path', 'thumbnail', 'poster', 'backgroundImage', 'fillImagePath', 'mediaPath', 'propsImagePath', 'announcementImagePath', 'lowerThirdImagePath', 'alertImagePath']);
+const sourcePath = (value) => (0, mediaPaths_1.localMediaPath)(value);
 const safeBaseName = (value) => path_1.default.basename(value).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 150) || 'media';
 const visitAssetPaths = (value, visit) => {
     if (Array.isArray(value))
@@ -323,7 +316,7 @@ function exportProjectBundle(projectId, parentDirectory) {
         const usedNames = new Set();
         const mediaManifest = [];
         const copyFileReference = (rawPath) => {
-            if (/^(https?:|data:|assets\/)/i.test(rawPath))
+            if (/^(https?:|data:|blob:|assets\/)/i.test(rawPath))
                 return rawPath;
             const absolute = sourcePath(rawPath);
             let stat = null;

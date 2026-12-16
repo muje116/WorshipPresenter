@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.RichTextEditor = exports.FitText = exports.RichText = exports.richTextToPlainText = exports.getRichTextHtml = exports.sanitizeRichText = exports.plainTextToHtml = exports.hasRichTextMarkup = void 0;
 const jsx_runtime_1 = require("react/jsx-runtime");
 const react_1 = __importDefault(require("react"));
+const presentation_1 = require("../../../shared/presentation");
 const ALLOWED_TAGS = new Set([
     'B', 'STRONG', 'I', 'EM', 'U', 'S', 'BR', 'P', 'DIV', 'SPAN',
     'UL', 'OL', 'LI', 'SUB', 'SUP',
@@ -142,19 +143,21 @@ const richTextToPlainText = (value) => {
 exports.richTextToPlainText = richTextToPlainText;
 const RichText = ({ value, className = '', ...rest }) => ((0, jsx_runtime_1.jsx)("div", { ...rest, className: `rich-text-content ${className}`.trim(), dangerouslySetInnerHTML: { __html: (0, exports.getRichTextHtml)(value) } }));
 exports.RichText = RichText;
-const FitText = ({ value, className = '', baseFontSize = 48, minFontSize = 12, lineHeight = 1.22, fontFamily = 'Manrope', fontWeight = 700, textAlign = 'center', verticalAlign = 'center', textBoxWidth = 90, textBoxHeight = 90, style, 'aria-label': ariaLabel, }) => {
+const FitText = ({ value, className = '', baseFontSize = 48, minFontSize = 12, lineHeight = 1.22, fontFamily = 'Manrope', fontWeight = 700, textAlign = 'center', verticalAlign = 'center', textBoxWidth = 90, textBoxHeight = 90, textBoxX, textBoxY, sceneElement, style, 'aria-label': ariaLabel, }) => {
     const viewportRef = react_1.default.useRef(null);
     const contentRef = react_1.default.useRef(null);
     const [fit, setFit] = react_1.default.useState({ fontSize: baseFontSize, scale: 1 });
+    const geometry = (0, presentation_1.presentationTextGeometry)({ textBoxWidth, textBoxHeight, textBoxX, textBoxY, verticalAlign }, { width: 100, height: 100 });
     const measure = react_1.default.useCallback(() => {
         const viewport = viewportRef.current;
         const content = contentRef.current;
         if (!viewport || !content || viewport.clientWidth <= 0 || viewport.clientHeight <= 0)
             return;
-        const availableWidth = Math.max(1, viewport.clientWidth);
-        const availableHeight = Math.max(1, viewport.clientHeight);
-        const minimum = Math.max(8, Math.min(minFontSize, baseFontSize));
-        const maximum = Math.max(minimum, baseFontSize);
+        const availableWidth = Math.max(1, viewport.clientWidth * geometry.width / 100);
+        const availableHeight = Math.max(1, viewport.clientHeight * geometry.height / 100);
+        const sceneScale = sceneElement ? Math.min(viewport.clientWidth / Math.max(1, sceneElement.width), viewport.clientHeight / Math.max(1, sceneElement.height)) : 1;
+        const minimum = Math.max(1, Math.min(minFontSize * sceneScale, baseFontSize * sceneScale));
+        const maximum = Math.max(minimum, baseFontSize * sceneScale);
         const canFit = (fontSize) => {
             content.style.fontSize = `${fontSize}px`;
             content.style.transform = 'none';
@@ -184,7 +187,7 @@ const FitText = ({ value, className = '', baseFontSize = 48, minFontSize = 12, l
         setFit((previous) => (Math.abs(previous.fontSize - best) < 0.1 && Math.abs(previous.scale - nextScale) < 0.01
             ? previous
             : { fontSize: best, scale: nextScale }));
-    }, [baseFontSize, minFontSize, value, textBoxHeight, textBoxWidth]);
+    }, [baseFontSize, minFontSize, value, geometry.width, geometry.height, sceneElement?.width, sceneElement?.height]);
     react_1.default.useLayoutEffect(() => {
         let frame = 0;
         const requestFrame = (callback) => (typeof window.requestAnimationFrame === 'function'
@@ -222,8 +225,9 @@ const FitText = ({ value, className = '', baseFontSize = 48, minFontSize = 12, l
     const justifyContent = textAlign === 'left' ? 'flex-start' : textAlign === 'right' ? 'flex-end' : 'center';
     const transformOrigin = `${textAlign} ${verticalAlign}`;
     return ((0, jsx_runtime_1.jsx)("div", { ref: viewportRef, className: `fit-text-viewport ${className}`.trim(), style: { alignItems, justifyContent, ...style }, "aria-label": ariaLabel, children: (0, jsx_runtime_1.jsx)("div", { ref: contentRef, className: "fit-text-content", style: {
-                width: `${Math.min(100, Math.max(30, textBoxWidth))}%`,
-                minHeight: `${Math.min(100, Math.max(0, textBoxHeight))}%`,
+                position: 'absolute', left: `${geometry.x}%`, top: `${geometry.y}%`,
+                width: `${geometry.width}%`, height: `${geometry.height}%`,
+                display: 'flex', flexDirection: 'column', justifyContent: alignItems,
                 fontSize: `${fit.fontSize}px`,
                 lineHeight,
                 fontFamily,

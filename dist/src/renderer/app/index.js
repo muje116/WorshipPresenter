@@ -8,12 +8,20 @@ const react_1 = __importDefault(require("react"));
 const client_1 = require("react-dom/client");
 const store_1 = require("./store");
 const db_1 = require("./services/db");
+const songSearch_1 = require("./services/songSearch");
+const browserOutput_1 = require("./services/browserOutput");
+const browserMedia_1 = require("./services/browserMedia");
+const browserScenes_1 = require("./services/browserScenes");
+const presentationScenes_1 = require("../../shared/presentationScenes");
+const presentation_1 = require("../../shared/presentation");
+const displays_1 = require("../../shared/displays");
 const presentations_1 = require("./services/presentations");
 const videoPreloader_1 = require("./services/videoPreloader");
-const presentation_1 = require("../../shared/presentation");
+const presentation_2 = require("../../shared/presentation");
 const shortcuts_1 = require("../../shared/shortcuts");
 const OutputView_1 = require("./components/OutputView");
 const BiblePicker_1 = require("./components/BiblePicker");
+const LiveScriptureWorkspace_1 = require("./components/LiveScriptureWorkspace");
 const MediaLibrary_1 = require("./components/MediaLibrary");
 const Notifications_1 = require("./components/Notifications");
 const ConsoleWorkspace_1 = require("./components/ConsoleWorkspace");
@@ -28,6 +36,7 @@ const Dialog_1 = require("./components/Dialog");
 const ui_1 = require("./components/ui");
 const RichText_1 = require("./components/RichText");
 require("./styles.css");
+require("./live-scripture.css");
 const OUTPUT_IDS = [1, 2];
 const EMPTY_SHOW_CUES = [];
 const cueAutoAdvanceSeconds = (cue) => {
@@ -57,14 +66,15 @@ const normalizeMediaAsset = (asset) => ({
     duration: asset?.duration,
 });
 const NAV_ITEMS = [
-    { id: 'console', label: 'Console', icon: 'console' },
-    { id: 'library', label: 'Library', icon: 'library' },
-    { id: 'editor', label: 'Song Editor', icon: 'editor' },
-    { id: 'scenes', label: 'Slide Designer', icon: 'editor' },
-    { id: 'automation', label: 'Automation', icon: 'settings' },
-    { id: 'scripture', label: 'Scripture', icon: 'scripture' },
-    { id: 'media', label: 'Media', icon: 'media' },
-    { id: 'settings', label: 'Settings', icon: 'settings' },
+    { id: 'console', label: 'Console', icon: 'console', group: 'Live' },
+    { id: 'library', label: 'Library', icon: 'library', group: 'Create' },
+    { id: 'editor', label: 'Song Editor', icon: 'editor', group: 'Create' },
+    { id: 'scenes', label: 'Slide Designer', icon: 'grid', group: 'Create' },
+    { id: 'automation', label: 'Automation', icon: 'queue', group: 'Manage' },
+    { id: 'scripture', label: 'Scripture', icon: 'scripture', group: 'Live' },
+    { id: 'live-scripture', label: 'Live Scripture', icon: 'mic', group: 'Live' },
+    { id: 'media', label: 'Media', icon: 'media', group: 'Create' },
+    { id: 'settings', label: 'Settings', icon: 'settings', group: 'Manage' },
 ];
 const PAGE_META = {
     console: { title: 'Console', subtitle: 'Control your worship experience' },
@@ -73,6 +83,7 @@ const PAGE_META = {
     scenes: { title: 'Slide Designer', subtitle: 'Compose project slides with layers and media' },
     automation: { title: 'Automation', subtitle: 'Build cue sequences and operator macros' },
     scripture: { title: 'Bible', subtitle: 'Display scripture with clarity and focus' },
+    'live-scripture': { title: 'Live Scripture', subtitle: 'Listen, detect verses, and capture service notes' },
     media: { title: 'Media Assets', subtitle: 'Manage images, videos, and backgrounds' },
     settings: { title: 'Settings', subtitle: 'Configure displays, outputs, and preferences' },
     help: { title: 'Help', subtitle: 'Guides and operational shortcuts' },
@@ -167,85 +178,6 @@ const splitPresentationText = (source, maxLines = 4, maxCharacters = 56) => {
     }
     flush();
     return slides;
-};
-const createGeneratedTextScene = (args) => {
-    const canvas = { width: 1920, height: 1080 };
-    const background = typeof args.theme.bg === 'string' ? args.theme.bg : '#101a2b';
-    const color = typeof args.theme.color === 'string' ? args.theme.color : '#ffffff';
-    const fontFamily = typeof args.theme.fontFamily === 'string' ? args.theme.fontFamily : 'Manrope';
-    const configuredSize = Number(args.theme.fontSize) || 42;
-    const fontSize = Math.max(48, Math.min(82, Math.round(configuredSize * 1.45)));
-    const textAlign = args.theme.textAlign === 'left' || args.theme.textAlign === 'right' ? args.theme.textAlign : 'center';
-    const elements = [];
-    if (args.reference) {
-        elements.push({
-            type: 'scripture', name: 'Reference', x: 150, y: 100, width: 1620, height: 130,
-            rotation: 0, visible: true, locked: false, opacity: 1,
-            content: { text: args.reference, color, fontFamily, fontSize: Math.max(30, Math.round(fontSize * 0.58)), fontWeight: 600, align: 'center' },
-        });
-    }
-    elements.push({
-        type: args.kind === 'scripture' ? 'scripture' : 'text', name: args.kind === 'song' ? 'Lyrics' : 'Passage',
-        x: 150, y: args.reference ? 270 : 190, width: 1620, height: args.reference ? 650 : 720,
-        rotation: 0, visible: true, locked: false, opacity: 1,
-        content: { text: args.text, color, fontFamily, fontSize, fontWeight: Number(args.theme.fontWeight) || 700, align: textAlign },
-    });
-    return {
-        version: 1,
-        projectId: args.projectId,
-        cueId: args.cueId,
-        title: args.title,
-        canvas,
-        theme: { ...args.theme, bg: background, color },
-        metadata: {
-            generatedBy: args.kind,
-            generatedSlideOrder: args.order,
-            generatedSlideIndex: args.slideIndex,
-            ...(args.sectionId != null ? { generatedSectionId: args.sectionId } : {}),
-        },
-        layers: [{ name: 'Generated Content', visible: true, locked: false, opacity: 1, blendMode: 'normal', elements }],
-    };
-};
-const createMediaScene = (args) => {
-    const canvas = { width: 1920, height: 1080 };
-    const type = args.mediaType === 'video' ? 'video' : args.mediaType === 'audio' ? 'audio' : 'image';
-    const loop = args.playback?.loop ?? (type === 'video');
-    const requestedVolume = Number(args.playback?.volume ?? 1);
-    const requestedFadeIn = Number(args.playback?.fadeInMs ?? 0);
-    const requestedFadeOut = Number(args.playback?.fadeOutMs ?? 0);
-    const content = {
-        src: args.path,
-        fit: 'cover',
-        loop,
-        muted: args.playback?.muted ?? (type !== 'audio'),
-        playbackRate: args.playback?.playbackRate ?? 1,
-        volume: Number.isFinite(requestedVolume) ? Math.max(0, Math.min(1, requestedVolume)) : 1,
-        fadeInMs: Number.isFinite(requestedFadeIn) ? Math.max(0, Math.min(30000, requestedFadeIn)) : 0,
-        fadeOutMs: Number.isFinite(requestedFadeOut) ? Math.max(0, Math.min(30000, requestedFadeOut)) : 0,
-        ...(type === 'video' || type === 'audio' ? { audioBus: args.playback?.audioBus ?? 'program' } : {}),
-        ...(type === 'video' ? {
-            countdownMode: args.playback?.countdownMode ?? 'off',
-            countdownPosition: args.playback?.countdownPosition ?? 'bottom-right',
-        } : {}),
-        ...(type === 'audio' ? { controls: false } : {}),
-    };
-    const { backgroundImage: _backgroundImage, ...theme } = args.theme;
-    return {
-        version: 1,
-        projectId: args.projectId,
-        cueId: args.cueId ?? null,
-        title: args.title,
-        canvas,
-        theme: { ...theme, bg: typeof theme.bg === 'string' ? theme.bg : '#000000' },
-        metadata: { generatedBy: 'media', mediaType: type },
-        layers: [{
-                name: 'media', visible: true, locked: false, opacity: 1, blendMode: 'normal',
-                elements: [{
-                        type, name: args.title, x: 0, y: 0, width: canvas.width, height: canvas.height,
-                        rotation: 0, visible: true, locked: false, opacity: 1, content,
-                    }],
-            }],
-    };
 };
 const parseSongImport = (filePath, source) => {
     const fallbackTitle = filePath.split('\\').pop()?.split('/').pop()?.replace(/\.[^.]+$/, '') || 'Imported Song';
@@ -468,8 +400,14 @@ const AppInner = () => {
     const displays = (0, store_1.useStore)((state) => state.displays);
     const setDisplays = (0, store_1.useStore)((state) => state.setDisplays);
     // UI state
-    const [workspace, setWorkspace] = react_1.default.useState('console');
+    const [workspace, setWorkspace] = react_1.default.useState(() => {
+        const requested = new URLSearchParams(window.location.search).get('workspace');
+        if (requested === 'live-scripture' || requested === 'scripture' || requested === 'console')
+            return requested;
+        return window.worship ? 'console' : 'live-scripture';
+    });
     const [showProjects, setShowProjects] = react_1.default.useState([]);
+    const [savedThemes, setSavedThemes] = react_1.default.useState([]);
     const [activeProjectId, setActiveProjectId] = react_1.default.useState(null);
     const [themeLoadedProjectId, setThemeLoadedProjectId] = react_1.default.useState(null);
     const [projectWorkspace, setProjectWorkspace] = react_1.default.useState(null);
@@ -480,7 +418,7 @@ const AppInner = () => {
     const [liveScene, setLiveScene] = react_1.default.useState(null);
     const [stageMessage, setStageMessage] = react_1.default.useState('');
     const [stageTimer, setStageTimer] = react_1.default.useState(null);
-    const [productionOverlays, setProductionOverlays] = react_1.default.useState(presentation_1.DEFAULT_PRODUCTION_OVERLAYS);
+    const [productionOverlays, setProductionOverlays] = react_1.default.useState(presentation_2.DEFAULT_PRODUCTION_OVERLAYS);
     const [stageLayouts, setStageLayouts] = react_1.default.useState({});
     const [remoteStatus, setRemoteStatus] = react_1.default.useState({ enabled: false, lanEnabled: false, port: 9090, token: '', roleTokens: { operator: '', stage: '', monitor: '' }, addresses: [] });
     const [clockValue, setClockValue] = react_1.default.useState(new Date());
@@ -500,6 +438,7 @@ const AppInner = () => {
     const [lockedOutputIds, setLockedOutputIds] = react_1.default.useState([]);
     const [isOnAir, setIsOnAir] = react_1.default.useState(false);
     const [presentationPaused, setPresentationPaused] = react_1.default.useState(false);
+    const [speechState, setSpeechState] = react_1.default.useState('idle');
     const [mediaType, setMediaType] = react_1.default.useState('image');
     const [mediaAssets, setMediaAssets] = react_1.default.useState([]);
     const [mediaSearchQuery, setMediaSearchQuery] = react_1.default.useState('');
@@ -595,7 +534,7 @@ const AppInner = () => {
         ]);
         store_1.useStore.setState({ looks: projectLooks });
         const stageLayoutsByOutput = projectStageLayouts;
-        setStageLayouts({ ...stageLayoutsByOutput, 3: stageLayoutsByOutput[3] || presentation_1.DEFAULT_STAGE_LAYOUT });
+        setStageLayouts({ ...stageLayoutsByOutput, 3: stageLayoutsByOutput[3] || presentation_2.DEFAULT_STAGE_LAYOUT });
         store_1.useStore.setState((state) => ({ theme: {
                 bg: '#1a1a1a', color: '#ffffff', backgroundImage: '', fontSize: 42, opacity: 100, blur: 0,
                 gradient: '', fontFamily: 'Manrope', fontWeight: 700, textAlign: 'center', verticalAlign: 'center',
@@ -750,7 +689,7 @@ const AppInner = () => {
         if (typeof window !== 'undefined' && window.worship?.outputs?.list) {
             window.worship.outputs.list().then((list) => setActiveOutputWindows(list || [])).catch(() => { });
         }
-        return [];
+        return typeof window !== 'undefined' && !window.worship ? browserOutput_1.browserOutputs.list() : [];
     });
     const refreshMediaAssets = react_1.default.useCallback(async () => {
         try {
@@ -796,20 +735,11 @@ const AppInner = () => {
                 : [],
         })).filter((section) => section.text)
         : [];
-    const songSearchTerms = songSearchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const filteredSongs = songs
-        .filter((song) => {
-        if (!songSearchTerms.length)
-            return true;
-        const searchableText = [
-            song.title,
-            song.artist,
-            ...(song.sections || []).map((section) => (0, RichText_1.richTextToPlainText)(section.text || '')),
-        ].filter(Boolean).join(' ').toLowerCase();
-        return songSearchTerms.every((term) => searchableText.includes(term));
-    })
+    const filteredSongs = (0, songSearch_1.filterSongs)(songs, songSearchQuery)
         .sort((a, b) => (librarySort === 'name' ? a.title.localeCompare(b.title) : b.sections.length - a.sections.length));
     // ── Effects ────────────────────────────────────────────────────────────────
+    react_1.default.useEffect(() => { if (!isOutput)
+        db_1.dbService.themes.getAll().then(setSavedThemes).catch(() => undefined); }, [isOutput]);
     react_1.default.useEffect(() => {
         if (isOutput || activeProjectId == null || themeLoadedProjectId !== activeProjectId)
             return;
@@ -850,13 +780,17 @@ const AppInner = () => {
     react_1.default.useEffect(() => {
         if (isOutput)
             return;
-        if (!window?.worship?.outputs?.onOutputState)
-            return;
-        window.worship.outputs.onOutputState((payload) => {
+        const onState = (payload) => {
             if (!payload?.outputId)
                 return;
             setOutputStates((prev) => ({ ...prev, [payload.outputId]: payload.state || {} }));
-        });
+        };
+        if (window?.worship?.outputs?.onOutputState) {
+            const cleanup = window.worship.outputs.onOutputState(onState);
+            return typeof cleanup === 'function' ? cleanup : undefined;
+        }
+        if (!window.worship)
+            return browserOutput_1.browserOutputs.onState(onState);
     }, [isOutput]);
     react_1.default.useEffect(() => {
         if (isOutput)
@@ -1070,6 +1004,9 @@ const AppInner = () => {
                     if (d?.length)
                         setDisplays(d);
                 }
+                else if (!window.worship && window.screen) {
+                    setDisplays([{ id: 1, label: 'Browser display', bounds: { x: 0, y: 0, width: window.screen.width, height: window.screen.height }, size: { width: window.screen.width, height: window.screen.height }, nativeSize: (0, displays_1.displayNativeSize)({ size: { width: window.screen.width, height: window.screen.height }, scaleFactor: window.devicePixelRatio || 1 }), workArea: { x: 0, y: 0, width: window.screen.availWidth, height: window.screen.availHeight }, isPrimary: true, scaleFactor: window.devicePixelRatio || 1, internal: true, rotation: 0, touchSupport: 'unknown', displayFrequency: 60 }]);
+                }
                 if (window.worship?.app?.getVersion) {
                     const v = await window.worship.app.getVersion();
                     setAppVersion(v || '');
@@ -1105,11 +1042,25 @@ const AppInner = () => {
                     const list = await window.worship.outputs.list();
                     setActiveOutputWindows(list || []);
                 }
+                else if (!window.worship)
+                    setActiveOutputWindows(browserOutput_1.browserOutputs.list());
             }
             catch { }
         };
         refresh();
     }, [displays, isOutput]);
+    react_1.default.useEffect(() => {
+        if (isOutput)
+            return;
+        for (const output of activeOutputWindows) {
+            const id = Number(output.id);
+            if (!Number.isSafeInteger(id) || id < 1)
+                continue;
+            const config = outputConfigs.find((item) => item.id === id);
+            if (!config)
+                updateOutputConfig(id, { role: id === 3 ? 'stage' : 'extended', resolution: '1920x1080', active: true, displayId: output.displayId });
+        }
+    }, [isOutput, activeOutputWindows, outputConfigs]);
     react_1.default.useEffect(() => {
         if (isOutput)
             return;
@@ -1130,7 +1081,7 @@ const AppInner = () => {
     const sendLiveState = (slideTitle, scene, cueId = liveCueId, stageOverride, overlayOverride) => {
         const targetOutputIds = activeOutputWindows.length
             ? activeOutputWindows.map((item) => Number(item.id)).filter(Boolean)
-            : OUTPUT_IDS;
+            : outputConfigs.filter((item) => item.active).map((item) => item.id).length ? outputConfigs.filter((item) => item.active).map((item) => item.id) : OUTPUT_IDS;
         const slideHtml = (0, RichText_1.hasRichTextMarkup)(slideTitle) ? (0, RichText_1.getRichTextHtml)(slideTitle) : undefined;
         const activePlaylist = projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId);
         const cueIndex = activePlaylist?.cues.findIndex((cue) => cue.id === cueId) ?? -1;
@@ -1153,7 +1104,7 @@ const AppInner = () => {
             ...(scene ? { scene } : {}),
             ...(overlayOverride || productionOverlays),
             stage: {
-                currentText: slideTitle,
+                currentText: scene?.metadata?.generatedBy === 'scripture' ? `${slideTitle}\n${scene.layers.flatMap((layer) => layer.elements).filter((element) => element.type === 'scripture' && element.name !== 'Reference').map((element) => String(element.content.text || '')).join('\n')}` : slideTitle,
                 ...(chords ? { chords } : {}),
                 nextText: typeof nextCue?.content.text === 'string' ? nextCue.content.text : nextCue?.title || '',
                 notes: currentCue?.notes || '',
@@ -1164,7 +1115,7 @@ const AppInner = () => {
         };
         targetOutputIds.forEach((id) => {
             const config = outputConfigs.find((item) => item.id === id);
-            const role = config?.role || 'audience';
+            const role = config?.role === 'stage' ? 'stage' : config?.role === 'key-fill' ? 'key-fill' : 'audience';
             const outputState = {
                 ...state,
                 role,
@@ -1176,7 +1127,7 @@ const AppInner = () => {
                 },
             };
             if (role === 'stage') {
-                outputState.stageLayout = stageLayouts[id] || stageLayouts[3] || presentation_1.DEFAULT_STAGE_LAYOUT;
+                outputState.stageLayout = stageLayouts[id] || stageLayouts[3] || presentation_2.DEFAULT_STAGE_LAYOUT;
                 delete outputState.announcementText;
                 delete outputState.propsText;
                 delete outputState.propsImagePath;
@@ -1188,16 +1139,24 @@ const AppInner = () => {
                 delete outputState.stage;
                 delete outputState.stageLayout;
             }
-            window?.worship?.outputs?.setState?.(id, outputState);
+            if (window?.worship?.outputs?.setState)
+                window.worship.outputs.setState(id, outputState);
+            else if (!window.worship)
+                browserOutput_1.browserOutputs.setState(id, outputState);
         });
     };
     const publishProductionOverlays = (overlays) => {
         const targetOutputIds = activeOutputWindows.length
             ? activeOutputWindows.map((item) => Number(item.id)).filter(Boolean)
-            : OUTPUT_IDS;
+            : outputConfigs.filter((item) => item.active).map((item) => item.id).length ? outputConfigs.filter((item) => item.active).map((item) => item.id) : OUTPUT_IDS;
         targetOutputIds.forEach((id) => {
             const role = outputConfigs.find((item) => item.id === id)?.role || 'audience';
-            window?.worship?.outputs?.setOverlayState?.(id, { role, look: looks[id], overlays });
+            if (window?.worship?.outputs?.setOverlayState)
+                window.worship.outputs.setOverlayState(id, { role, look: looks[id], overlays });
+            else if (!window.worship) {
+                const current = browserOutput_1.browserOutputs.getState(id)?.state || {};
+                browserOutput_1.browserOutputs.setState(id, { ...current, role, look: looks[id], ...overlays });
+            }
         });
     };
     const updateProductionOverlay = (kind, value) => {
@@ -1206,8 +1165,8 @@ const AppInner = () => {
         publishProductionOverlays({ [kind]: next[kind] });
     };
     const clearProductionOverlays = () => {
-        setProductionOverlays(presentation_1.DEFAULT_PRODUCTION_OVERLAYS);
-        publishProductionOverlays(presentation_1.DEFAULT_PRODUCTION_OVERLAYS);
+        setProductionOverlays(presentation_2.DEFAULT_PRODUCTION_OVERLAYS);
+        publishProductionOverlays(presentation_2.DEFAULT_PRODUCTION_OVERLAYS);
     };
     react_1.default.useEffect(() => {
         if (isOutput || activeProjectId == null || !activeOutputWindows.length)
@@ -1222,7 +1181,7 @@ const AppInner = () => {
                 role: 'stage',
                 theme: previous.theme || theme,
                 look: looks[config.id],
-                stageLayout: stageLayouts[config.id] || stageLayouts[3] || presentation_1.DEFAULT_STAGE_LAYOUT,
+                stageLayout: stageLayouts[config.id] || stageLayouts[3] || presentation_2.DEFAULT_STAGE_LAYOUT,
                 stage: { ...(previous.stage || {}), timer: stageTimer },
             });
         }
@@ -1244,6 +1203,31 @@ const AppInner = () => {
         sendLiveState(currentSlide, scene, previewCueId);
         setIsOnAir(true);
         notify('Live updated', 'Preview pushed to all outputs', 'success');
+    };
+    const detectedScriptureScene = (match, translation) => (0, presentationScenes_1.createGeneratedTextScene)({
+        projectId: activeProjectId || 1, cueId: 0, title: match.reference, text: match.text,
+        theme: theme, order: 1, kind: 'scripture', reference: `${match.reference} · ${translation}`, slideIndex: 1,
+    });
+    const previewDetectedScripture = (match, translation) => {
+        const scene = detectedScriptureScene(match, translation);
+        setCurrentSlide(match.reference);
+        setPreviewCueId(null);
+        setPreviewScene(scene);
+        return true;
+    };
+    const presentDetectedScripture = (match, translation) => {
+        if (presentationPaused)
+            return false;
+        const scene = detectedScriptureScene(match, translation);
+        setCurrentSlide(match.reference);
+        setPreviewCueId(null);
+        setPreviewScene(scene);
+        setLiveScene(scene);
+        setLiveCueId(null);
+        setLiveSlide(match.reference);
+        sendLiveState(match.reference, scene, null);
+        setIsOnAir(true);
+        return true;
     };
     const applyQuickEdit = async (value, targetKey) => {
         const text = value.replace(/\r\n?/g, '\n').trimEnd();
@@ -1281,6 +1265,12 @@ const AppInner = () => {
         };
         setPreviewScene(updatedScene);
         try {
+            if (!window.worship) {
+                if (scene.projectId === 0 && scene.id)
+                    await browserScenes_1.browserScenes.save(updatedScene);
+                notify('Preview text updated', scene.projectId === 0 && scene.id ? 'Browser slide saved. Send it live when ready' : 'Send it live when ready; this is a browser preview draft', 'success');
+                return;
+            }
             const savedScene = await presentations_1.presentationService.saveScene(updatedScene);
             setPreviewScene((current) => current?.title === savedScene.title && current?.cueId === savedScene.cueId ? savedScene : current);
             notify('Preview text updated', 'Scene saved. Send it live when ready', 'success');
@@ -1290,22 +1280,36 @@ const AppInner = () => {
         }
     };
     const onBlack = () => {
-        window?.worship?.outputs?.actions?.black?.();
+        if (window?.worship?.outputs?.actions?.black)
+            window.worship.outputs.actions.black();
+        else if (!window.worship)
+            browserOutput_1.browserOutputs.action('BLACK');
         setIsOnAir(true);
         notify('Black screen enabled', 'Outputs set to black', 'warn');
     };
     const onFadeToBlack = () => {
-        window?.worship?.outputs?.actions?.fadeToBlack?.();
+        if (window?.worship?.outputs?.actions?.fadeToBlack)
+            window.worship.outputs.actions.fadeToBlack();
+        else if (!window.worship) {
+            browserOutput_1.browserOutputs.action('FADE_TO_BLACK');
+            window.setTimeout(() => browserOutput_1.browserOutputs.action('BLACK'), 800);
+        }
         setIsOnAir(true);
         notify('Fading to black', 'Outputs will fade out, then hold black', 'warn');
     };
     const onLogo = () => {
-        window?.worship?.outputs?.actions?.logo?.();
+        if (window?.worship?.outputs?.actions?.logo)
+            window.worship.outputs.actions.logo();
+        else if (!window.worship)
+            browserOutput_1.browserOutputs.action('LOGO');
         setIsOnAir(true);
         notify('Logo mode', 'Outputs switched to logo standby', 'info');
     };
     const onClear = () => {
-        window?.worship?.outputs?.actions?.clear?.();
+        if (window?.worship?.outputs?.actions?.clear)
+            window.worship.outputs.actions.clear();
+        else if (!window.worship)
+            browserOutput_1.browserOutputs.action('CLEAR');
         sendLiveState(liveSlide, liveScene, liveCueId);
         notify('Cleared output mode', 'Live slide restored', 'success');
     };
@@ -1338,8 +1342,15 @@ const AppInner = () => {
         pushSlideUndo(currentSlide);
         setCurrentSlide(rendered);
         if (live) {
+            if (presentationPaused) {
+                notify('Presentation paused', 'Resume before sending a song section live', 'warn');
+                return;
+            }
+            setLiveScene(null);
+            setLiveCueId(null);
             setLiveSlide(rendered);
-            sendLiveState(rendered);
+            sendLiveState(rendered, null, null);
+            setIsOnAir(true);
         }
     };
     const saveSectionEdits = () => {
@@ -1438,7 +1449,7 @@ const AppInner = () => {
         const projectId = activeProjectId;
         if (!projectId)
             return;
-        const next = { ...(stageLayouts[3] || presentation_1.DEFAULT_STAGE_LAYOUT), ...patch };
+        const next = { ...(stageLayouts[3] || presentation_2.DEFAULT_STAGE_LAYOUT), ...patch };
         setStageLayouts((current) => ({ ...current, 3: next }));
         void db_1.dbService.stageLayouts.save(projectId, 3, next).then((saved) => setStageLayouts((current) => ({ ...current, 3: saved }))).catch((error) => notify('Stage layout could not be saved', String(error), 'warn'));
     };
@@ -1517,20 +1528,28 @@ const AppInner = () => {
     };
     const importMedia = async () => {
         try {
+            if (!window.worship?.dialog?.openFiles) {
+                const files = await (0, browserMedia_1.pickBrowserMedia)();
+                if (!files.length)
+                    return;
+                const assets = await browserMedia_1.browserMedia.importFiles(files);
+                await refreshMediaAssets();
+                notify('Media imported', `${assets.length} item(s) added to this browser`, 'success');
+                return;
+            }
             const filePaths = await window.worship.dialog.openFiles({
                 title: 'Import Media',
-                filters: [{ name: 'Media Files', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'mp4', 'mov', 'mkv', 'webm', 'avi'] }],
+                filters: [{ name: 'Media Files', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v'] }],
                 multiSelections: true,
             });
             if (!filePaths.length)
                 return;
             const assets = filePaths.map((filePath) => {
-                const ext = (filePath.split('.').pop() || '').toLowerCase();
-                const isVideo = ['mp4', 'mov', 'mkv', 'webm', 'avi'].includes(ext);
+                const isVideo = (0, presentation_1.presentationMediaType)(filePath) === 'video';
                 return {
                     path: filePath,
                     type: isVideo ? 'video' : 'image',
-                    name: filePath.split('\\').pop() || filePath.split('/').pop() || '',
+                    name: (0, presentation_1.presentationAssetName)(filePath),
                     duration: isVideo ? 0 : null,
                     folderId: null,
                 };
@@ -1601,7 +1620,7 @@ const AppInner = () => {
             const playback = cue.content.mediaPlayback && typeof cue.content.mediaPlayback === 'object' && !Array.isArray(cue.content.mediaPlayback)
                 ? cue.content.mediaPlayback
                 : undefined;
-            const scene = createMediaScene({
+            const scene = (0, presentationScenes_1.createMediaScene)({
                 projectId: activeProjectId,
                 cueId: cue.id,
                 title: cue.title,
@@ -1627,7 +1646,7 @@ const AppInner = () => {
                 slideTexts.forEach((text, slideIndex) => {
                     const sectionType = String(section.type || ('Section ' + (sectionIndex + 1)));
                     const label = sectionType + (slideTexts.length > 1 ? ' ' + (slideIndex + 1) : '');
-                    generatedScenes.push(createGeneratedTextScene({
+                    generatedScenes.push((0, presentationScenes_1.createGeneratedTextScene)({
                         projectId: activeProjectId,
                         cueId: cue.id,
                         title: cue.title + ' — ' + label,
@@ -1660,7 +1679,7 @@ const AppInner = () => {
                 ? normalizedText.slice(reference.length).replace(/^\s*(?:[-:]\s*)?/, '')
                 : sourceText;
             const slideTexts = splitPresentationText(bodyText || sourceText);
-            const scriptureScenes = slideTexts.map((text, index) => createGeneratedTextScene({
+            const scriptureScenes = slideTexts.map((text, index) => (0, presentationScenes_1.createGeneratedTextScene)({
                 projectId: activeProjectId,
                 cueId: cue.id,
                 title: cue.title + (slideTexts.length > 1 ? ' · ' + (index + 1) + '/' + slideTexts.length : ''),
@@ -1859,13 +1878,22 @@ const AppInner = () => {
                         throw new Error('No output windows are open for media transport.');
                 }
                 else if (type === 'output.black') {
-                    window?.worship?.outputs?.actions?.black?.();
+                    if (window?.worship?.outputs?.actions?.black)
+                        window.worship.outputs.actions.black();
+                    else if (!window.worship)
+                        browserOutput_1.browserOutputs.action('BLACK');
                 }
                 else if (type === 'output.logo') {
-                    window?.worship?.outputs?.actions?.logo?.();
+                    if (window?.worship?.outputs?.actions?.logo)
+                        window.worship.outputs.actions.logo();
+                    else if (!window.worship)
+                        browserOutput_1.browserOutputs.action('LOGO');
                 }
                 else if (type === 'output.clear') {
-                    window?.worship?.outputs?.actions?.clear?.();
+                    if (window?.worship?.outputs?.actions?.clear)
+                        window.worship.outputs.actions.clear();
+                    else if (!window.worship)
+                        browserOutput_1.browserOutputs.action('CLEAR');
                     sendLiveState(liveSlide, liveScene, liveCueId);
                 }
                 else if (type === 'stage.message') {
@@ -2011,7 +2039,7 @@ const AppInner = () => {
                         sectionSlideCounts.push(slideTexts.length);
                         slideTexts.forEach((text, slideIndex) => {
                             const label = `${section.type || `Section ${sectionIndex + 1}`}${slideTexts.length > 1 ? ` ${slideIndex + 1}` : ''}`;
-                            generatedScenes.push(createGeneratedTextScene({
+                            generatedScenes.push((0, presentationScenes_1.createGeneratedTextScene)({
                                 projectId: activeProjectId,
                                 cueId: cue.id,
                                 title: `${selectedSong.title} — ${label}`,
@@ -2053,7 +2081,7 @@ const AppInner = () => {
             return;
         }
         const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId);
-        const content = { text: asset.name || asset.path.split('\\').pop() || 'Media', mediaPath: asset.path, mediaType: asset.type, assetId: asset.id, mediaPlayback: playback };
+        const content = { text: asset.name || (0, presentation_1.presentationAssetName)(asset.path), mediaPath: asset.path, mediaType: asset.type, assetId: asset.id, mediaPlayback: playback };
         let cue;
         if (playlist?.legacyScheduleId != null) {
             const legacy = await db_1.dbService.schedule.addItem(asset.type, asset.name || asset.path, playlist.legacyScheduleId);
@@ -2073,7 +2101,7 @@ const AppInner = () => {
             return;
         }
         const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId);
-        const content = { text: cueInput.text, reference: cueInput.reference };
+        const content = { text: cueInput.text, reference: cueInput.reference, ...(cueInput.translation ? { translation: cueInput.translation } : {}) };
         let cue;
         if (playlist?.legacyScheduleId != null) {
             const legacy = await db_1.dbService.schedule.addItem('scripture', cueInput.title, playlist.legacyScheduleId);
@@ -2090,7 +2118,7 @@ const AppInner = () => {
                 const escapedReference = cueInput.reference.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
                 const bodyText = cueInput.text.replace(new RegExp(`^\\s*${escapedReference}\\s*(?:[-:]\\s*)?`, 'i'), '');
                 const slideTexts = splitPresentationText(bodyText || cueInput.text);
-                const scenes = slideTexts.map((text, index) => createGeneratedTextScene({
+                const scenes = slideTexts.map((text, index) => (0, presentationScenes_1.createGeneratedTextScene)({
                     projectId: activeProjectId,
                     cueId: cue.id,
                     title: `${cueInput.title}${slideTexts.length > 1 ? ` · ${index + 1}/${slideTexts.length}` : ''}`,
@@ -2193,8 +2221,8 @@ const AppInner = () => {
         }
     };
     const sendMediaToPreview = (asset, playback) => {
-        const title = asset.name || asset.path.split('\\').pop()?.split('/').pop() || 'Media';
-        const scene = createMediaScene({
+        const title = asset.name || (0, presentation_1.presentationAssetName)(asset.path);
+        const scene = (0, presentationScenes_1.createMediaScene)({
             projectId: activeProjectId || 0,
             title,
             path: asset.path,
@@ -2204,13 +2232,16 @@ const AppInner = () => {
         });
         setPreviewScene(scene);
         setPreviewCueId(null);
-        setTheme({ ...theme, backgroundImage: asset.path });
         setCurrentSlide(scene.title);
         notify('Media to preview', asset.name || 'Preview media changed', 'info');
     };
     const sendMediaToLive = (asset, playback) => {
-        const title = asset.name || asset.path.split('\\').pop()?.split('/').pop() || 'Media';
-        const scene = createMediaScene({
+        if (presentationPaused) {
+            notify('Presentation paused', 'Resume before sending media live', 'warn');
+            return false;
+        }
+        const title = asset.name || (0, presentation_1.presentationAssetName)(asset.path);
+        const scene = (0, presentationScenes_1.createMediaScene)({
             projectId: activeProjectId || 0,
             title,
             path: asset.path,
@@ -2218,41 +2249,60 @@ const AppInner = () => {
             theme: theme,
             playback,
         });
-        setPreviewScene(null);
+        setPreviewScene(scene);
         setLiveScene(scene);
         setLiveCueId(null);
-        const updatedTheme = { ...theme, backgroundImage: asset.path };
-        setTheme(updatedTheme);
         setCurrentSlide(scene.title);
         setLiveSlide(scene.title);
         sendLiveState(scene.title, scene, null);
         setIsOnAir(true);
         notify('Media sent live', asset.name || 'Live outputs updated', 'success');
+        return true;
     };
     const addBackgroundAssets = async () => {
         try {
+            if (!window.worship?.dialog?.openFiles) {
+                const files = await (0, browserMedia_1.pickBrowserMedia)();
+                if (!files.length)
+                    return;
+                const assets = await browserMedia_1.browserMedia.importFiles(files);
+                await refreshMediaAssets();
+                if (assets[0])
+                    setTheme({ ...theme, backgroundImage: assets[0].path, backgroundType: assets[0].type, gradient: '' });
+                notify('Backgrounds added', `${assets.length} background${assets.length === 1 ? '' : 's'} ready to use`, 'success');
+                return;
+            }
             const filePaths = await window.worship.dialog.openFiles({
-                title: 'Add Background Images',
-                filters: [{ name: 'Background Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }],
+                title: 'Add Backgrounds',
+                filters: [{ name: 'Images and videos', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'mp4', 'webm', 'mov', 'm4v', 'mkv', 'avi'] }],
                 multiSelections: true,
             });
             if (!filePaths.length)
                 return;
             for (const filePath of filePaths) {
-                const fileName = filePath.split('\\').pop() || filePath.split('/').pop() || 'Background';
-                await db_1.dbService.media.createAsset(filePath, 'image', fileName, null, null);
+                const fileName = (0, presentation_1.presentationAssetName)(filePath);
+                await db_1.dbService.media.createAsset(filePath, (0, presentation_1.presentationMediaType)(filePath) || 'image', fileName, null, null);
             }
             await refreshMediaAssets();
-            setTheme({ ...theme, backgroundImage: filePaths[0], gradient: '' });
-            notify('Backgrounds added', `${filePaths.length} image${filePaths.length === 1 ? '' : 's'} ready to use`, 'success');
+            setTheme({ ...theme, backgroundImage: filePaths[0], backgroundType: (0, presentation_1.presentationMediaType)(filePaths[0]), gradient: '' });
+            notify('Backgrounds added', `${filePaths.length} background${filePaths.length === 1 ? '' : 's'} ready to use`, 'success');
         }
         catch (error) {
             console.error('Failed to add background images:', error);
-            notify('Background import failed', 'Could not add the selected images', 'warn');
+            notify('Background import failed', error instanceof Error ? error.message : 'Could not add the selected images', 'warn');
         }
     };
     const pickLogoFile = async () => {
         try {
+            if (!window.worship?.dialog?.openFiles) {
+                const files = await (0, browserMedia_1.pickBrowserMedia)('image/*', false);
+                if (!files.length)
+                    return;
+                const [asset] = await browserMedia_1.browserMedia.importFiles(files);
+                if (asset)
+                    setLogoImage(asset.path);
+                return;
+            }
             const files = await window.worship.dialog.openFiles({
                 title: 'Select Logo Image',
                 filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'] }],
@@ -2260,7 +2310,9 @@ const AppInner = () => {
             if (files[0])
                 setLogoImage(files[0]);
         }
-        catch { /* ignore */ }
+        catch (error) {
+            notify('Logo import failed', error instanceof Error ? error.message : 'Could not select the logo', 'warn');
+        }
     };
     // ── Command palette commands ───────────────────────────────────────────────
     const contentSearchCommands = [
@@ -2296,7 +2348,7 @@ const AppInner = () => {
         })),
         ...mediaAssets.map((asset) => ({
             id: `search-media-${asset.id}`,
-            label: `Preview ${asset.name || asset.path.split('\\').pop()?.split('/').pop() || 'Media'}`,
+            label: `Preview ${asset.name || (0, presentation_1.presentationAssetName)(asset.path)}`,
             description: `${asset.type} · ${asset.path}`,
             category: 'Media',
             keywords: [asset.path, ...(Array.isArray(asset.tags) ? asset.tags : [])],
@@ -2309,6 +2361,7 @@ const AppInner = () => {
         { id: 'go-library', label: 'Go to Library', icon: '📚', category: 'Navigation', action: () => setWorkspace('library') },
         { id: 'go-editor', label: 'Go to Song Editor', icon: '✏️', category: 'Navigation', action: () => setWorkspace('editor') },
         { id: 'go-scripture', label: 'Go to Scripture', icon: '📖', category: 'Navigation', action: () => setWorkspace('scripture') },
+        { id: 'go-live-scripture', label: 'Go to Live Scripture', icon: '🎙', category: 'Navigation', keywords: ['microphone', 'transcription', 'notes'], action: () => setWorkspace('live-scripture') },
         { id: 'go-media', label: 'Go to Media', icon: '🖼', category: 'Navigation', action: () => setWorkspace('media') },
         { id: 'go-settings', label: 'Go to Settings', icon: '⚙️', category: 'Navigation', action: () => setWorkspace('settings') },
         { id: 'go-live', label: 'Send Live', description: 'Push preview to all outputs', icon: '🔴', category: 'Output', keywords: ['live', 'push', 'send'], action: goLive },
@@ -2328,7 +2381,7 @@ const AppInner = () => {
         ...contentSearchCommands,
     ];
     // ── Command bar ─────────────────────────────────────────────────────────────
-    const renderRibbon = () => ((0, jsx_runtime_1.jsxs)("header", { className: "topbar ribbon", children: [(0, jsx_runtime_1.jsxs)("div", { className: "ribbon-row ribbon-main", children: [(0, jsx_runtime_1.jsxs)("div", { className: "topbar-context", children: [(0, jsx_runtime_1.jsx)("span", { className: "topbar-eyebrow", children: "WORSHIP PRESENTER / WORKSPACE" }), (0, jsx_runtime_1.jsxs)("div", { className: "screen-title", children: [(0, jsx_runtime_1.jsx)("strong", { children: PAGE_META[workspace].title }), (0, jsx_runtime_1.jsx)("small", { children: PAGE_META[workspace].subtitle })] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "topbar-center-status", children: [(0, jsx_runtime_1.jsxs)("span", { className: `topbar-live-state ${isOnAir ? 'on-air' : ''}`, children: [(0, jsx_runtime_1.jsx)("span", { className: "topbar-live-dot" }), isOnAir ? 'ON AIR' : 'STANDBY'] }), (0, jsx_runtime_1.jsxs)("span", { className: "topbar-output-summary", children: [(0, jsx_runtime_1.jsx)("span", { className: `connected-dot ${activeOutputWindows.length ? '' : 'offline'}` }), activeOutputWindows.length ? `${activeOutputWindows.length} output${activeOutputWindows.length === 1 ? '' : 's'} connected` : 'No output windows'] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "topbar-actions", children: [(0, jsx_runtime_1.jsxs)("button", { className: "palette-trigger", onClick: () => setShowPalette(true), title: "Command Palette (Ctrl+K)", children: [(0, jsx_runtime_1.jsx)("span", { children: "Search" }), (0, jsx_runtime_1.jsx)("kbd", { children: "Ctrl K" })] }), (0, jsx_runtime_1.jsxs)("button", { className: "action-button dark", onClick: onBlack, title: "Black screen", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "black", size: 14 }), " BLACK"] }), (0, jsx_runtime_1.jsxs)("button", { className: "action-button", onClick: onLogo, title: "Logo mode", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "logo", size: 14 }), " LOGO"] }), (0, jsx_runtime_1.jsxs)("button", { className: "action-button", onClick: onClear, title: "Clear output override", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "clear", size: 14 }), " CLEAR"] }), (0, jsx_runtime_1.jsxs)("button", { className: "action-button live", onClick: goLive, title: "Send preview live", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 14 }), " SEND LIVE"] })] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "ribbon-row ribbon-tools", children: [(0, jsx_runtime_1.jsxs)("span", { className: "command-bar-label", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "spark", size: 13 }), " Operator controls"] }), (0, jsx_runtime_1.jsxs)("label", { className: "ribbon-control project-select-control", children: [(0, jsx_runtime_1.jsx)("span", { children: "Project" }), (0, jsx_runtime_1.jsx)("select", { value: activeProjectId ?? '', onChange: (event) => { void changeProject(Number(event.target.value)); }, disabled: !showProjects.length, "aria-label": "Active project", children: showProjects.map((project) => (0, jsx_runtime_1.jsx)("option", { value: project.id, children: project.name }, project.id)) })] }), (0, jsx_runtime_1.jsxs)("label", { className: "ribbon-control project-select-control", children: [(0, jsx_runtime_1.jsx)("span", { children: "Playlist" }), (0, jsx_runtime_1.jsx)("select", { value: activePlaylistId ?? '', onChange: (event) => { void changePlaylist(Number(event.target.value)); }, disabled: !projectWorkspace?.playlists.length, "aria-label": "Active playlist", children: (projectWorkspace?.playlists || []).map((playlist) => (0, jsx_runtime_1.jsx)("option", { value: playlist.id, children: playlist.name }, playlist.id)) })] }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button project-create-button", onClick: () => { void createShowProject(); }, children: "New Project" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button project-create-button", onClick: () => { void createShowPlaylist(); }, disabled: activeProjectId == null, children: "New Playlist" }), (workspace === 'console' || workspace === 'editor') && ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("label", { className: "ribbon-control", children: [(0, jsx_runtime_1.jsx)("span", { children: "Left Pane" }), (0, jsx_runtime_1.jsx)("input", { type: "range", min: 240, max: 480, value: workspace === 'console' ? paneSizes.consoleLeft : paneSizes.editorLeft, onChange: (event) => {
+    const renderRibbon = () => ((0, jsx_runtime_1.jsxs)("header", { className: "topbar ribbon", children: [(0, jsx_runtime_1.jsxs)("div", { className: "ribbon-row ribbon-main", children: [(0, jsx_runtime_1.jsxs)("div", { className: "topbar-context", children: [(0, jsx_runtime_1.jsx)("span", { className: "topbar-eyebrow", children: "WORSHIP PRESENTER / WORKSPACE" }), (0, jsx_runtime_1.jsxs)("div", { className: "screen-title", children: [(0, jsx_runtime_1.jsx)("strong", { children: PAGE_META[workspace].title }), (0, jsx_runtime_1.jsx)("small", { children: PAGE_META[workspace].subtitle })] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "topbar-center-status", children: [(0, jsx_runtime_1.jsxs)("span", { className: `topbar-live-state ${isOnAir ? 'on-air' : ''}`, children: [(0, jsx_runtime_1.jsx)("span", { className: "topbar-live-dot" }), isOnAir ? 'ON AIR' : 'STANDBY'] }), (0, jsx_runtime_1.jsxs)("span", { className: "topbar-output-summary", children: [(0, jsx_runtime_1.jsx)("span", { className: `connected-dot ${activeOutputWindows.length ? '' : 'offline'}` }), activeOutputWindows.length ? `${activeOutputWindows.length} output${activeOutputWindows.length === 1 ? '' : 's'} connected` : 'No output windows'] }), (speechState === 'listening' || speechState === 'reconnecting') && (0, jsx_runtime_1.jsxs)("button", { className: "topbar-mic", onClick: () => setWorkspace('live-scripture'), title: "Microphone is listening", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "mic", size: 13 }), " MIC ON"] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "topbar-actions", children: [(0, jsx_runtime_1.jsxs)("button", { className: "palette-trigger", onClick: () => setShowPalette(true), title: "Command Palette (Ctrl+K)", children: [(0, jsx_runtime_1.jsx)("span", { children: "Search" }), (0, jsx_runtime_1.jsx)("kbd", { children: "Ctrl K" })] }), (0, jsx_runtime_1.jsxs)("button", { className: "action-button dark", onClick: onBlack, title: "Black screen", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "black", size: 14 }), " BLACK"] }), (0, jsx_runtime_1.jsxs)("button", { className: "action-button", onClick: onLogo, title: "Logo mode", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "logo", size: 14 }), " LOGO"] }), (0, jsx_runtime_1.jsxs)("button", { className: "action-button", onClick: onClear, title: "Clear output override", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "clear", size: 14 }), " CLEAR"] }), (0, jsx_runtime_1.jsxs)("button", { className: "action-button live", onClick: goLive, title: "Send preview live", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 14 }), " SEND LIVE"] })] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "ribbon-row ribbon-tools", children: [(0, jsx_runtime_1.jsxs)("span", { className: "command-bar-label", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "spark", size: 13 }), " Operator controls"] }), (0, jsx_runtime_1.jsxs)("label", { className: "ribbon-control project-select-control", children: [(0, jsx_runtime_1.jsx)("span", { children: "Project" }), (0, jsx_runtime_1.jsx)("select", { value: activeProjectId ?? '', onChange: (event) => { void changeProject(Number(event.target.value)); }, disabled: !showProjects.length, "aria-label": "Active project", children: showProjects.map((project) => (0, jsx_runtime_1.jsx)("option", { value: project.id, children: project.name }, project.id)) })] }), (0, jsx_runtime_1.jsxs)("label", { className: "ribbon-control project-select-control", children: [(0, jsx_runtime_1.jsx)("span", { children: "Playlist" }), (0, jsx_runtime_1.jsx)("select", { value: activePlaylistId ?? '', onChange: (event) => { void changePlaylist(Number(event.target.value)); }, disabled: !projectWorkspace?.playlists.length, "aria-label": "Active playlist", children: (projectWorkspace?.playlists || []).map((playlist) => (0, jsx_runtime_1.jsx)("option", { value: playlist.id, children: playlist.name }, playlist.id)) })] }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button project-create-button", onClick: () => { void createShowProject(); }, children: "New Project" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button project-create-button", onClick: () => { void createShowPlaylist(); }, disabled: activeProjectId == null, children: "New Playlist" }), (workspace === 'console' || workspace === 'editor') && ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("label", { className: "ribbon-control", children: [(0, jsx_runtime_1.jsx)("span", { children: "Left Pane" }), (0, jsx_runtime_1.jsx)("input", { type: "range", min: 240, max: 480, value: workspace === 'console' ? paneSizes.consoleLeft : paneSizes.editorLeft, onChange: (event) => {
                                             const value = Number(event.target.value);
                                             setPaneSizes((prev) => ({
                                                 ...prev,
@@ -2336,7 +2389,7 @@ const AppInner = () => {
                                             }));
                                         } })] }), workspace === 'console' && ((0, jsx_runtime_1.jsxs)("label", { className: "ribbon-control", children: [(0, jsx_runtime_1.jsx)("span", { children: "Output Area" }), (0, jsx_runtime_1.jsx)("input", { type: "range", min: 150, max: 340, value: paneSizes.consoleBottom, onChange: (event) => setPaneSizes((prev) => ({ ...prev, consoleBottom: Number(event.target.value) })) })] })), workspace === 'editor' && ((0, jsx_runtime_1.jsxs)("label", { className: "ribbon-control", children: [(0, jsx_runtime_1.jsx)("span", { children: "Inspector Pane" }), (0, jsx_runtime_1.jsx)("input", { type: "range", min: 260, max: 460, value: paneSizes.editorRight, onChange: (event) => setPaneSizes((prev) => ({ ...prev, editorRight: Number(event.target.value) })) })] }))] })), workspace === 'editor' && ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => selectedSong && addSongSection(selectedSong.id), children: "Add Section" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: saveSectionEdits, children: "Save Section" })] })), workspace === 'scenes' && ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsx)("span", { className: "ribbon-note", children: "Drag or resize elements. Save reusable layouts as templates." }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { void exportActiveProject(); }, disabled: !activeProjectId, children: "Export Project Bundle" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { void exportActiveProjectText(); }, disabled: !activeProjectId, children: "Export Text Rundown" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { void exportActiveProjectPdf(); }, disabled: !activeProjectId, children: "Export PDF Rundown" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { void exportActiveProjectSlidesPdf(); }, disabled: !activeProjectId, children: "Export Slide PDF" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { void importProject(); }, children: "Import Project Bundle" })] })), workspace === 'automation' && ((0, jsx_runtime_1.jsx)("span", { className: "ribbon-note", children: "Macros run saved actions in order and are stored with the active project." })), workspace === 'media' && ((0, jsx_runtime_1.jsx)("span", { className: "ribbon-note", children: "Tip: click asset for inspector, double-click to preview, then push live when ready." }))] })] }));
     // ── Render ─────────────────────────────────────────────────────────────────
-    return ((0, jsx_runtime_1.jsxs)("div", { className: "app-shell", children: [(0, jsx_runtime_1.jsxs)("aside", { className: "app-sidebar", children: [(0, jsx_runtime_1.jsx)("div", { className: "brand-block", children: (0, jsx_runtime_1.jsxs)("div", { className: "brand-lockup", children: [(0, jsx_runtime_1.jsx)("span", { className: "brand-mark", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "spark", size: 18, strokeWidth: 2.2 }) }), (0, jsx_runtime_1.jsxs)("div", { children: [(0, jsx_runtime_1.jsx)("h1", { children: "Worship Presenter" }), (0, jsx_runtime_1.jsxs)("p", { children: ["Present ", (0, jsx_runtime_1.jsx)("span", { children: "\u2022" }), " Worship ", (0, jsx_runtime_1.jsx)("span", { children: "\u2022" }), " Inspire"] })] })] }) }), (0, jsx_runtime_1.jsx)("div", { className: "sidebar-section-label", children: "WORKSPACE" }), (0, jsx_runtime_1.jsx)("nav", { className: "sidebar-nav", "aria-label": "Primary navigation", children: NAV_ITEMS.map((item) => ((0, jsx_runtime_1.jsxs)("button", { className: `nav-button ${workspace === item.id ? 'active' : ''}`, onClick: () => setWorkspace(item.id), "aria-current": workspace === item.id ? 'page' : undefined, children: [(0, jsx_runtime_1.jsx)("span", { className: "nav-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: item.icon, size: 17 }) }), (0, jsx_runtime_1.jsx)("span", { children: item.label })] }, item.id))) }), (0, jsx_runtime_1.jsxs)("div", { className: "sidebar-footer", children: [(0, jsx_runtime_1.jsx)("div", { className: "sidebar-section-label", children: "SUPPORT" }), (0, jsx_runtime_1.jsxs)("button", { className: `nav-button ${workspace === 'help' ? 'active' : ''}`, onClick: () => setWorkspace('help'), "aria-current": workspace === 'help' ? 'page' : undefined, children: [(0, jsx_runtime_1.jsx)("span", { className: "nav-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "help", size: 17 }) }), (0, jsx_runtime_1.jsx)("span", { children: "Help & shortcuts" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "sidebar-operator-card", children: [(0, jsx_runtime_1.jsx)("span", { className: "operator-avatar", children: "WP" }), (0, jsx_runtime_1.jsxs)("span", { className: "operator-copy", children: [(0, jsx_runtime_1.jsx)("strong", { children: "Operator" }), (0, jsx_runtime_1.jsx)("small", { children: isOnAir ? 'Live session' : 'Ready to present' })] }), (0, jsx_runtime_1.jsx)("span", { className: `operator-status ${isOnAir ? 'live' : ''}` })] }), (0, jsx_runtime_1.jsxs)("button", { className: "live-button sidebar-go-live", onClick: goLive, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 15 }), " Go Live"] })] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "app-main", children: [renderRibbon(), (0, jsx_runtime_1.jsxs)("main", { className: "workspace", children: [workspace === 'console' && ((0, jsx_runtime_1.jsx)(ConsoleWorkspace_1.ConsoleWorkspace, { schedule: schedule, theme: theme, currentSlide: currentSlide, liveSlide: liveSlide, previewScene: previewScene, liveScene: liveScene, arrangement: arrangement, outputConfigs: outputConfigs, paneSizes: paneSizes, outputStates: outputStates, lockedOutputIds: lockedOutputIds, looks: looks, activeOutputWindows: activeOutputWindows, videoPreloadByCue: videoPreloadByCue, dragIndex: dragIndex, onDragStart: setDragIndex, onDrop: (idx) => { if (dragIndex != null)
+    return ((0, jsx_runtime_1.jsxs)("div", { className: "app-shell", children: [(0, jsx_runtime_1.jsxs)("aside", { className: "app-sidebar", children: [(0, jsx_runtime_1.jsx)("div", { className: "brand-block", children: (0, jsx_runtime_1.jsxs)("div", { className: "brand-lockup", children: [(0, jsx_runtime_1.jsx)("span", { className: "brand-mark", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "spark", size: 18, strokeWidth: 2.2 }) }), (0, jsx_runtime_1.jsxs)("div", { children: [(0, jsx_runtime_1.jsx)("h1", { children: "Worship Presenter" }), (0, jsx_runtime_1.jsxs)("p", { children: ["Present ", (0, jsx_runtime_1.jsx)("span", { children: "\u2022" }), " Worship ", (0, jsx_runtime_1.jsx)("span", { children: "\u2022" }), " Inspire"] })] })] }) }), (0, jsx_runtime_1.jsx)("nav", { className: "sidebar-nav", "aria-label": "Primary navigation", children: ['Live', 'Create', 'Manage'].map((group) => (0, jsx_runtime_1.jsxs)("div", { className: "sidebar-nav-group", children: [(0, jsx_runtime_1.jsx)("div", { className: "sidebar-section-label", children: group }), NAV_ITEMS.filter((item) => item.group === group).map((item) => (0, jsx_runtime_1.jsxs)("button", { className: `nav-button ${workspace === item.id ? 'active' : ''}`, "aria-label": item.label, title: item.label, onClick: () => setWorkspace(item.id), "aria-current": workspace === item.id ? 'page' : undefined, children: [(0, jsx_runtime_1.jsx)("span", { className: "nav-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: item.icon, size: 17 }) }), (0, jsx_runtime_1.jsx)("span", { children: item.label })] }, item.id))] }, group)) }), (0, jsx_runtime_1.jsxs)("div", { className: "sidebar-footer", children: [(0, jsx_runtime_1.jsx)("div", { className: "sidebar-section-label", children: "SUPPORT" }), (0, jsx_runtime_1.jsxs)("button", { className: `nav-button ${workspace === 'help' ? 'active' : ''}`, "aria-label": "Help & shortcuts", title: "Help & shortcuts", onClick: () => setWorkspace('help'), "aria-current": workspace === 'help' ? 'page' : undefined, children: [(0, jsx_runtime_1.jsx)("span", { className: "nav-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "help", size: 17 }) }), (0, jsx_runtime_1.jsx)("span", { children: "Help & shortcuts" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "sidebar-operator-card", children: [(0, jsx_runtime_1.jsx)("span", { className: "operator-avatar", children: "WP" }), (0, jsx_runtime_1.jsxs)("span", { className: "operator-copy", children: [(0, jsx_runtime_1.jsx)("strong", { children: "Operator" }), (0, jsx_runtime_1.jsx)("small", { children: isOnAir ? 'Live session' : 'Ready to present' })] }), (0, jsx_runtime_1.jsx)("span", { className: `operator-status ${isOnAir ? 'live' : ''}` })] }), (0, jsx_runtime_1.jsxs)("button", { className: "live-button sidebar-go-live", onClick: goLive, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 15 }), " Go Live"] })] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "app-main", children: [renderRibbon(), (0, jsx_runtime_1.jsxs)("main", { className: "workspace", children: [workspace === 'console' && ((0, jsx_runtime_1.jsx)(ConsoleWorkspace_1.ConsoleWorkspace, { schedule: schedule, theme: theme, currentSlide: currentSlide, liveSlide: liveSlide, previewScene: previewScene, liveScene: liveScene, arrangement: arrangement, outputConfigs: outputConfigs, paneSizes: paneSizes, outputStates: outputStates, lockedOutputIds: lockedOutputIds, looks: looks, activeOutputWindows: activeOutputWindows, videoPreloadByCue: videoPreloadByCue, dragIndex: dragIndex, onDragStart: setDragIndex, onDrop: (idx) => { if (dragIndex != null)
                                     void moveCurrentPlaylistCue(dragIndex, idx); setDragIndex(null); }, onScheduleItemClick: (content, cueId) => { void selectScheduleCue(content, cueId); }, onSetCueAutoAdvance: (cueId, seconds) => { void setCueAutoAdvance(cueId, seconds); }, onArrangementSectionSelect: selectArrangementSection, onAddScheduleItem: () => { void addCurrentPlaylistCue(); }, onQueueSong: () => { void queueSelectedSong(); }, onGoToEditor: () => setWorkspace('editor'), isOnAir: isOnAir, presentationPaused: presentationPaused, onGoLive: goLive, onClear: onClear, onLogo: onLogo, onBlack: onBlack, onFadeToBlack: onFadeToBlack, onTogglePause: togglePresentationPause, onEndLive: endLive, onStageMessage: () => { void sendStageMessage(); }, onStartStageTimer: () => { void startStageTimer(); }, onStopStageTimer: stopStageTimer, onToggleOutputLock: toggleOutputLock, productionOverlays: productionOverlays, mediaAssets: mediaAssets, onPublishOverlay: updateProductionOverlay, onClearProductionOverlays: clearProductionOverlays, onQuickEdit: applyQuickEdit })), workspace === 'library' && ((0, jsx_runtime_1.jsx)(LibraryWorkspace_1.LibraryWorkspace, { songs: songs, filteredSongs: filteredSongs, selectedSongId: selectedSongId, mediaAssets: mediaAssets, bibleCount: bibleCount, isOnAir: isOnAir, liveMediaPath: liveMediaPath, songSearchQuery: songSearchQuery, librarySort: librarySort, libraryViewMode: libraryViewMode, onSearchChange: setSongSearchQuery, onSortChange: setLibrarySort, onViewModeChange: setLibraryViewMode, onSelectSong: (id) => { setSelectedSongId(id); setWorkspace('editor'); }, onAddSong: async () => { const id = await addSong(); if (id)
                                     setSelectedSongId(id); setWorkspace('editor'); }, onImportSongs: importSongs, onImportMedia: importMedia, onOpenMediaWorkspace: () => setWorkspace('media'), onRenameSong: async (song) => {
                                     const next = await showDialog({ type: 'prompt', title: 'Rename Song', defaultValue: song.title, confirmLabel: 'Rename' });
@@ -2367,14 +2420,34 @@ const AppInner = () => {
                                     if (confirmed && selectedSong)
                                         await deleteSongSection(selectedSong.id, sectionId);
                                 }, onMoveSongSection: (from, to) => selectedSong && moveSongSection(selectedSong.id, from, to), onSetEditorDragIndex: setEditorDragIndex, onSetTransposeSteps: (fn) => setTransposeSteps(fn), onSetShowChords: (fn) => setShowChords(fn), onSetTheme: setTheme, onSetBgManagerTab: setBgManagerTab, onSetGradientStart: setGradientStart, onSetGradientEnd: setGradientEnd, onPickBackground: (asset) => {
-                                    setTheme({ ...theme, backgroundImage: asset.path, gradient: '' });
+                                    setTheme({ ...theme, backgroundImage: asset.path, backgroundType: (0, presentation_1.presentationMediaType)(asset.path, asset.type), gradient: '' });
                                     notify('Background selected', asset.name || 'Editor background updated', 'success');
                                 }, onAddBackground: addBackgroundAssets, onSaveSectionEdits: saveSectionEdits, onGoLive: goLive, isOnAir: isOnAir, onApplyToCurrentServiceItem: applyEditorToCurrentServiceItem, onSaveTemplate: async () => {
                                     const name = await showDialog({ type: 'prompt', title: 'Save Template', defaultValue: 'My Template', confirmLabel: 'Save' });
-                                    if (typeof name === 'string' && name.trim())
-                                        saveTemplate(name.trim());
-                                }, onUndo: undo, onRedo: redo, stripChordMarkup: stripChordMarkup, onNotify: notify })), workspace === 'scenes' && ((0, jsx_runtime_1.jsx)(SceneDesigner_1.SceneDesigner, { projectId: activeProjectId, cues: projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId)?.cues || [] })), workspace === 'automation' && ((0, jsx_runtime_1.jsx)(AutomationWorkspace_1.AutomationWorkspace, { projectId: activeProjectId, cues: projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId)?.cues || [], onRun: runMacro, onTimerChange: onSavedTimerChange })), workspace === 'scripture' && (0, jsx_runtime_1.jsx)(BiblePicker_1.BiblePicker, { onQueueScripture: queueScripture }), workspace === 'media' && ((0, jsx_runtime_1.jsx)(MediaLibrary_1.MediaLibrary, { mediaType: mediaType, onMediaSelect: () => undefined, onSendToPreview: sendMediaToPreview, onSendToLive: sendMediaToLive, onQueueAsset: queueMediaAsset, onMediaAssetsChanged: refreshMediaAssets, onNotify: notify })), workspace === 'settings' && ((0, jsx_runtime_1.jsx)(SettingsWorkspace_1.SettingsWorkspace, { theme: theme, outputConfigs: outputConfigs, looks: looks, stageLayout: stageLayouts[3] || presentation_1.DEFAULT_STAGE_LAYOUT, onUpdateStageLayout: updateStageLayout, remoteStatus: remoteStatus, onEnableRemote: (args) => { void enableRemote(args); }, onDisableRemote: () => { void disableRemote(); }, sceneLayerNames: Array.from(new Set([...(previewScene?.layers || []), ...(liveScene?.layers || [])].map((layer) => layer.name))), ndiEnabled: ndiEnabled, ndiAvailable: ndiAvailable, ndiReason: ndiReason, syncConnected: syncConnected, syncUrl: syncUrl, aspectRatio: aspectRatio, overscanPercent: overscanPercent, outputResolution: outputResolution, outputHardware: outputHardware, activeOutputId: activeOutputId, themePresets: store_1.THEME_PRESETS, logoImage: logoImage, displays: displays, appVersion: appVersion, activeOutputWindows: activeOutputWindows, shortcutProfileState: shortcutProfileState, onSetActiveShortcutProfile: setActiveShortcutProfile, onCreateShortcutProfile: createShortcutProfile, onRenameActiveShortcutProfile: renameActiveShortcutProfile, onDeleteActiveShortcutProfile: deleteActiveShortcutProfile, onResetActiveShortcutProfile: resetActiveShortcutProfile, onUpdateShortcutBinding: updateShortcutBinding, onRefreshSharedData: async () => {
-                                    const [songs, configs] = await Promise.all([db_1.dbService.songs.getAll(), db_1.dbService.outputs.getConfigs()]);
+                                    if (typeof name !== 'string' || !name.trim())
+                                        return;
+                                    try {
+                                        await saveTemplate(name.trim());
+                                        const templates = await db_1.dbService.themes.getAll().catch(() => []);
+                                        if (templates.length)
+                                            setSavedThemes(templates);
+                                        notify('Template saved', name.trim(), 'success');
+                                    }
+                                    catch (error) {
+                                        notify('Could not save template', error instanceof Error ? error.message : String(error), 'warn');
+                                    }
+                                }, onUndo: undo, onRedo: redo, stripChordMarkup: stripChordMarkup, onNotify: notify })), workspace === 'scenes' && ((0, jsx_runtime_1.jsx)(SceneDesigner_1.SceneDesigner, { projectId: activeProjectId, cues: projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId)?.cues || [], onPreview: (scene) => { setPreviewScene(scene); setPreviewCueId(scene.cueId ?? null); setCurrentSlide(scene.title); notify('Slide sent to preview', scene.title, 'info'); }, onSendLive: (scene) => { if (presentationPaused) {
+                                    notify('Presentation paused', 'Resume before sending this slide live', 'warn');
+                                    return false;
+                                } setPreviewScene(scene); setPreviewCueId(scene.cueId ?? null); setCurrentSlide(scene.title); setLiveScene(scene); setLiveCueId(scene.cueId ?? null); setLiveSlide(scene.title); sendLiveState(scene.title, scene, scene.cueId ?? null); setIsOnAir(true); notify('Slide sent live', scene.title, 'success'); return true; } })), workspace === 'automation' && ((0, jsx_runtime_1.jsx)(AutomationWorkspace_1.AutomationWorkspace, { projectId: activeProjectId, cues: projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId)?.cues || [], onRun: runMacro, onTimerChange: onSavedTimerChange })), workspace === 'scripture' && (0, jsx_runtime_1.jsx)(BiblePicker_1.BiblePicker, { onQueueScripture: queueScripture, onOpenLiveScripture: () => setWorkspace('live-scripture'), onPreviewVerse: (verse, translation) => previewDetectedScripture({ reference: verse.reference || `${verse.book} ${verse.chapter}:${verse.verse}`, book: verse.book, chapter: verse.chapter, verse: verse.verse, endVerse: verse.endVerse, text: verse.text, kind: 'reference', confidence: 1, matchedWords: 0 }, translation), onSendVerse: (verse, translation) => presentDetectedScripture({ reference: verse.reference || `${verse.book} ${verse.chapter}:${verse.verse}`, book: verse.book, chapter: verse.chapter, verse: verse.verse, endVerse: verse.endVerse, text: verse.text, kind: 'reference', confidence: 1, matchedWords: 0 }, translation) }), (0, jsx_runtime_1.jsx)("div", { className: "live-workspace-host", hidden: workspace !== 'live-scripture', children: (0, jsx_runtime_1.jsx)(LiveScriptureWorkspace_1.LiveScriptureWorkspace, { projectId: activeProjectId, presentationPaused: presentationPaused, onPreview: previewDetectedScripture, onPresent: presentDetectedScripture, onStatusChange: setSpeechState, onNotify: notify, onQueue: async (match, translation) => { try {
+                                        await queueScripture({ title: match.reference, text: match.text, reference: match.reference, translation });
+                                        notify('Scripture queued', `${match.reference} · ${translation}`, 'success');
+                                    }
+                                    catch (error) {
+                                        notify('Could not queue scripture', String(error), 'warn');
+                                    } } }) }), workspace === 'media' && ((0, jsx_runtime_1.jsx)(MediaLibrary_1.MediaLibrary, { mediaType: mediaType, onMediaSelect: () => undefined, onSendToPreview: sendMediaToPreview, onSendToLive: sendMediaToLive, onQueueAsset: queueMediaAsset, onMediaAssetsChanged: refreshMediaAssets, onNotify: notify })), workspace === 'settings' && ((0, jsx_runtime_1.jsx)(SettingsWorkspace_1.SettingsWorkspace, { theme: theme, outputConfigs: outputConfigs, looks: looks, stageLayout: stageLayouts[3] || presentation_2.DEFAULT_STAGE_LAYOUT, onUpdateStageLayout: updateStageLayout, remoteStatus: remoteStatus, onEnableRemote: (args) => { void enableRemote(args); }, onDisableRemote: () => { void disableRemote(); }, sceneLayerNames: Array.from(new Set([...(previewScene?.layers || []), ...(liveScene?.layers || [])].map((layer) => layer.name))), ndiEnabled: ndiEnabled, ndiAvailable: ndiAvailable, ndiReason: ndiReason, syncConnected: syncConnected, syncUrl: syncUrl, aspectRatio: aspectRatio, overscanPercent: overscanPercent, outputResolution: outputResolution, outputHardware: outputHardware, activeOutputId: activeOutputId, themePresets: [...savedThemes.filter((item) => item.name !== 'Default'), ...store_1.THEME_PRESETS.filter((preset) => !savedThemes.some((saved) => saved.name === preset.name))], logoImage: logoImage, displays: displays, appVersion: appVersion, activeOutputWindows: activeOutputWindows, shortcutProfileState: shortcutProfileState, onSetActiveShortcutProfile: setActiveShortcutProfile, onCreateShortcutProfile: createShortcutProfile, onRenameActiveShortcutProfile: renameActiveShortcutProfile, onDeleteActiveShortcutProfile: deleteActiveShortcutProfile, onResetActiveShortcutProfile: resetActiveShortcutProfile, onUpdateShortcutBinding: updateShortcutBinding, onRefreshSharedData: async () => {
+                                    const [songs, configs, themes] = await Promise.all([db_1.dbService.songs.getAll(), db_1.dbService.outputs.getConfigs(), db_1.dbService.themes.getAll()]);
+                                    setSavedThemes(themes);
                                     store_1.useStore.setState({
                                         songs,
                                         outputConfigs: configs.map((config) => ({
@@ -2392,14 +2465,36 @@ const AppInner = () => {
                                     setOutputResolution('1920x1080');
                                     updateOutputConfig(activeOutputId, { resolution: '1920x1080' });
                                     notify('Display reset', 'Restored default geometry', 'info');
-                                }, onApplyDisplayChanges: () => {
-                                    window?.worship?.outputs?.actions?.fullscreen?.();
-                                    notify('Display applied', `${outputResolution} ${aspectRatio}`, 'success');
+                                }, onApplyDisplayChanges: async () => {
+                                    const config = outputConfigs.find((item) => item.id === activeOutputId);
+                                    const target = activeOutputWindows.find((item) => item.id === activeOutputId);
+                                    if (target?.displayId != null && config?.displayId != null && target.displayId !== config.displayId)
+                                        await window?.worship?.outputs?.assignToDisplay?.(activeOutputId, config.displayId);
+                                    if (window?.worship?.outputs?.windowControl && target)
+                                        window.worship.outputs.windowControl(activeOutputId, 'fullscreen');
+                                    else if (window?.worship?.outputs?.createWindow && !target) {
+                                        await window.worship.outputs.createWindow(config?.displayId ?? undefined, true, activeOutputId);
+                                        const list = await window.worship.outputs.list();
+                                        setActiveOutputWindows(list || []);
+                                    }
+                                    else if (!window.worship && !target) {
+                                        if (browserOutput_1.browserOutputs.open(activeOutputId)) {
+                                            browserOutput_1.browserOutputs.action('FULLSCREEN', activeOutputId);
+                                            setActiveOutputWindows(browserOutput_1.browserOutputs.list());
+                                        }
+                                    }
+                                    else if (!window.worship)
+                                        browserOutput_1.browserOutputs.action('FULLSCREEN', activeOutputId);
+                                    if (liveSlide && liveScene)
+                                        sendLiveState(liveSlide, liveScene, liveCueId);
+                                    notify('Display applied', `${outputResolution} ${aspectRatio} · Output ${activeOutputId}`, 'success');
                                 }, onLogoImageChange: setLogoImage, onPickLogoFile: pickLogoFile, onNotify: notify, onRefreshOutputWindows: async () => {
                                     if (window.worship?.outputs?.list) {
                                         const list = await window.worship.outputs.list();
                                         setActiveOutputWindows(list || []);
                                     }
+                                    else if (!window.worship)
+                                        setActiveOutputWindows(browserOutput_1.browserOutputs.list());
                                 } })), workspace === 'help' && ((0, jsx_runtime_1.jsx)(HelpWorkspace_1.HelpWorkspace, { appVersion: appVersion, displayCount: displays.length, outputCount: activeOutputWindows.length }))] }), (0, jsx_runtime_1.jsx)(Notifications_1.Notifications, { items: toasts, onDismiss: (id) => setToasts((prev) => prev.filter((item) => item.id !== id)) })] }), appLoading && ((0, jsx_runtime_1.jsx)("div", { className: "app-loader-overlay", children: (0, jsx_runtime_1.jsxs)("div", { className: "app-loader-card", children: [(0, jsx_runtime_1.jsx)("strong", { children: "Loading WorshipPresenter" }), (0, jsx_runtime_1.jsx)("span", { children: "Preparing songs, media, Bibles, and displays..." }), (0, jsx_runtime_1.jsx)("div", { className: "app-loader-bar", children: (0, jsx_runtime_1.jsx)("div", {}) })] }) })), showPalette && ((0, jsx_runtime_1.jsx)(CommandPalette_1.CommandPalette, { commands: paletteCommands, onClose: () => setShowPalette(false) }))] }));
 };
 // ─── Root with providers ──────────────────────────────────────────────────────

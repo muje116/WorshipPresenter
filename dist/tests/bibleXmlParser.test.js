@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+jest.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), getPath: () => '/tmp' } }));
 const bibleXmlLoader_1 = require("../src/main/bibleXmlLoader");
 describe('numbered Bible XML parser', () => {
     test('detects a known translation and maps numbered books', () => {

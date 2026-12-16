@@ -12,6 +12,9 @@ const sync_1 = require("./sync");
 const osisLoader_1 = require("./osisLoader");
 const easyWorshipBibleLoader_1 = require("./easyWorshipBibleLoader");
 const bibleXmlLoader_1 = require("./bibleXmlLoader");
+const bibleCatalog_1 = require("./bibleCatalog");
+const bibleSearch_1 = require("./bibleSearch");
+const liveScripture_1 = require("./liveScripture");
 const windowManager_1 = require("./windowManager");
 const presentationRepository_1 = require("./presentationRepository");
 const crypto_1 = require("crypto");
@@ -19,6 +22,8 @@ const projectBundle_1 = require("./projectBundle");
 const osc_1 = require("./osc");
 const midi_1 = require("./midi");
 const path_1 = __importDefault(require("path"));
+const mediaPaths_1 = require("./mediaPaths");
+const displays_1 = require("../shared/displays");
 const fs_1 = __importDefault(require("fs"));
 const https_1 = __importDefault(require("https"));
 let outputWindows = [];
@@ -27,6 +32,7 @@ let ipcRegistered = false;
 let activeRemoteProjectId = null;
 const outputStateCache = new Map();
 const lockedOutputIds = new Set();
+let latestAudienceState = null;
 const ndiUnavailableReason = 'Native NDI output is not available in this build because no NDI SDK adapter is installed.';
 let overrideAction = null;
 let outputFadeTimer = null;
@@ -409,6 +415,7 @@ function setupIPC() {
             label: primary.label || (primary.internal ? 'Built-in Display' : `Display ${primary.id}`),
             bounds: primary.bounds,
             size: primary.size,
+            nativeSize: (0, displays_1.displayNativeSize)(primary),
             isPrimary: true,
             scaleFactor: primary.scaleFactor,
         };
@@ -419,7 +426,7 @@ function setupIPC() {
     });
     electron_1.ipcMain.handle('outputs.createWindow', async (_ev, args) => {
         const displayId = typeof args === 'number' ? args : args?.displayId;
-        const outId = (0, windowManager_1.createOutputWindow)(displayId, { fullScreen: typeof args === 'object' ? Boolean(args.fullScreen) : false });
+        const outId = (0, windowManager_1.createOutputWindow)(displayId, { fullScreen: typeof args === 'object' ? Boolean(args.fullScreen) : false, outId: typeof args === 'object' ? args.outId : undefined });
         outputWindows = (0, windowManager_1.getOutputWindowsArray)();
         return { id: outId };
     });
@@ -472,24 +479,27 @@ function setupIPC() {
         return BIBLE_SOURCES;
     });
     electron_1.ipcMain.handle('bibles.downloadFromUrl', async (event, args) => {
-        const { code, name, language, url, format } = args;
-        if (format === 'licensed' || format === 'licensed-api') {
-            return { error: `${name} cannot be downloaded directly. Use the listed publisher/API source and add an authorized OSIS file or licensed integration.` };
-        }
+        const source = BIBLE_SOURCES.find((item) => item.code === String(args?.code || '').toUpperCase());
+        if (!source)
+            return { error: 'Choose a Bible from the approved download catalog.' };
+        if (source.available === false)
+            return { error: `${source.name} cannot be downloaded directly. Use the listed publisher/API source and add an authorized OSIS file or licensed integration.` };
+        if (args?.url !== source.url || args?.format !== source.format)
+            return { error: 'The Bible download URL or format does not match the approved catalog.' };
+        const { code, name, language, url, format } = source;
         const biblesDir = path_1.default.join(electron_1.app.getPath('userData'), 'bibles');
         fs_1.default.mkdirSync(biblesDir, { recursive: true });
         const localPath = path_1.default.join(biblesDir, `${code.toLowerCase()}.json`);
         try {
             // Check if already exists
             const existing = db_1.db.prepare('SELECT id FROM bibles WHERE translation = ?').get(code);
-            if (existing) {
+            if (existing && Number(db_1.db.prepare('SELECT COUNT(*) AS c FROM verses WHERE bible_id = ?').get(existing.id).c)) {
                 return { error: `Translation "${code}" is already installed.` };
             }
             // Download the file
             const data = await downloadFile(url, (percent) => {
                 event.sender.send('bible-download-progress', { translationCode: code, progress: percent });
             });
-            fs_1.default.writeFileSync(localPath, data);
             // Parse based on format
             let parsed;
             try {
@@ -501,13 +511,13 @@ function setupIPC() {
             }
             let verses = [];
             if (format === 'thiago') {
-                verses = parseThiagoFormat(parsed, code);
+                verses = (0, bibleCatalog_1.parseThiagoFormat)(parsed, code);
             }
             else if (format === 'getbible') {
-                verses = parseGetbibleFormat(parsed, code);
+                verses = (0, bibleCatalog_1.parseGetbibleFormat)(parsed, code);
             }
             else if (format === 'getbible-v2') {
-                verses = parseGetbibleV2Format(parsed);
+                verses = (0, bibleCatalog_1.parseGetbibleV2Format)(parsed);
             }
             else {
                 return { error: `Unknown format: ${format}` };
@@ -515,10 +525,23 @@ function setupIPC() {
             if (verses.length === 0) {
                 return { error: 'No verses found in the downloaded file.' };
             }
+            verses = Array.from(new Map(verses.map((verse) => [`${verse.book}:${verse.chapter}:${verse.verse}`, verse])).values());
+            const temporaryPath = `${localPath}.${Date.now()}.tmp`;
+            try {
+                fs_1.default.writeFileSync(temporaryPath, data, { flag: 'wx' });
+                fs_1.default.renameSync(temporaryPath, localPath);
+            }
+            finally {
+                try {
+                    fs_1.default.rmSync(temporaryPath, { force: true });
+                }
+                catch { /* best effort */ }
+            }
             // Insert into database
             const insertTx = db_1.db.transaction(() => {
-                const info = db_1.db.prepare('INSERT INTO bibles (translation, language, path) VALUES (?, ?, ?)').run(code, language, localPath);
-                const bibleId = info.lastInsertRowid;
+                const bibleId = existing?.id || Number(db_1.db.prepare('INSERT INTO bibles (translation, name, language, path) VALUES (?, ?, ?, ?)').run(code, name, language, localPath).lastInsertRowid);
+                if (existing)
+                    db_1.db.prepare('UPDATE bibles SET name = ?, language = ?, path = ? WHERE id = ?').run(name, language, localPath, existing.id);
                 const insertVerse = db_1.db.prepare('INSERT OR IGNORE INTO verses (bible_id, book, chapter, verse, text) VALUES (?, ?, ?, ?, ?)');
                 for (const v of verses) {
                     insertVerse.run(bibleId, v.book, v.chapter, v.verse, v.text);
@@ -526,6 +549,7 @@ function setupIPC() {
                 return bibleId;
             });
             const bibleId = insertTx();
+            (0, liveScripture_1.invalidateScriptureMatcher)(Number(bibleId));
             event.sender.send('bible-download-progress', { translationCode: code, progress: 100 });
             return { success: true, bibleId, versesCount: verses.length };
         }
@@ -533,198 +557,59 @@ function setupIPC() {
             return { error: err.message };
         }
     });
-    function parseThiagoFormat(data, translationCode) {
-        const result = [];
-        const books = data?.books || data;
-        if (!Array.isArray(books))
-            return result;
-        const BOOK_NAMES = [
-            { name: 'Genesis', aliases: ['genesis', 'gen'] },
-            { name: 'Exodus', aliases: ['exodus', 'exod', 'exo'] },
-            { name: 'Leviticus', aliases: ['leviticus', 'lev'] },
-            { name: 'Numbers', aliases: ['numbers', 'num', 'numb'] },
-            { name: 'Deuteronomy', aliases: ['deuteronomy', 'deut', 'deu'] },
-            { name: 'Joshua', aliases: ['joshua', 'josh', 'jos'] },
-            { name: 'Judges', aliases: ['judges', 'judg', 'jdg'] },
-            { name: 'Ruth', aliases: ['ruth'] },
-            { name: '1 Samuel', aliases: ['1_samuel', '1samuel', '1_sam', '1sam'] },
-            { name: '2 Samuel', aliases: ['2_samuel', '2samuel', '2_sam', '2sam'] },
-            { name: '1 Kings', aliases: ['1_kings', '1kings', '1_ki', '1ki'] },
-            { name: '2 Kings', aliases: ['2_kings', '2kings', '2_ki', '2ki'] },
-            { name: '1 Chronicles', aliases: ['1_chronicles', '1chronicles', '1_chr', '1chr'] },
-            { name: '2 Chronicles', aliases: ['2_chronicles', '2chronicles', '2_chr', '2chr'] },
-            { name: 'Ezra', aliases: ['ezra'] },
-            { name: 'Nehemiah', aliases: ['nehemiah', 'neh'] },
-            { name: 'Esther', aliases: ['esther', 'est'] },
-            { name: 'Job', aliases: ['job'] },
-            { name: 'Psalms', aliases: ['psalms', 'psalm', 'psa', 'ps'] },
-            { name: 'Proverbs', aliases: ['proverbs', 'prov', 'pro'] },
-            { name: 'Ecclesiastes', aliases: ['ecclesiastes', 'eccles', 'ecc'] },
-            { name: 'Song of Solomon', aliases: ['song_of_solomon', 'songs', 'song', 'sos'] },
-            { name: 'Isaiah', aliases: ['isaiah', 'isa'] },
-            { name: 'Jeremiah', aliases: ['jeremiah', 'jer'] },
-            { name: 'Lamentations', aliases: ['lamentations', 'lam'] },
-            { name: 'Ezekiel', aliases: ['ezekiel', 'ezek', 'eze'] },
-            { name: 'Daniel', aliases: ['daniel', 'dan'] },
-            { name: 'Hosea', aliases: ['hosea', 'hos'] },
-            { name: 'Joel', aliases: ['joel'] },
-            { name: 'Amos', aliases: ['amos'] },
-            { name: 'Obadiah', aliases: ['obadiah', 'obad', 'oba'] },
-            { name: 'Jonah', aliases: ['jonah'] },
-            { name: 'Micah', aliases: ['micah'] },
-            { name: 'Nahum', aliases: ['nahum'] },
-            { name: 'Habakkuk', aliases: ['habakkuk', 'hab'] },
-            { name: 'Zephaniah', aliases: ['zephaniah', 'zeph', 'zep'] },
-            { name: 'Haggai', aliases: ['haggai', 'hag'] },
-            { name: 'Zechariah', aliases: ['zechariah', 'zech', 'zec'] },
-            { name: 'Malachi', aliases: ['malachi', 'mal'] },
-            { name: 'Matthew', aliases: ['matthew', 'matt', 'mat'] },
-            { name: 'Mark', aliases: ['mark'] },
-            { name: 'Luke', aliases: ['luke'] },
-            { name: 'John', aliases: ['john'] },
-            { name: 'Acts', aliases: ['acts'] },
-            { name: 'Romans', aliases: ['romans', 'rom'] },
-            { name: '1 Corinthians', aliases: ['1_corinthians', '1corinthians', '1_cor', '1cor'] },
-            { name: '2 Corinthians', aliases: ['2_corinthians', '2corinthians', '2_cor', '2cor'] },
-            { name: 'Galatians', aliases: ['galatians', 'gal'] },
-            { name: 'Ephesians', aliases: ['ephesians', 'eph'] },
-            { name: 'Philippians', aliases: ['philippians', 'phil', 'phi'] },
-            { name: 'Colossians', aliases: ['colossians', 'col'] },
-            { name: '1 Thessalonians', aliases: ['1_thessalonians', '1thessalonians', '1_thes', '1the'] },
-            { name: '2 Thessalonians', aliases: ['2_thessalonians', '2thessalonians', '2_thes', '2the'] },
-            { name: '1 Timothy', aliases: ['1_timothy', '1timothy', '1_tim', '1ti'] },
-            { name: '2 Timothy', aliases: ['2_timothy', '2timothy', '2_tim', '2ti'] },
-            { name: 'Titus', aliases: ['titus', 'tit'] },
-            { name: 'Philemon', aliases: ['philemon', 'philem', 'phm'] },
-            { name: 'Hebrews', aliases: ['hebrews', 'heb'] },
-            { name: 'James', aliases: ['james', 'jas'] },
-            { name: '1 Peter', aliases: ['1_peter', '1peter', '1_pet', '1pe'] },
-            { name: '2 Peter', aliases: ['2_peter', '2peter', '2_pet', '2pe'] },
-            { name: '1 John', aliases: ['1_john', '1john', '1_jn', '1jn'] },
-            { name: '2 John', aliases: ['2_john', '2john', '2_jn', '2jn'] },
-            { name: '3 John', aliases: ['3_john', '3john', '3_jn', '3jn'] },
-            { name: 'Jude', aliases: ['jude'] },
-            { name: 'Revelation', aliases: ['revelation', 'rev'] },
-        ];
-        const aliasesMap = new Map();
-        for (const b of BOOK_NAMES) {
-            aliasesMap.set(b.name.toLowerCase(), b.name);
-            for (const alias of b.aliases) {
-                aliasesMap.set(alias.toLowerCase(), b.name);
-            }
-        }
-        for (const book of books) {
-            const bookNameRaw = book.name || book.book || '';
-            const normalizedKey = bookNameRaw.toLowerCase().replace(/[\s_]/g, '_');
-            let bookName = aliasesMap.get(normalizedKey) || aliasesMap.get(bookNameRaw.toLowerCase()) || bookNameRaw;
-            const chapters = book.chapters || [];
-            for (let ci = 0; ci < chapters.length; ci++) {
-                const chapter = chapters[ci];
-                if (!Array.isArray(chapter))
-                    continue;
-                for (const v of chapter) {
-                    if (v && typeof v === 'object') {
-                        const verseNum = Number(v.verse ?? 0);
-                        const text = String(v.text ?? '');
-                        if (verseNum > 0 && text) {
-                            result.push({ book: bookName, chapter: ci + 1, verse: verseNum, text });
-                        }
-                    }
-                }
-            }
-        }
-        return result;
-    }
-    function parseGetbibleFormat(data, translationCode) {
-        const result = [];
-        for (const [bookKey, bookData] of Object.entries(data)) {
-            if (!bookData || typeof bookData !== 'object')
-                continue;
-            const chapters = bookData;
-            for (const [chKey, verses] of Object.entries(chapters)) {
-                const chNum = parseInt(chKey, 10);
-                if (isNaN(chNum))
-                    continue;
-                if (!Array.isArray(verses))
-                    continue;
-                for (const v of verses) {
-                    if (v && typeof v === 'object') {
-                        const verseNum = Number(v.verse ?? v.v ?? 0);
-                        const text = String(v.text ?? v.t ?? '');
-                        if (verseNum > 0 && text) {
-                            result.push({ book: bookKey, chapter: chNum, verse: verseNum, text });
-                        }
-                    }
-                }
-            }
-        }
-        return result;
-    }
-    function parseGetbibleV2Format(data) {
-        const result = [];
-        const books = Array.isArray(data?.books) ? data.books : [];
-        for (const book of books) {
-            const bookName = String(book?.name || '').trim();
-            const chapters = Array.isArray(book?.chapters) ? book.chapters : [];
-            if (!bookName)
-                continue;
-            for (const chapter of chapters) {
-                const chapterNum = Number(chapter?.chapter);
-                const verses = Array.isArray(chapter?.verses) ? chapter.verses : [];
-                if (!chapterNum)
-                    continue;
-                for (const verse of verses) {
-                    const verseNum = Number(verse?.verse);
-                    const text = String(verse?.text || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-                    if (verseNum > 0 && text) {
-                        result.push({ book: bookName, chapter: chapterNum, verse: verseNum, text });
-                    }
-                }
-            }
-        }
-        return result;
-    }
-    function downloadFile(url, onProgress) {
+    function downloadFile(url, onProgress, redirects = 0) {
+        const maximum = 25 * 1024 * 1024;
         return new Promise((resolve, reject) => {
-            https_1.default.get(url, (response) => {
-                if (response.statusCode === 301 || response.statusCode === 302) {
-                    const redirectUrl = response.headers.location;
-                    if (redirectUrl) {
-                        https_1.default.get(redirectUrl, (res2) => {
-                            const chunks = [];
-                            const total = parseInt(res2.headers['content-length'] || '0', 10);
-                            let downloaded = 0;
-                            res2.on('data', (chunk) => {
-                                chunks.push(chunk);
-                                downloaded += chunk.length;
-                                if (total > 0) {
-                                    onProgress(Math.round((downloaded / total) * 100));
-                                }
-                            });
-                            res2.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-                            res2.on('error', reject);
-                        }).on('error', reject);
+            const request = https_1.default.get(url, (response) => {
+                const status = response.statusCode || 0;
+                if ([301, 302, 303, 307, 308].includes(status)) {
+                    response.resume();
+                    if (redirects >= 3 || !response.headers.location) {
+                        reject(new Error('The Bible download redirected too many times.'));
                         return;
                     }
+                    try {
+                        const next = new URL(response.headers.location, url);
+                        const original = new URL(url);
+                        const allowed = next.hostname === original.hostname || (['api.getbible.net', 'getbible.net'].includes(original.hostname) && ['api.getbible.net', 'getbible.net'].includes(next.hostname));
+                        if (next.protocol !== 'https:' || !allowed || next.username || next.password)
+                            throw new Error('The Bible download redirected outside the approved host.');
+                        resolve(downloadFile(next.href, onProgress, redirects + 1));
+                    }
+                    catch (error) {
+                        reject(error);
+                    }
+                    return;
                 }
-                if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
-                    reject(new Error(`HTTP ${response.statusCode || 'error'} from ${url}`));
+                if (status < 200 || status >= 300) {
                     response.resume();
+                    reject(new Error(`HTTP ${status || 'error'} from ${url}`));
+                    return;
+                }
+                const total = Number(response.headers['content-length'] || 0);
+                if (total > maximum) {
+                    response.resume();
+                    reject(new Error('The Bible download exceeds the 25 MB safety limit.'));
                     return;
                 }
                 const chunks = [];
-                const total = parseInt(response.headers['content-length'] || '0', 10);
                 let downloaded = 0;
                 response.on('data', (chunk) => {
-                    chunks.push(chunk);
                     downloaded += chunk.length;
-                    if (total > 0) {
-                        onProgress(Math.round((downloaded / total) * 100));
+                    if (downloaded > maximum) {
+                        request.destroy(new Error('The Bible download exceeds the 25 MB safety limit.'));
+                        return;
                     }
+                    chunks.push(chunk);
+                    if (total > 0)
+                        onProgress(Math.min(95, Math.round((downloaded / total) * 100)));
                 });
                 response.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+                response.on('aborted', () => reject(new Error('The Bible download was interrupted.')));
                 response.on('error', reject);
-            }).on('error', reject);
+            });
+            request.setTimeout(30000, () => request.destroy(new Error('The Bible download timed out.')));
+            request.on('error', reject);
         });
     }
     // ── Existing Handlers ──────────────────────────────────────────────────────
@@ -908,9 +793,21 @@ function setupIPC() {
         return db_1.db.prepare('SELECT * FROM themes ORDER BY id').all();
     });
     electron_1.ipcMain.handle('themes.create', async (_ev, args) => {
-        return trackSharedEdit('Create theme', () => {
-            const info = db_1.db.prepare('INSERT INTO themes (name, background, text_style, backgroundImage, text_color, font_size) VALUES (?, ?, ?, ?, ?, ?)').run(args.name, args.bg, args.textStyle, args.backgroundImage || '', args.textColor || '#ffffff', args.fontSize || 42);
-            return { id: info.lastInsertRowid, ...args };
+        const name = String(args.name || '').trim().slice(0, 120);
+        if (!name)
+            throw new Error('Enter a template name.');
+        const settings = JSON.stringify({ ...args.settings, name });
+        if (Buffer.byteLength(settings, 'utf8') > 200000)
+            throw new Error('Theme settings exceed the 200 KB limit.');
+        return trackSharedEdit('Save theme', () => {
+            const existing = db_1.db.prepare('SELECT id FROM themes WHERE name = ? ORDER BY id DESC LIMIT 1').get(name);
+            const values = [args.bg, args.textStyle, args.backgroundImage || '', args.textColor || '#ffffff', args.fontSize || 42, settings];
+            if (existing) {
+                db_1.db.prepare('UPDATE themes SET background = ?, text_style = ?, backgroundImage = ?, text_color = ?, font_size = ?, settings_json = ? WHERE id = ?').run(...values, existing.id);
+                return { id: existing.id, ...args, name };
+            }
+            const info = db_1.db.prepare('INSERT INTO themes (name, background, text_style, backgroundImage, text_color, font_size, settings_json) VALUES (?, ?, ?, ?, ?, ?, ?)').run(name, ...values);
+            return { id: Number(info.lastInsertRowid), ...args, name };
         }, ['themes']);
     });
     electron_1.ipcMain.handle('media.getFolders', async () => {
@@ -946,8 +843,8 @@ function setupIPC() {
         const rows = db_1.db.prepare(sql).all(...params);
         return rows.map((row) => {
             try {
-                const stat = fs_1.default.statSync(String(row.path || ''));
-                return { ...row, missing: !stat.isFile(), fileSize: stat.size, modifiedAt: stat.mtimeMs };
+                const info = (0, mediaPaths_1.mediaFileInfo)(String(row.path || ''));
+                return { ...row, missing: !info.exists, fileSize: info.size, modifiedAt: info.modifiedAt };
             }
             catch {
                 return { ...row, missing: true, fileSize: 0, modifiedAt: null };
@@ -992,8 +889,7 @@ function setupIPC() {
     });
     electron_1.ipcMain.handle('media.getAssetInfo', async (_ev, filePath) => {
         try {
-            const info = fs_1.default.statSync(filePath);
-            return { exists: info.isFile(), size: info.size, modifiedAt: info.mtimeMs };
+            return (0, mediaPaths_1.mediaFileInfo)(filePath);
         }
         catch {
             return { exists: false, size: 0, modifiedAt: null };
@@ -1118,6 +1014,10 @@ function setupIPC() {
             target.show();
         else if (action === 'toggle-fullscreen')
             target.setFullScreen(!target.isFullScreen());
+        else if (action === 'fullscreen')
+            target.setFullScreen(true);
+        else if (action === 'windowed')
+            target.setFullScreen(false);
         else if (action === 'resize' && payload.bounds?.width && payload.bounds?.height) {
             const [x, y] = target.getPosition();
             target.setBounds({
@@ -1169,25 +1069,55 @@ function setupIPC() {
             // ignore if sync server isn't running
         }
     });
+    electron_1.ipcMain.on('output-ready', (event, rawOutId) => {
+        const outId = Number(rawOutId);
+        const target = (0, windowManager_1.getOutputWindows)().get(outId);
+        if (!target || target.isDestroyed() || target.webContents.id !== event?.sender?.id)
+            return;
+        let cached = outputStateCache.get(outId);
+        if (!cached) {
+            const source = latestAudienceState || [...outputStateCache.values()].reverse().find((item) => item?.role !== 'stage' && item?.slideTitle && item.slideTitle !== 'Idle');
+            const config = (0, presentationRepository_1.getOutputConfigs)().find((item) => item.id === outId);
+            const role = config?.role === 'stage' ? 'stage' : config?.role === 'key-fill' ? 'key-fill' : 'audience';
+            cached = source ? { ...source, role, geometry: { aspectRatio: config?.aspectRatio || '16:9', overscanPercent: config?.overscanPercent || 0, resolution: config?.resolution || '1920x1080' } } : { slideTitle: 'Idle', role };
+            if (role === 'stage' && source) {
+                const passage = source.scene?.metadata?.generatedBy === 'scripture' ? source.scene.layers?.flatMap((layer) => layer.elements || []).filter((element) => element.type === 'scripture' && element.name !== 'Reference').map((element) => String(element.content?.text || '')).join('\n') : '';
+                cached.stage = source.stage || { currentText: passage ? `${source.slideTitle || ''}\n${passage}` : source.slideTitle || '' };
+            }
+            if (role !== 'stage') {
+                delete cached.stage;
+                delete cached.stageLayout;
+            }
+        }
+        const state = overrideAction === 'BLACK' ? { ...cached, mode: 'black' } : overrideAction === 'LOGO' ? { ...cached, mode: 'logo', slideTitle: 'Church Logo' } : cached;
+        target.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() });
+    });
     // State updates to outputs (operator can push a new slide state)
     electron_1.ipcMain.on('output-set-state', (_ev, payload) => {
-        const windows = (0, windowManager_1.getOutputWindows)();
-        const target = windows.get(payload.outId);
-        outputStateCache.set(payload.outId, payload.state);
-        if (lockedOutputIds.has(payload.outId))
+        if (!payload || !Number.isSafeInteger(Number(payload.outId)) || !payload.state)
             return;
-        (0, windowManager_1.markOutputStateSent)(payload.outId);
+        const outId = Number(payload.outId);
+        const windows = (0, windowManager_1.getOutputWindows)();
+        const target = windows.get(outId);
+        if (target && !target.isDestroyed() && target.webContents.id === _ev?.sender?.id)
+            return;
+        outputStateCache.set(outId, payload.state);
+        if (payload.state.role !== 'stage' && payload.state.slideTitle && payload.state.slideTitle !== 'Idle')
+            latestAudienceState = payload.state;
+        if (lockedOutputIds.has(outId))
+            return;
+        (0, windowManager_1.markOutputStateSent)(outId);
         const state = overrideAction === 'BLACK'
             ? { ...payload.state, mode: 'black' }
             : overrideAction === 'LOGO'
                 ? { ...payload.state, mode: 'logo', slideTitle: 'Church Logo' }
                 : payload.state;
         if (target && !target.isDestroyed()) {
-            (0, osc_1.sendOscOutputFeedback)(payload.outId, state);
-            target.webContents.send('output-state', { outputId: payload.outId, state, sentAt: Date.now() });
+            (0, osc_1.sendOscOutputFeedback)(outId, state);
+            target.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() });
         }
         try {
-            (0, sync_1.broadcastState)({ outId: payload.outId, state });
+            (0, sync_1.broadcastState)({ outId, state });
         }
         catch {
             // ignore if sync server isn't running
@@ -1267,6 +1197,7 @@ function registerBibleHandlers() {
             const bibleId = await (0, osisLoader_1.importOsisBibleFromFile)(translationCode, language, filePath, (percent) => {
                 event.sender.send('bible-import-progress', { translationCode, progress: percent });
             });
+            (0, liveScripture_1.invalidateScriptureMatcher)(Number(bibleId));
             return bibleId;
         }
         catch (err) {
@@ -1296,6 +1227,8 @@ function registerBibleHandlers() {
                         progress,
                     });
                 });
+                if (result?.bibleId)
+                    (0, liveScripture_1.invalidateScriptureMatcher)(Number(result.bibleId));
                 results.push(result);
             }
             catch (error) {
@@ -1322,23 +1255,38 @@ function registerBibleHandlers() {
             const bibleId = await (0, easyWorshipBibleLoader_1.importEasyWorshipBibleFromFile)(translationCode, language, filePath, (percent) => {
                 event.sender.send('bible-import-progress', { translationCode, progress: percent });
             });
+            (0, liveScripture_1.invalidateScriptureMatcher)(Number(bibleId));
             return bibleId;
         }
         catch (err) {
             return { error: err.message };
         }
     });
+    electron_1.ipcMain.handle('bibles.matchScripture', async (event, args) => {
+        (0, liveScripture_1.assertSpeechOperator)(event, operatorWindow);
+        return (0, liveScripture_1.matchScripture)(args?.text, Number(args?.translationId));
+    });
+    electron_1.ipcMain.handle('speech.status', async (event, endpoint) => { (0, liveScripture_1.assertSpeechOperator)(event, operatorWindow); return (0, liveScripture_1.speechStatus)(endpoint); });
+    electron_1.ipcMain.handle('speech.setup', async (event) => { (0, liveScripture_1.assertSpeechOperator)(event, operatorWindow); return (0, liveScripture_1.setupSpeechEngine)(); });
+    electron_1.ipcMain.handle('speech.start', async (event, endpoint) => { (0, liveScripture_1.assertSpeechOperator)(event, operatorWindow); return (0, liveScripture_1.startSpeechEngine)(endpoint); });
+    electron_1.ipcMain.handle('speech.stop', async (event) => { (0, liveScripture_1.assertSpeechOperator)(event, operatorWindow); return (0, liveScripture_1.stopSpeechEngine)(); });
+    electron_1.ipcMain.handle('speech.transcribe', async (event, args) => { (0, liveScripture_1.assertSpeechOperator)(event, operatorWindow); return (0, liveScripture_1.transcribeSpeech)(args); });
+    electron_1.ipcMain.handle('speech.notes.list', async (event, projectId) => { (0, liveScripture_1.assertSpeechOperator)(event, operatorWindow); return (0, liveScripture_1.listLiveNotes)(Number(projectId)); });
+    electron_1.ipcMain.handle('speech.notes.get', async (event, id) => { (0, liveScripture_1.assertSpeechOperator)(event, operatorWindow); return (0, liveScripture_1.getLiveNotes)(id); });
+    electron_1.ipcMain.handle('speech.notes.save', async (event, payload) => { (0, liveScripture_1.assertSpeechOperator)(event, operatorWindow); return (0, liveScripture_1.saveLiveNotes)(payload); });
+    electron_1.ipcMain.handle('speech.notes.delete', async (event, id) => { (0, liveScripture_1.assertSpeechOperator)(event, operatorWindow); return (0, liveScripture_1.deleteLiveNotes)(id); });
+    electron_1.ipcMain.handle('speech.notes.export', async (event, args) => { (0, liveScripture_1.assertSpeechOperator)(event, operatorWindow); return (0, liveScripture_1.exportLiveNotes)(args.session, args.format); });
     electron_1.ipcMain.handle('bibles.listTranslations', async () => {
         try {
-            const rows = db_1.db.prepare('SELECT id, translation AS code, COALESCE(NULLIF(name, \'\'), translation) AS name, language FROM bibles ORDER BY id').all();
+            const rows = db_1.db.prepare("SELECT b.id, b.translation AS code, COALESCE(NULLIF(b.name, ''), b.translation) AS name, b.language, (SELECT COUNT(*) FROM verses v WHERE v.bible_id = b.id) AS verseCount FROM bibles b ORDER BY verseCount DESC, b.id").all();
             const seen = new Set();
             return rows.filter((row) => {
                 const key = String(row.code || '').trim().toUpperCase();
-                if (!key || seen.has(key))
+                if (!key || Number(row.verseCount || 0) <= 0 || seen.has(key))
                     return false;
                 seen.add(key);
                 return true;
-            }).map((r) => ({ id: r.id, code: r.code, name: r.name || r.code, language: r.language || 'en' }));
+            }).map((r) => ({ id: r.id, code: r.code, name: r.name || r.code, language: r.language || 'en', verseCount: Number(r.verseCount || 0) }));
         }
         catch {
             return [];
@@ -1469,10 +1417,10 @@ function registerBibleHandlers() {
     electron_1.ipcMain.handle('bibles.getVerses', async (_ev, args) => {
         const { book, chapter, translationId } = args;
         try {
-            let sql = 'SELECT verse, text FROM verses WHERE book = ? AND chapter = ? ORDER BY verse';
+            let sql = 'SELECT book, chapter, verse, text FROM verses WHERE book = ? AND chapter = ? ORDER BY verse';
             const params = [book, chapter];
             if (translationId) {
-                sql = 'SELECT v.verse, v.text FROM verses v WHERE v.bible_id = ? AND v.book = ? AND v.chapter = ? ORDER BY v.verse';
+                sql = 'SELECT v.book, v.chapter, v.verse, v.text FROM verses v WHERE v.bible_id = ? AND v.book = ? AND v.chapter = ? ORDER BY v.verse';
                 params.unshift(translationId);
             }
             return db_1.db.prepare(sql).all(...params);
@@ -1482,74 +1430,11 @@ function registerBibleHandlers() {
         }
     });
     electron_1.ipcMain.handle('bibles.search', async (_ev, args) => {
-        const { query, translationId } = args;
-        if (!query || !query.trim())
-            return [];
-        const terms = query
-            .trim()
-            .replace(/["']/g, '')
-            .split(/\s+/)
-            .map((term) => term.trim())
-            .filter(Boolean);
-        if (!terms.length)
-            return [];
-        const ftsTerms = terms
-            .map((term) => term.replace(/[^a-z0-9_]/gi, ''))
-            .filter(Boolean);
         try {
-            if (ftsTerms.length) {
-                const matchQuery = ftsTerms.map((term) => `${term}*`).join(' AND ');
-                let sql = `
-          SELECT v.book, v.chapter, v.verse, v.text
-          FROM verses v
-          JOIN verses_fts f ON v.id = f.rowid
-          WHERE f.text MATCH ?
-          ORDER BY v.book, v.chapter, v.verse
-          LIMIT 100
-        `;
-                const params = [matchQuery];
-                if (translationId) {
-                    sql = `
-            SELECT v.book, v.chapter, v.verse, v.text
-            FROM verses v
-            JOIN verses_fts f ON v.id = f.rowid
-            WHERE v.bible_id = ? AND f.text MATCH ?
-            ORDER BY v.book, v.chapter, v.verse
-            LIMIT 100
-          `;
-                    params.unshift(translationId);
-                }
-                const ftsResults = db_1.db.prepare(sql).all(...params);
-                if (ftsResults.length)
-                    return ftsResults;
-            }
+            return (0, bibleSearch_1.searchBibleVerses)(db_1.db, String(args?.query || ''), args?.translationId);
         }
-        catch (e) {
-            console.error('Bible search FTS5 failed, falling back to partial text search:', e);
-        }
-        try {
-            const likeConditions = terms.map(() => 'LOWER(v.text) LIKE ?').join(' AND ');
-            let sql = `
-        SELECT v.book, v.chapter, v.verse, v.text
-        FROM verses v
-        WHERE ${likeConditions}
-        ORDER BY v.book, v.chapter, v.verse
-        LIMIT 100
-      `;
-            const params = terms.map((term) => `%${term.toLowerCase()}%`);
-            if (translationId) {
-                sql = `
-          SELECT v.book, v.chapter, v.verse, v.text
-          FROM verses v
-          WHERE v.bible_id = ? AND ${likeConditions}
-          ORDER BY v.book, v.chapter, v.verse
-          LIMIT 100
-        `;
-                params.unshift(translationId);
-            }
-            return db_1.db.prepare(sql).all(...params);
-        }
-        catch {
+        catch (error) {
+            console.error('Bible search failed:', error);
             return [];
         }
     });

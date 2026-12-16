@@ -3,21 +3,27 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.OutputView = exports.SceneRenderer = exports.SceneShapeFill = exports.SceneVideoElement = exports.DynamicText = void 0;
+exports.OutputView = exports.SceneRenderer = exports.SceneShapeFill = exports.SceneVideoElement = exports.DynamicText = exports.PresentationBackground = void 0;
 const jsx_runtime_1 = require("react/jsx-runtime");
 const react_1 = __importDefault(require("react"));
 const store_1 = require("../store");
+const browserOutput_1 = require("../services/browserOutput");
 const RichText_1 = require("./RichText");
 const presentation_1 = require("../../../shared/presentation");
-const toFileUrl = (input) => {
-    if (!input)
-        return null;
-    if (input.startsWith('http://') || input.startsWith('https://') || input.startsWith('file://'))
-        return input;
-    const normalized = input.replace(/\\/g, '/');
-    const absolutePath = normalized.startsWith('/') ? normalized : `/${normalized}`;
-    return encodeURI(`file://${absolutePath}`);
+const toFileUrl = (input) => (0, presentation_1.presentationAssetUrl)(input) || null;
+const PresentationBackground = ({ source, type, gradient, opacity = 100, blur = 0, style, video = true, poster }) => {
+    const url = toFileUrl(source);
+    const mediaType = (0, presentation_1.presentationMediaType)(source, type) || 'image';
+    const common = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: Math.max(0, Math.min(100, opacity)) / 100, filter: blur > 0 ? `blur(${blur}px)` : undefined, pointerEvents: 'none', ...style };
+    if (!url)
+        return gradient ? (0, jsx_runtime_1.jsx)("div", { "aria-hidden": "true", style: { ...common, background: gradient } }) : null;
+    if (mediaType === 'video' && video)
+        return (0, jsx_runtime_1.jsx)("video", { "data-testid": "presentation-background-video", src: url, poster: toFileUrl(poster) || undefined, autoPlay: true, loop: true, muted: true, playsInline: true, style: common });
+    if (mediaType === 'video')
+        return (0, jsx_runtime_1.jsx)("video", { "data-testid": "presentation-background-video", src: url, poster: toFileUrl(poster) || undefined, muted: true, playsInline: true, preload: "metadata", style: common });
+    return (0, jsx_runtime_1.jsx)("img", { "data-testid": "presentation-background-image", src: url, alt: "", style: common });
 };
+exports.PresentationBackground = PresentationBackground;
 const elementText = (element) => String(element.content.text ?? '');
 const elementString = (element, name, fallback = '') => String(element.content[name] ?? fallback);
 const elementNumber = (element, name, fallback) => Number(element.content[name] ?? fallback);
@@ -43,7 +49,7 @@ const DynamicText = ({ value }) => {
             return date.toLocaleDateString();
         return date.toLocaleString();
     });
-    return (0, jsx_runtime_1.jsx)(jsx_runtime_1.Fragment, { children: rendered });
+    return (0, RichText_1.hasRichTextMarkup)(rendered) ? (0, jsx_runtime_1.jsx)(RichText_1.RichText, { value: rendered }) : (0, jsx_runtime_1.jsx)(jsx_runtime_1.Fragment, { children: rendered });
 };
 exports.DynamicText = DynamicText;
 const SceneVideoElement = ({ element, style, audioGain = 1 }) => {
@@ -186,7 +192,7 @@ const SceneVideoElement = ({ element, style, audioGain = 1 }) => {
         ...(countdownPosition.endsWith('left') ? { left: '4%' } : { right: '4%' }),
     };
     const { filter: mediaFilter, ...wrapperStyle } = style;
-    return (0, jsx_runtime_1.jsxs)("div", { style: { ...wrapperStyle, position: style.position === 'absolute' ? 'absolute' : 'relative' }, children: [(0, jsx_runtime_1.jsx)("video", { ref: videoRef, src: toFileUrl(source) || source, autoPlay: true, loop: loop && !hasMarkers && fadeOutMs === 0, muted: muted, playsInline: true, onLoadedMetadata: (event) => {
+    return (0, jsx_runtime_1.jsxs)("div", { style: { ...wrapperStyle, position: style.position === 'absolute' ? 'absolute' : 'relative' }, children: [(0, jsx_runtime_1.jsx)("video", { ref: videoRef, src: toFileUrl(source) || source, poster: toFileUrl(elementString(element, 'poster')) || undefined, autoPlay: true, loop: loop && !hasMarkers && fadeOutMs === 0, muted: muted, playsInline: true, onLoadedMetadata: (event) => {
                     seekToStart(event.currentTarget, true);
                     updateRemainingTime(event.currentTarget);
                 }, onTimeUpdate: handleTimeUpdate, onSeeked: (event) => updateRemainingTime(event.currentTarget), onEnded: (event) => {
@@ -335,7 +341,8 @@ const SceneCanvas = ({ scene, look, background, backgroundImage, style, scaleX =
         return 'slide_content';
     };
     const showBackgroundImage = !look?.layers || look.layers.includes('background');
-    return (0, jsx_runtime_1.jsxs)("div", { style: { ...style, background }, children: [showBackgroundImage && backgroundImage && (0, jsx_runtime_1.jsx)("img", { src: backgroundImage, alt: "", style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' } }), scene.layers.map((layer, layerIndex) => layer.visible && (!look?.sceneLayers || look.sceneLayers.includes(layer.name)) ? (0, jsx_runtime_1.jsx)("div", { style: { position: 'absolute', inset: 0, opacity: layer.opacity, mixBlendMode: layer.blendMode }, children: layer.elements.map((element, elementIndex) => {
+    const theme = scene.theme || {};
+    return (0, jsx_runtime_1.jsxs)("div", { style: { ...style, background }, children: [showBackgroundImage && (0, jsx_runtime_1.jsx)(exports.PresentationBackground, { source: backgroundImage || undefined, type: theme.backgroundType, gradient: typeof theme.gradient === 'string' ? theme.gradient : undefined, opacity: typeof theme.opacity === 'number' ? theme.opacity : 100, blur: typeof theme.blur === 'number' ? theme.blur : 0, poster: typeof theme.poster === 'string' ? theme.poster : undefined }), scene.layers.map((layer, layerIndex) => layer.visible && (!look?.sceneLayers || look.sceneLayers.includes(layer.name)) ? (0, jsx_runtime_1.jsx)("div", { style: { position: 'absolute', inset: 0, opacity: layer.opacity, mixBlendMode: layer.blendMode }, children: layer.elements.map((element, elementIndex) => {
                     if (!element.visible || (element.type === 'audio' && !playAudio) || (look?.layers && !look.layers.includes(elementCategory(layer.name, element.type))))
                         return null;
                     const elementAudioGain = playAudio ? outputAudioGain(audioMix, element.content.audioBus) : 0;
@@ -366,7 +373,12 @@ const SceneCanvas = ({ scene, look, background, backgroundImage, style, scaleX =
                         return (0, jsx_runtime_1.jsx)(SceneAudioElement, { element: element, style: base, audioGain: elementAudioGain }, element.id ?? elementIndex);
                     if (element.type === 'shape')
                         return (0, jsx_runtime_1.jsx)("div", { style: { ...base, borderRadius: elementNumber(element, 'borderRadius', 0) }, children: (0, jsx_runtime_1.jsx)(exports.SceneShapeFill, { content: element.content }) }, element.id ?? elementIndex);
-                    return (0, jsx_runtime_1.jsx)("div", { style: { ...base, display: 'flex', alignItems: 'center', justifyContent: elementString(element, 'align', 'center') === 'left' ? 'flex-start' : elementString(element, 'align', 'center') === 'right' ? 'flex-end' : 'center', color: elementString(element, 'color', '#fff'), fontFamily: elementString(element, 'fontFamily', 'Manrope'), fontSize: mappedFontSize, fontWeight: elementNumber(element, 'fontWeight', 700), textAlign: elementString(element, 'align', 'center'), lineHeight: 1.18, textShadow: '0 2px 8px rgba(0,0,0,.55)', whiteSpace: 'pre-wrap' }, children: (0, jsx_runtime_1.jsx)(exports.DynamicText, { value: elementText(element) }) }, element.id ?? elementIndex);
+                    const textStyle = { ...base, display: 'flex', alignItems: 'center', justifyContent: elementString(element, 'align', 'center') === 'left' ? 'flex-start' : elementString(element, 'align', 'center') === 'right' ? 'flex-end' : 'center', color: elementString(element, 'color', '#fff'), fontFamily: elementString(element, 'fontFamily', 'Manrope'), fontSize: mappedFontSize, fontWeight: elementNumber(element, 'fontWeight', 700), textAlign: elementString(element, 'align', 'center'), lineHeight: 1.18, textShadow: '0 2px 8px rgba(0,0,0,.55)', whiteSpace: 'pre-wrap' };
+                    if (element.content.fitText === true) {
+                        const { fontSize: _size, ...fitStyle } = textStyle;
+                        return (0, jsx_runtime_1.jsx)(RichText_1.FitText, { value: elementText(element), baseFontSize: fontSize, minFontSize: 12, fontFamily: elementString(element, 'fontFamily', 'Manrope'), fontWeight: elementNumber(element, 'fontWeight', 700), textAlign: elementString(element, 'align', 'center'), verticalAlign: elementString(element, 'verticalAlign', 'center'), textBoxWidth: 100, textBoxHeight: 100, style: fitStyle, sceneElement: element }, element.id ?? elementIndex);
+                    }
+                    return (0, jsx_runtime_1.jsx)("div", { style: textStyle, children: (0, jsx_runtime_1.jsx)(exports.DynamicText, { value: elementText(element) }) }, element.id ?? elementIndex);
                 }) }, layer.id ?? layerIndex) : null)] });
 };
 const normalizeSliceRect = (rect) => {
@@ -388,8 +400,9 @@ const SceneRenderer = ({ scene, mode, logoImage, look, showSafeAreaGuide = false
         return (0, jsx_runtime_1.jsx)("div", { "data-testid": "black-mode", style: { position: 'absolute', inset: 0, zIndex: 20, background: '#000', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 72, fontWeight: 700 }, children: "BLACK" });
     if (mode === 'logo')
         return (0, jsx_runtime_1.jsx)("div", { style: { position: 'absolute', inset: 0, zIndex: 20, background: '#000', display: 'grid', placeItems: 'center' }, children: logoImage ? (0, jsx_runtime_1.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: '60%', maxHeight: '60%', objectFit: 'contain' } }) : (0, jsx_runtime_1.jsx)("span", { style: { color: '#fff', fontSize: 72, fontWeight: 700 }, children: "Church Logo" }) });
-    const bg = keyFill ? 'transparent' : look?.background || (typeof scene.theme?.bg === 'string' ? scene.theme.bg : '#000');
-    const backgroundImage = !keyFill && typeof scene.theme?.backgroundImage === 'string' ? toFileUrl(scene.theme.backgroundImage) : null;
+    const lookBackground = typeof look?.background === 'string' && (look.backgroundOverride === true || (look.backgroundOverride !== false && look.background.toLowerCase() !== '#111111')) ? look.background : undefined;
+    const bg = keyFill ? 'transparent' : lookBackground || (typeof scene.theme?.bg === 'string' ? scene.theme.bg : look?.background || '#000');
+    const backgroundImage = !keyFill && typeof scene.theme?.backgroundImage === 'string' ? scene.theme.backgroundImage : null;
     const sceneLook = keyFill && look?.layers ? { ...look, layers: look.layers.filter((layer) => layer !== 'background') } : look;
     const transition = scene.transition?.type;
     const transitionMs = Math.max(50, Math.min(5000, scene.transition?.durationMs || 350));
@@ -433,7 +446,7 @@ const SceneRenderer = ({ scene, mode, logoImage, look, showSafeAreaGuide = false
     const slices = Array.isArray(look?.slices)
         ? look.slices.filter((slice) => Boolean(slice && typeof slice === 'object')).slice(0, 16).map(normalizeOutputSlice)
         : [];
-    return (0, jsx_runtime_1.jsxs)("div", { "data-testid": "scene-output", style: { position: 'absolute', inset: 0, overflow: 'hidden', background: bg, animation: entranceAnimation }, children: [(0, jsx_runtime_1.jsx)("div", { style: mappedViewport, children: slices.length ? slices.map((slice, index) => {
+    return (0, jsx_runtime_1.jsxs)("div", { "data-testid": "scene-output", style: { position: 'absolute', inset: 0, overflow: 'hidden', background: bg, animation: entranceAnimation, containerType: 'size' }, children: [(0, jsx_runtime_1.jsx)("div", { style: mappedViewport, children: slices.length ? slices.map((slice, index) => {
                     const source = slice.sourceRect;
                     const target = slice.targetRect;
                     return (0, jsx_runtime_1.jsx)("div", { style: { position: 'absolute', left: `${target.x}%`, top: `${target.y}%`, width: `${target.width}%`, height: `${target.height}%`, overflow: 'hidden' }, children: (0, jsx_runtime_1.jsx)(SceneCanvas, { scene: scene, look: sceneLook, background: bg, backgroundImage: backgroundImage, scaleX: 100 / source.width, scaleY: 100 / source.height, playAudio: playAudio && index === 0, audioMix: look?.audio, style: { position: 'absolute', left: `${-source.x / source.width * 100}%`, top: `${-source.y / source.height * 100}%`, width: `${100 / source.width * 100}%`, height: `${100 / source.height * 100}%` } }) }, `${slice.id}-${index}`);
@@ -447,7 +460,7 @@ const StageOutput = ({ state, outId, logoImage }) => {
         return () => window.clearInterval(timer);
     }, []);
     if (state.mode === 'black')
-        return (0, jsx_runtime_1.jsx)("div", { style: { position: 'fixed', inset: 0, background: '#000' } });
+        return (0, jsx_runtime_1.jsx)("div", { "data-testid": "black-mode", style: { position: 'fixed', inset: 0, background: '#000' } });
     if (state.mode === 'logo')
         return (0, jsx_runtime_1.jsx)("div", { style: { position: 'fixed', inset: 0, background: '#05080e', display: 'grid', placeItems: 'center' }, children: logoImage ? (0, jsx_runtime_1.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: '45%', maxHeight: '45%', objectFit: 'contain' } }) : (0, jsx_runtime_1.jsx)("strong", { style: { color: '#fff', fontSize: '6vh' }, children: "Church Logo" }) });
     const layout = state.stageLayout || presentation_1.DEFAULT_STAGE_LAYOUT;
@@ -463,7 +476,7 @@ const StageOutput = ({ state, outId, logoImage }) => {
             : null;
     const timerPrefix = stageTimer?.mode === 'elapsed' ? 'ELAPSED' : stageTimer?.label || 'TIMER';
     const clock = new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    return (0, jsx_runtime_1.jsxs)("div", { "data-testid": "stage-output", style: { position: 'fixed', inset: 0, display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gap: '1.5vh', padding: '2vh 2vw', background: '#101827', color: '#f1f5fb', fontFamily: 'Manrope, sans-serif', overflow: 'hidden' }, children: [(0, jsx_runtime_1.jsxs)("header", { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,.16)', paddingBottom: '1vh' }, children: [(0, jsx_runtime_1.jsxs)("div", { children: [(0, jsx_runtime_1.jsx)("strong", { style: { fontSize: `${2.2 * scale}vh`, letterSpacing: '.12em' }, children: "STAGE DISPLAY" }), (0, jsx_runtime_1.jsxs)("span", { style: { marginLeft: 18, color: '#aebbd0', fontSize: `${1.7 * scale}vh` }, children: ["Output ", outId, " ", state.stage?.progress ? `· Cue ${state.stage.progress.current} of ${state.stage.progress.total}` : ''] })] }), (0, jsx_runtime_1.jsxs)("div", { style: { display: 'flex', gap: '2vw', alignItems: 'center', color: '#b9c7da', fontSize: `${2 * scale}vh` }, children: [layout.showClock && (0, jsx_runtime_1.jsx)("span", { children: clock }), layout.showTimer && timerSeconds !== null && (0, jsx_runtime_1.jsxs)("strong", { style: { color: timerPrefix === 'ELAPSED' ? '#9aaaff' : timerSeconds <= 60 ? '#ffcf70' : '#9aaaff', fontVariantNumeric: 'tabular-nums' }, children: [timerPrefix, " \u00B7 ", Math.floor(timerSeconds / 60), ":", String(timerSeconds % 60).padStart(2, '0')] })] })] }), (0, jsx_runtime_1.jsxs)("main", { style: { display: 'grid', minHeight: 0, gridTemplateColumns: showCurrentPanel && (layout.showNext || layout.showNotes) ? 'minmax(0, 2fr) minmax(280px, 1fr)' : 'minmax(0, 1fr)', gap: '1.5vw' }, children: [showCurrentPanel && (0, jsx_runtime_1.jsxs)("section", { style: { display: 'grid', gridTemplateRows: stageChords ? layout.showCurrent ? 'auto auto minmax(0,1fr)' : 'auto' : 'auto minmax(0,1fr)', minHeight: 0, padding: '2vh 2vw', borderRadius: 12, background: '#172338', overflow: 'hidden' }, children: [layout.showCurrent && (0, jsx_runtime_1.jsxs)("span", { style: { color: '#91a9ce', fontSize: `${1.5 * scale}vh`, letterSpacing: '.14em' }, children: ["CURRENT \u00B7 ", state.slideTitle || 'LIVE'] }), stageChords && (0, jsx_runtime_1.jsxs)("div", { "aria-label": "Song chords", style: { display: 'flex', alignItems: 'baseline', gap: '1vw', padding: '1vh 0', color: '#c9d3ff', fontSize: `${2.6 * scale}vh`, fontWeight: 700, letterSpacing: '.035em', whiteSpace: 'pre-wrap' }, children: [(0, jsx_runtime_1.jsx)("span", { style: { color: '#879ad1', fontSize: `${1.3 * scale}vh`, letterSpacing: '.12em' }, children: "CHORDS" }), (0, jsx_runtime_1.jsx)("strong", { children: stageChords })] }), layout.showCurrent && (0, jsx_runtime_1.jsx)("div", { style: { position: 'relative', minHeight: 0, display: 'grid', placeItems: 'center', overflow: 'hidden', fontSize: `${5 * scale}vh`, fontWeight: 700, lineHeight: 1.28, textAlign: 'center', whiteSpace: 'pre-wrap' }, children: state.scene ? (0, jsx_runtime_1.jsx)(exports.SceneRenderer, { scene: state.scene }) : (0, jsx_runtime_1.jsx)("span", { children: currentText }) })] }), (layout.showNext || layout.showNotes) && (0, jsx_runtime_1.jsxs)("section", { style: { display: 'grid', gridTemplateRows: `${layout.showNext && layout.showNotes ? '1fr 1fr' : '1fr'}`, gap: '1.5vh', minHeight: 0 }, children: [layout.showNext && (0, jsx_runtime_1.jsxs)("div", { style: { padding: '2vh 1.5vw', borderRadius: 12, background: '#1d2b41', overflow: 'hidden' }, children: [(0, jsx_runtime_1.jsx)("span", { style: { color: '#91a9ce', fontSize: `${1.5 * scale}vh`, letterSpacing: '.14em' }, children: "NEXT" }), (0, jsx_runtime_1.jsx)("div", { style: { marginTop: '2vh', fontSize: `${3.2 * scale}vh`, fontWeight: 650, lineHeight: 1.25 }, children: state.stage?.nextText || 'No next cue' })] }), layout.showNotes && (0, jsx_runtime_1.jsxs)("div", { style: { padding: '2vh 1.5vw', borderRadius: 12, background: '#1d2b41', overflow: 'hidden' }, children: [(0, jsx_runtime_1.jsx)("span", { style: { color: '#91a9ce', fontSize: `${1.5 * scale}vh`, letterSpacing: '.14em' }, children: "NOTES" }), (0, jsx_runtime_1.jsx)("div", { style: { marginTop: '1.4vh', fontSize: `${2.4 * scale}vh`, lineHeight: 1.3, whiteSpace: 'pre-wrap' }, children: state.stage?.notes || 'No stage notes' }), layout.showMessage && state.stage?.message && (0, jsx_runtime_1.jsxs)("div", { style: { marginTop: '1.5vh', padding: '1vh 1vw', borderRadius: 8, background: 'rgba(255,190,65,.18)', color: '#ffcf70', fontSize: `${2.2 * scale}vh`, fontWeight: 700 }, children: ["STAGE MESSAGE \u00B7 ", state.stage.message] })] })] })] }), (0, jsx_runtime_1.jsxs)("footer", { style: { display: 'flex', justifyContent: 'space-between', color: '#91a9ce', fontSize: '1.6vh' }, children: [(0, jsx_runtime_1.jsx)("span", { children: state.stage?.progress ? `${Math.round(state.stage.progress.current / Math.max(1, state.stage.progress.total) * 100)}% through service` : 'Service progress' }), (0, jsx_runtime_1.jsx)("span", { children: "Stage only \u00B7 Not sent to audience" })] }), state.mode === 'fade-to-black' && (0, jsx_runtime_1.jsx)("div", { "aria-hidden": "true", className: "output-fade-to-black" })] });
+    return (0, jsx_runtime_1.jsxs)("div", { "data-testid": "stage-output", style: { position: 'fixed', inset: 0, display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gap: '1.5vh', padding: '2vh 2vw', background: '#101827', color: '#f1f5fb', fontFamily: 'Manrope, sans-serif', overflow: 'hidden' }, children: [!window.worship && typeof document !== 'undefined' && !document.fullscreenElement && (0, jsx_runtime_1.jsx)("button", { className: "browser-output-fullscreen", onClick: () => void document.documentElement.requestFullscreen?.().catch(() => undefined), children: "Fullscreen" }), (0, jsx_runtime_1.jsxs)("header", { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,.16)', paddingBottom: '1vh' }, children: [(0, jsx_runtime_1.jsxs)("div", { children: [(0, jsx_runtime_1.jsx)("strong", { style: { fontSize: `${2.2 * scale}vh`, letterSpacing: '.12em' }, children: "STAGE DISPLAY" }), (0, jsx_runtime_1.jsxs)("span", { style: { marginLeft: 18, color: '#aebbd0', fontSize: `${1.7 * scale}vh` }, children: ["Output ", outId, " ", state.stage?.progress ? `· Cue ${state.stage.progress.current} of ${state.stage.progress.total}` : ''] })] }), (0, jsx_runtime_1.jsxs)("div", { style: { display: 'flex', gap: '2vw', alignItems: 'center', color: '#b9c7da', fontSize: `${2 * scale}vh` }, children: [layout.showClock && (0, jsx_runtime_1.jsx)("span", { children: clock }), layout.showTimer && timerSeconds !== null && (0, jsx_runtime_1.jsxs)("strong", { style: { color: timerPrefix === 'ELAPSED' ? '#9aaaff' : timerSeconds <= 60 ? '#ffcf70' : '#9aaaff', fontVariantNumeric: 'tabular-nums' }, children: [timerPrefix, " \u00B7 ", Math.floor(timerSeconds / 60), ":", String(timerSeconds % 60).padStart(2, '0')] })] })] }), (0, jsx_runtime_1.jsxs)("main", { style: { display: 'grid', minHeight: 0, gridTemplateColumns: showCurrentPanel && (layout.showNext || layout.showNotes) ? 'minmax(0, 2fr) minmax(280px, 1fr)' : 'minmax(0, 1fr)', gap: '1.5vw' }, children: [showCurrentPanel && (0, jsx_runtime_1.jsxs)("section", { style: { display: 'grid', gridTemplateRows: stageChords ? layout.showCurrent ? 'auto auto minmax(0,1fr)' : 'auto' : 'auto minmax(0,1fr)', minHeight: 0, padding: '2vh 2vw', borderRadius: 12, background: '#172338', overflow: 'hidden' }, children: [layout.showCurrent && (0, jsx_runtime_1.jsxs)("span", { style: { color: '#91a9ce', fontSize: `${1.5 * scale}vh`, letterSpacing: '.14em' }, children: ["CURRENT \u00B7 ", state.slideTitle || 'LIVE'] }), stageChords && (0, jsx_runtime_1.jsxs)("div", { "aria-label": "Song chords", style: { display: 'flex', alignItems: 'baseline', gap: '1vw', padding: '1vh 0', color: '#c9d3ff', fontSize: `${2.6 * scale}vh`, fontWeight: 700, letterSpacing: '.035em', whiteSpace: 'pre-wrap' }, children: [(0, jsx_runtime_1.jsx)("span", { style: { color: '#879ad1', fontSize: `${1.3 * scale}vh`, letterSpacing: '.12em' }, children: "CHORDS" }), (0, jsx_runtime_1.jsx)("strong", { children: stageChords })] }), layout.showCurrent && (0, jsx_runtime_1.jsx)("div", { style: { position: 'relative', minHeight: 0, display: 'grid', placeItems: 'center', overflow: 'hidden', fontSize: `${5 * scale}vh`, fontWeight: 700, lineHeight: 1.28, textAlign: 'center', whiteSpace: 'pre-wrap' }, children: state.scene ? (0, jsx_runtime_1.jsx)(exports.SceneRenderer, { scene: state.scene }) : (0, jsx_runtime_1.jsx)("span", { children: currentText }) })] }), (layout.showNext || layout.showNotes) && (0, jsx_runtime_1.jsxs)("section", { style: { display: 'grid', gridTemplateRows: `${layout.showNext && layout.showNotes ? '1fr 1fr' : '1fr'}`, gap: '1.5vh', minHeight: 0 }, children: [layout.showNext && (0, jsx_runtime_1.jsxs)("div", { style: { padding: '2vh 1.5vw', borderRadius: 12, background: '#1d2b41', overflow: 'hidden' }, children: [(0, jsx_runtime_1.jsx)("span", { style: { color: '#91a9ce', fontSize: `${1.5 * scale}vh`, letterSpacing: '.14em' }, children: "NEXT" }), (0, jsx_runtime_1.jsx)("div", { style: { marginTop: '2vh', fontSize: `${3.2 * scale}vh`, fontWeight: 650, lineHeight: 1.25 }, children: state.stage?.nextText || 'No next cue' })] }), layout.showNotes && (0, jsx_runtime_1.jsxs)("div", { style: { padding: '2vh 1.5vw', borderRadius: 12, background: '#1d2b41', overflow: 'hidden' }, children: [(0, jsx_runtime_1.jsx)("span", { style: { color: '#91a9ce', fontSize: `${1.5 * scale}vh`, letterSpacing: '.14em' }, children: "NOTES" }), (0, jsx_runtime_1.jsx)("div", { style: { marginTop: '1.4vh', fontSize: `${2.4 * scale}vh`, lineHeight: 1.3, whiteSpace: 'pre-wrap' }, children: state.stage?.notes || 'No stage notes' }), layout.showMessage && state.stage?.message && (0, jsx_runtime_1.jsxs)("div", { style: { marginTop: '1.5vh', padding: '1vh 1vw', borderRadius: 8, background: 'rgba(255,190,65,.18)', color: '#ffcf70', fontSize: `${2.2 * scale}vh`, fontWeight: 700 }, children: ["STAGE MESSAGE \u00B7 ", state.stage.message] })] })] })] }), (0, jsx_runtime_1.jsxs)("footer", { style: { display: 'flex', justifyContent: 'space-between', color: '#91a9ce', fontSize: '1.6vh' }, children: [(0, jsx_runtime_1.jsx)("span", { children: state.stage?.progress ? `${Math.round(state.stage.progress.current / Math.max(1, state.stage.progress.total) * 100)}% through service` : 'Service progress' }), (0, jsx_runtime_1.jsx)("span", { children: "Stage only \u00B7 Not sent to audience" })] }), state.mode === 'fade-to-black' && (0, jsx_runtime_1.jsx)("div", { "aria-hidden": "true", className: "output-fade-to-black" })] });
 };
 const OutputView = ({ outId, logoImage }) => {
     const storedLook = (0, store_1.useStore)((state) => state.looks?.[outId]) || {};
@@ -475,44 +488,69 @@ const OutputView = ({ outId, logoImage }) => {
     const stateReceivedAtRef = react_1.default.useRef(null);
     const renderedLatencyRef = react_1.default.useRef(null);
     react_1.default.useEffect(() => {
-        if (window.worship?.outputs?.onOutputState) {
-            window.worship.outputs.onOutputState((payload) => {
-                if (payload?.outputId === outId && payload?.state) {
-                    stateSentAtRef.current = Number.isFinite(Number(payload.sentAt)) ? Number(payload.sentAt) : Date.now();
-                    stateReceivedAtRef.current = performance.now();
-                    setState(payload.state);
-                }
-            });
+        const api = window.worship?.outputs;
+        const local = !api && typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol);
+        const unsubscribe = [];
+        const applyState = (payload) => {
+            if (payload?.outputId === outId && payload?.state) {
+                stateSentAtRef.current = Number.isFinite(Number(payload.sentAt)) ? Number(payload.sentAt) : Date.now();
+                stateReceivedAtRef.current = performance.now();
+                setState(payload.state);
+            }
+        };
+        const onAction = (payload) => {
+            const action = payload?.action;
+            if (!action || (payload.outputId != null && payload.outputId !== outId))
+                return;
+            if (action.startsWith('MEDIA_')) {
+                onMedia({ action: action.slice(6).toLowerCase(), seconds: payload.seconds });
+                return;
+            }
+            if (action === 'BLACK') {
+                setState((prev) => ({ ...prev, mode: 'black' }));
+            }
+            else if (action === 'FADE_TO_BLACK') {
+                setState((prev) => ({ ...prev, mode: 'fade-to-black' }));
+            }
+            else if (action === 'LOGO') {
+                setState((prev) => ({ ...prev, mode: 'logo' }));
+            }
+            else if (action === 'CLEAR') {
+                setState((prev) => ({ ...prev, mode: undefined }));
+            }
+            else if (action === 'FULLSCREEN') {
+                if (document.fullscreenElement)
+                    void document.exitFullscreen?.().catch(() => undefined);
+                else
+                    void document.documentElement.requestFullscreen?.().catch(() => undefined);
+            }
+        };
+        const onMedia = (payload) => { pendingMediaActions.current.push(payload); setMediaActionVersion((version) => version + 1); };
+        if (typeof api?.onOutputState === 'function') {
+            const cleanup = api.onOutputState(applyState);
+            if (typeof cleanup === 'function')
+                unsubscribe.push(cleanup);
         }
-        if (window.worship?.outputs?.onOutputAction) {
-            window.worship.outputs.onOutputAction((payload) => {
-                const action = payload?.action;
-                if (!action)
-                    return;
-                if (action === 'BLACK') {
-                    setState((prev) => ({ ...prev, mode: 'black' }));
-                }
-                else if (action === 'FADE_TO_BLACK') {
-                    setState((prev) => ({ ...prev, mode: 'fade-to-black' }));
-                }
-                else if (action === 'LOGO') {
-                    setState((prev) => ({ ...prev, mode: 'logo' }));
-                }
-                else if (action === 'CLEAR') {
-                    setState((prev) => ({ ...prev, mode: undefined }));
-                }
-            });
+        if (typeof api?.onOutputAction === 'function') {
+            const cleanup = api.onOutputAction(onAction);
+            if (typeof cleanup === 'function')
+                unsubscribe.push(cleanup);
         }
-        if (window.worship?.outputs?.onOutputMediaAction) {
-            window.worship.outputs.onOutputMediaAction((payload) => {
-                pendingMediaActions.current.push(payload);
-                setMediaActionVersion((version) => version + 1);
-            });
+        if (typeof api?.onOutputMediaAction === 'function') {
+            const cleanup = api.onOutputMediaAction(onMedia);
+            if (typeof cleanup === 'function')
+                unsubscribe.push(cleanup);
         }
-        // Initialize
-        if (window.worship?.outputs?.setState) {
-            window.worship.outputs.setState(outId, { slideTitle: 'Idle' });
+        if (local) {
+            unsubscribe.push(browserOutput_1.browserOutputs.onState(applyState), browserOutput_1.browserOutputs.onAction(onAction));
+            const cached = browserOutput_1.browserOutputs.getState(outId);
+            if (cached)
+                applyState(cached);
+            browserOutput_1.browserOutputs.ready(outId);
         }
+        if (typeof api?.ready === 'function')
+            api.ready(outId);
+        return () => unsubscribe.forEach((cleanup) => cleanup());
     }, [outId]);
     react_1.default.useLayoutEffect(() => {
         const sentAt = stateSentAtRef.current;
@@ -592,8 +630,6 @@ const OutputView = ({ outId, logoImage }) => {
         });
     }, [mediaActionVersion, state.scene, state.mediaPath, state.mode]);
     const mode = state?.mode;
-    if (state.role === 'stage')
-        return (0, jsx_runtime_1.jsx)(StageOutput, { state: state, outId: outId, logoImage: logoImage });
     const keyFill = state.role === 'key-fill';
     const perOutLook = state.look || storedLook;
     const slide = state?.slideTitle ?? 'Idle';
@@ -620,8 +656,10 @@ const OutputView = ({ outId, logoImage }) => {
             videoRef.current.volume = fallbackAudioGain;
         }
     }, [mediaPlayback.playbackRate, state?.mediaPath, fallbackAudioGain]);
+    if (state.role === 'stage')
+        return (0, jsx_runtime_1.jsx)(StageOutput, { state: state, outId: outId, logoImage: logoImage });
     // Check if background is a video
-    const inferredType = state?.mediaType || (bgImage && (bgImage.endsWith('.mp4') || bgImage.endsWith('.mov') || bgImage.endsWith('.webm') || bgImage.endsWith('.mkv') || bgImage.endsWith('.avi') ? 'video' : 'image'));
+    const inferredType = (0, presentation_1.presentationMediaType)(bgImage, state?.mediaPath ? state?.mediaType : theme?.backgroundType) || 'image';
     const isVideo = inferredType === 'video';
     // Convert file path to file:// URL if needed
     const bgImageUrl = toFileUrl(bgImage);
@@ -665,17 +703,7 @@ const OutputView = ({ outId, logoImage }) => {
             justifyContent: 'center',
             position: 'relative',
             overflow: 'hidden'
-        }, children: [state.scene ? (0, jsx_runtime_1.jsx)(exports.SceneRenderer, { scene: state.scene, mode: mode, logoImage: logoImage, look: perOutLook, playAudio: true, keyFill: keyFill }, `${state.scene.id ?? 'scene'}-${state.scene.cueId ?? state.scene.title}`) : (0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [has('background') && bgImageUrl && !isVideo && ((0, jsx_runtime_1.jsx)("img", { src: bgImageUrl, alt: "", style: {
-                            position: 'absolute',
-                            top: 0,
-                            left: 0,
-                            width: '100%',
-                            height: '100%',
-                            objectFit: 'cover',
-                            zIndex: 0
-                        }, onError: (e) => {
-                            e.currentTarget.style.display = 'none';
-                        } })), has('media') && bgImageUrl && isVideo && ((0, jsx_runtime_1.jsx)("video", { ref: videoRef, src: bgImageUrl, autoPlay: true, loop: mediaPlayback.loop !== false, muted: mediaPlayback.muted !== false, playsInline: true, style: {
+        }, children: [!window.worship && typeof document !== 'undefined' && !document.fullscreenElement && (0, jsx_runtime_1.jsx)("button", { className: "browser-output-fullscreen", onClick: () => void document.documentElement.requestFullscreen?.().catch(() => undefined), children: "Fullscreen" }), state.scene ? (0, jsx_runtime_1.jsx)(exports.SceneRenderer, { scene: state.scene, mode: mode, logoImage: logoImage, look: perOutLook, playAudio: true, keyFill: keyFill }, `${state.scene.id ?? 'scene'}-${state.scene.cueId ?? state.scene.title}`) : (0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [has('background') && bgImageUrl && !isVideo && (0, jsx_runtime_1.jsx)(exports.PresentationBackground, { source: bgImageUrl, type: "image", gradient: theme?.gradient, opacity: theme?.opacity, blur: theme?.blur, style: { zIndex: 0 } }), has('background') && !bgImageUrl && theme?.gradient && (0, jsx_runtime_1.jsx)(exports.PresentationBackground, { gradient: theme.gradient, opacity: theme.opacity, blur: theme.blur, style: { zIndex: 0 } }), (state?.mediaPath ? has('media') : has('background')) && bgImageUrl && isVideo && ((0, jsx_runtime_1.jsx)("video", { ref: videoRef, src: bgImageUrl, autoPlay: true, loop: mediaPlayback.loop !== false, muted: mediaPlayback.muted !== false, playsInline: true, style: {
                             position: 'absolute',
                             top: 0,
                             left: 0,
@@ -703,10 +731,10 @@ const OutputView = ({ outId, logoImage }) => {
                             display: 'flex',
                             alignItems: verticalAlign === 'top' ? 'flex-start' : verticalAlign === 'bottom' ? 'flex-end' : 'center',
                             justifyContent: 'center',
-                            padding: '40px 60px',
+                            padding: 0,
                             maxWidth: '100%',
                             textShadow: '2px 2px 8px rgba(0,0,0,0.8)'
-                        }, children: mode === 'black' ? ((0, jsx_runtime_1.jsx)("div", { "data-testid": "black-mode", style: { fontSize: 72, fontWeight: 700 }, children: "BLACK" })) : mode === 'logo' ? (logoImage ? ((0, jsx_runtime_1.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: '60%', maxHeight: '60%', objectFit: 'contain', filter: 'drop-shadow(0 8px 24px rgba(0,0,0,0.35))' } })) : ((0, jsx_runtime_1.jsx)("div", { style: { fontSize: 72, fontWeight: 700 }, children: "Church Logo" }))) : ((0, jsx_runtime_1.jsx)(RichText_1.FitText, { value: slideContent, className: "output-fit", baseFontSize: fontSize, minFontSize: 12, lineHeight: 1.22, fontFamily: fontFamily, fontWeight: fontWeight, textAlign: textAlign, verticalAlign: verticalAlign, textBoxWidth: textBoxWidth, textBoxHeight: textBoxHeight, style: { color: textColor }, "aria-label": `Output ${outId} slide content` })) }), has('live_video') && ((0, jsx_runtime_1.jsxs)("div", { style: { position: 'absolute', right: 18, bottom: 18, zIndex: 5, width: 250, height: 140, borderRadius: 12, border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(5,8,15,0.72)', overflow: 'hidden', boxShadow: '0 10px 24px rgba(0,0,0,0.28)' }, children: [(0, jsx_runtime_1.jsx)("div", { style: { position: 'absolute', inset: 0, background: bgImageUrl && isVideo ? 'rgba(0,0,0,0.18)' : 'linear-gradient(135deg, rgba(63,81,181,0.22), rgba(0,0,0,0.45))' } }), (0, jsx_runtime_1.jsxs)("div", { style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 12, color: '#fff' }, children: [(0, jsx_runtime_1.jsxs)("div", { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#c8d0f0' }, children: [(0, jsx_runtime_1.jsx)("span", { children: "Live Feed" }), (0, jsx_runtime_1.jsx)("span", { style: { padding: '3px 7px', borderRadius: 999, background: 'rgba(255,255,255,0.12)' }, children: "On Air" })] }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: 18, fontWeight: 800, lineHeight: 1.1 }, children: liveVideoLabel }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: 11, color: '#c6cde8' }, children: bgImageUrl ? 'Media feed ready' : 'Camera input placeholder' })] }), bgImageUrl && isVideo && ((0, jsx_runtime_1.jsx)("video", { src: bgImageUrl, autoPlay: true, loop: mediaPlayback.loop !== false, muted: mediaPlayback.muted !== false, playsInline: true, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.35 } }))] }))] }), (0, jsx_runtime_1.jsx)(ProductionOverlayLayers, { state: state, look: perOutLook }), (0, jsx_runtime_1.jsxs)("div", { style: {
+                        }, children: mode === 'black' ? ((0, jsx_runtime_1.jsx)("div", { "data-testid": "black-mode", style: { fontSize: 72, fontWeight: 700 }, children: "BLACK" })) : mode === 'logo' ? (logoImage ? ((0, jsx_runtime_1.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: '60%', maxHeight: '60%', objectFit: 'contain', filter: 'drop-shadow(0 8px 24px rgba(0,0,0,0.35))' } })) : ((0, jsx_runtime_1.jsx)("div", { style: { fontSize: 72, fontWeight: 700 }, children: "Church Logo" }))) : ((0, jsx_runtime_1.jsx)(RichText_1.FitText, { value: slideContent, className: "output-fit", baseFontSize: fontSize, minFontSize: 12, lineHeight: 1.22, fontFamily: fontFamily, fontWeight: fontWeight, textAlign: textAlign, verticalAlign: verticalAlign, textBoxWidth: textBoxWidth, textBoxHeight: textBoxHeight, style: { color: textColor }, textBoxX: theme?.textBoxX, textBoxY: theme?.textBoxY, "aria-label": `Output ${outId} slide content` })) }), has('live_video') && ((0, jsx_runtime_1.jsxs)("div", { style: { position: 'absolute', right: 18, bottom: 18, zIndex: 5, width: 250, height: 140, borderRadius: 12, border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(5,8,15,0.72)', overflow: 'hidden', boxShadow: '0 10px 24px rgba(0,0,0,0.28)' }, children: [(0, jsx_runtime_1.jsx)("div", { style: { position: 'absolute', inset: 0, background: bgImageUrl && isVideo ? 'rgba(0,0,0,0.18)' : 'linear-gradient(135deg, rgba(63,81,181,0.22), rgba(0,0,0,0.45))' } }), (0, jsx_runtime_1.jsxs)("div", { style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 12, color: '#fff' }, children: [(0, jsx_runtime_1.jsxs)("div", { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#c8d0f0' }, children: [(0, jsx_runtime_1.jsx)("span", { children: "Live Feed" }), (0, jsx_runtime_1.jsx)("span", { style: { padding: '3px 7px', borderRadius: 999, background: 'rgba(255,255,255,0.12)' }, children: "On Air" })] }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: 18, fontWeight: 800, lineHeight: 1.1 }, children: liveVideoLabel }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: 11, color: '#c6cde8' }, children: bgImageUrl ? 'Media feed ready' : 'Camera input placeholder' })] }), bgImageUrl && isVideo && ((0, jsx_runtime_1.jsx)("video", { src: bgImageUrl, autoPlay: true, loop: mediaPlayback.loop !== false, muted: mediaPlayback.muted !== false, playsInline: true, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.35 } }))] }))] }), (0, jsx_runtime_1.jsx)(ProductionOverlayLayers, { state: state, look: perOutLook }), (0, jsx_runtime_1.jsxs)("div", { style: {
                     position: 'absolute',
                     top: 8,
                     left: 12,

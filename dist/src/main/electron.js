@@ -10,6 +10,8 @@ const db_1 = require("./db");
 const ipc_1 = require("./ipc");
 const windowManager_1 = require("./windowManager");
 const osc_1 = require("./osc");
+const liveScripture_1 = require("./liveScripture");
+const presentationRepository_1 = require("./presentationRepository");
 let mainWindow = null;
 let splashWindow = null;
 const operatorPreloadPath = path_1.default.join(__dirname, '../preload.js');
@@ -55,12 +57,12 @@ function createSplashWindow() {
     </html>`;
     splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 }
-function configureCameraPermissions() {
+function configureMediaPermissions() {
     electron_1.session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
         const localOperatorWindow = webContents === mainWindow?.webContents && requestingOrigin.startsWith('file://');
         if (permission === 'midi')
             return localOperatorWindow;
-        return permission === 'media' && localOperatorWindow && details.mediaType === 'video';
+        return permission === 'media' && localOperatorWindow && (details.mediaType === 'video' || details.mediaType === 'audio');
     });
     electron_1.session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
         const localOperatorRequest = webContents === mainWindow?.webContents
@@ -71,8 +73,8 @@ function configureCameraPermissions() {
             return;
         }
         const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined;
-        const videoOnlyRequest = Array.isArray(mediaTypes) && mediaTypes.includes('video') && !mediaTypes.includes('audio');
-        callback(permission === 'media' && videoOnlyRequest && localOperatorRequest);
+        const supportedRequest = Array.isArray(mediaTypes) && mediaTypes.length > 0 && mediaTypes.every((type) => type === 'video' || type === 'audio');
+        callback(permission === 'media' && supportedRequest && localOperatorRequest);
     });
 }
 async function createWindows() {
@@ -101,19 +103,33 @@ async function createWindows() {
     // Create output windows on non-primary displays by default
     const displays = electron_1.screen.getAllDisplays();
     const nonPrimary = displays.filter(d => d.id !== electron_1.screen.getPrimaryDisplay().id);
-    const createdIds = [];
-    if (nonPrimary.length > 0) {
-        for (const display of nonPrimary) {
-            const outId = (0, windowManager_1.createOutputWindow)(display.id, { fullScreen: true });
-            createdIds.push(outId);
+    const configured = (0, presentationRepository_1.getOutputConfigs)().filter((config) => config.active && config.displayId != null && displays.some((display) => display.id === config.displayId));
+    const usedDisplays = new Set();
+    if (configured.length) {
+        for (const config of configured) {
+            if (config.displayId == null)
+                continue;
+            const display = displays.find((item) => item.id === config.displayId);
+            if (!display)
+                continue;
+            (0, windowManager_1.createOutputWindow)(display.id, { fullScreen: display.id !== electron_1.screen.getPrimaryDisplay().id, outId: config.id });
+            usedDisplays.add(display.id);
         }
     }
-    else {
-        // No secondary displays found - create two output windows on primary
-        const outId = (0, windowManager_1.createOutputWindow)(null);
-        createdIds.push(outId);
-        const outId2 = (0, windowManager_1.createOutputWindow)(null);
-        createdIds.push(outId2);
+    if (nonPrimary.length > 0) {
+        for (const display of nonPrimary) {
+            if (!usedDisplays.has(display.id))
+                (0, windowManager_1.createOrShowOutputOnDisplay)(display.id, true);
+        }
+    }
+    else if (!configured.length) {
+        (0, windowManager_1.createOutputWindow)(null);
+        (0, windowManager_1.createOutputWindow)(null);
+    }
+    if (configured.length && !configured.some((config) => config.role !== 'stage') && !nonPrimary.some((display) => !usedDisplays.has(display.id))) {
+        const audience = (0, presentationRepository_1.getOutputConfigs)().find((config) => config.active && config.role !== 'stage' && config.displayId == null);
+        if (audience)
+            (0, windowManager_1.createOutputWindow)(null, { outId: audience.id });
     }
     // Register output windows with IPC
     (0, ipc_1.registerOutputWindows)((0, windowManager_1.getOutputWindowsArray)());
@@ -129,7 +145,7 @@ electron_1.app.whenReady().then(async () => {
         electron_1.app.quit();
         return;
     }
-    configureCameraPermissions();
+    configureMediaPermissions();
     createWindows();
     (0, ipc_1.setupIPC)();
     // Listen for display changes
@@ -154,7 +170,7 @@ electron_1.app.on('window-all-closed', () => {
     if (process.platform !== 'darwin')
         electron_1.app.quit();
 });
-electron_1.app.on('before-quit', () => { void (0, osc_1.stopOscInput)(); });
+electron_1.app.on('before-quit', () => { void (0, osc_1.stopOscInput)(); void (0, liveScripture_1.stopSpeechEngine)(); });
 electron_1.app.on('activate', () => {
     if (electron_1.BrowserWindow.getAllWindows().length === 0) {
         createWindows();

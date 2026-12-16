@@ -16,7 +16,7 @@ const events_1 = require("events");
 const ws_1 = require("ws");
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
-const url_1 = require("url");
+const mediaPaths_1 = require("./mediaPaths");
 const CONTROL_ACTION_PATTERN = /^(cue\.(?:next|previous|live)|macro\.run:\d{1,10}|output\.(?:black|logo|clear)|timer\.stop|timer\.start:\d{1,6}|stage\.message:.{1,500})$/;
 const BROWSER_MEDIA_KEYS = new Set(['src', 'mediaPath', 'backgroundImage', 'poster', 'fillImagePath', 'announcementImagePath', 'propsImagePath', 'lowerThirdImagePath', 'alertImagePath']);
 const BROWSER_MEDIA_TYPES = {
@@ -136,7 +136,7 @@ class SyncServer extends events_1.EventEmitter {
             if (typeof value === 'string') {
                 if (!BROWSER_MEDIA_KEYS.has(key) || !value || /^(?:https?:|data:|blob:)/i.test(value))
                     return;
-                if (value.startsWith('file://') || path_1.default.isAbsolute(value) || /^[a-z]:[\\/]/i.test(value) || value.startsWith('\\\\'))
+                if ((0, mediaPaths_1.isLocalMediaPath)(value))
                     paths.add(value);
                 return;
             }
@@ -175,7 +175,7 @@ class SyncServer extends events_1.EventEmitter {
             return;
         }
         try {
-            const localPath = requestedPath.startsWith('file://') ? (0, url_1.fileURLToPath)(requestedPath) : requestedPath;
+            const localPath = (0, mediaPaths_1.localMediaPath)(requestedPath);
             const resolvedPath = await fs_1.default.promises.realpath(localPath);
             const extension = path_1.default.extname(resolvedPath).toLowerCase();
             const contentType = BROWSER_MEDIA_TYPES[extension];

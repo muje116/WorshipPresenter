@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+jest.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), getPath: () => '/tmp' } }));
 const osisLoader_1 = require("../src/main/osisLoader");
 describe('OSIS Parser', () => {
     test('parses simple verse', () => {

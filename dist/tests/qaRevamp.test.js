@@ -134,12 +134,17 @@ describe('Media gallery trash and archive views', () => {
         global.confirm = jest.fn(() => true);
         return updateAsset;
     };
+    const renderMedia = async (props = {}) => {
+        let result;
+        await (0, react_1.act)(async () => { result = (0, react_1.render)((0, jsx_runtime_1.jsx)(MediaLibrary_1.MediaLibrary, { mediaType: "image", onMediaSelect: jest.fn(), ...props })); await Promise.resolve(); });
+        return result;
+    };
     test('folders are hidden in the Trash view and only trashed assets are listed', async () => {
         mockMedia([
             { id: 1, path: 'C:/media/keep.jpg', type: 'image', name: 'Keep', tags: [] },
             { id: 2, path: 'C:/media/gone.jpg', type: 'image', name: 'Gone', tags: ['__trashed'] },
         ]);
-        const { container } = (0, react_1.render)((0, jsx_runtime_1.jsx)(MediaLibrary_1.MediaLibrary, { mediaType: "image", onMediaSelect: jest.fn() }));
+        const { container } = await renderMedia();
         await react_1.screen.findByText('Keep');
         expect(container.querySelectorAll('.folder-card').length).toBe(1);
         await (0, react_1.act)(async () => { react_1.fireEvent.click(react_1.screen.getByRole('button', { name: /Trash/i })); });
@@ -156,7 +161,7 @@ describe('Media gallery trash and archive views', () => {
         const updateAsset = mockMedia(rows());
         window.worship.media.getAssets.mockImplementation(async () => rows());
         updateAsset.mockImplementation(async () => { trashed = true; return {}; });
-        const { container } = (0, react_1.render)((0, jsx_runtime_1.jsx)(MediaLibrary_1.MediaLibrary, { mediaType: "image", onMediaSelect: jest.fn() }));
+        const { container } = await renderMedia();
         const keep = await react_1.screen.findByText('Keep');
         await (0, react_1.act)(async () => { react_1.fireEvent.click(keep); });
         expect(react_1.screen.getByDisplayValue('Keep')).toBeTruthy();
@@ -177,7 +182,7 @@ describe('Media gallery trash and archive views', () => {
             { id: 1, path: 'C:/media/keep.jpg', type: 'image', name: 'Keep', tags: ['Worship', '__trashed'] },
             { id: 2, path: 'C:/media/other.jpg', type: 'image', name: 'Other', tags: ['worship', '__trashed'] },
         ]);
-        const { container } = (0, react_1.render)((0, jsx_runtime_1.jsx)(MediaLibrary_1.MediaLibrary, { mediaType: "image", onMediaSelect: jest.fn() }));
+        const { container } = await renderMedia();
         // Metadata editing is available in Trash so items can be tagged before restoring.
         await (0, react_1.act)(async () => { react_1.fireEvent.click(await react_1.screen.findByRole('button', { name: /Trash/i })); });
         await react_1.screen.findByText('Keep');
@@ -205,7 +210,7 @@ describe('Media gallery trash and archive views', () => {
             { id: 1, path: 'C:/media/keep.jpg', type: 'image', name: 'Keep', tags: [] },
             { id: 2, path: 'C:/media/other.jpg', type: 'image', name: 'Other', tags: [] },
         ]);
-        const { container } = (0, react_1.render)((0, jsx_runtime_1.jsx)(MediaLibrary_1.MediaLibrary, { mediaType: "image", onMediaSelect: jest.fn() }));
+        const { container } = await renderMedia();
         await react_1.screen.findByText('Keep');
         await (0, react_1.act)(async () => { react_1.fireEvent.click(react_1.screen.getByText('Keep')); });
         await (0, react_1.act)(async () => { react_1.fireEvent.click(react_1.screen.getByText('Other'), { ctrlKey: true }); });
@@ -229,7 +234,7 @@ describe('Media gallery trash and archive views', () => {
             { id: 2, path: 'C:/media/other.jpg', type: 'image', name: 'Other', tags: [] },
         ]);
         const onNotify = jest.fn();
-        const { container } = (0, react_1.render)((0, jsx_runtime_1.jsx)(MediaLibrary_1.MediaLibrary, { mediaType: "image", onMediaSelect: jest.fn(), onNotify: onNotify }));
+        const { container } = await renderMedia({ onNotify });
         await react_1.screen.findByText('Keep');
         await (0, react_1.act)(async () => { react_1.fireEvent.click(react_1.screen.getByText('Keep')); });
         await (0, react_1.act)(async () => { react_1.fireEvent.click(react_1.screen.getByText('Other'), { ctrlKey: true }); });

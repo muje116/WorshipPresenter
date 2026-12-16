@@ -16,9 +16,9 @@ exports.createOrShowOutputOnDisplay = createOrShowOutputOnDisplay;
 exports.getOutputWindowList = getOutputWindowList;
 const electron_1 = require("electron");
 const path_1 = __importDefault(require("path"));
+const displays_1 = require("../shared/displays");
 const outputWindows = new Map();
 const outputHealth = new Map();
-let nextOutputId = 1;
 const outputPreloadPath = path_1.default.join(__dirname, '../preload-output.js');
 const rendererOutputEntryPath = path_1.default.join(__dirname, '../../renderer/app/output.html');
 function getDisplayInfo() {
@@ -29,6 +29,7 @@ function getDisplayInfo() {
         label: d.label || (d.internal ? 'Built-in Display' : `Display ${d.id}`),
         bounds: d.bounds,
         size: d.size,
+        nativeSize: (0, displays_1.displayNativeSize)(d),
         workArea: d.workArea,
         isPrimary: d.id === primary.id,
         scaleFactor: d.scaleFactor,
@@ -39,12 +40,31 @@ function getDisplayInfo() {
     }));
 }
 function createOutputWindow(displayId, options = {}) {
-    const outId = nextOutputId++;
+    const requested = options.outId;
+    if (Number.isSafeInteger(requested) && Number(requested) > 0 && Number(requested) <= 64) {
+        const existing = outputWindows.get(Number(requested));
+        if (existing && !existing.isDestroyed()) {
+            if (displayId != null)
+                assignOutputToDisplay(Number(requested), displayId);
+            if (options.fullScreen)
+                existing.setFullScreen(true);
+            existing.show();
+            return Number(requested);
+        }
+    }
+    const validRequested = Number.isSafeInteger(requested) && Number(requested) > 0 && Number(requested) <= 64;
+    let outId = validRequested ? Number(requested) : 1;
+    if (!validRequested) {
+        while (outputWindows.has(outId) && outId <= 64)
+            outId++;
+        if (outId > 64)
+            throw new Error('No output window IDs are available.');
+    }
     outputHealth.set(outId, { status: 'loading', lastStateUpdateAt: null });
-    let targetDisplay = displayId
+    let targetDisplay = displayId != null
         ? electron_1.screen.getAllDisplays().find(d => d.id === displayId)
-        : undefined;
-    const bounds = targetDisplay?.workArea || { x: 0, y: 0, width: 960, height: 540 };
+        : options.fullScreen ? electron_1.screen.getPrimaryDisplay() : undefined;
+    const bounds = options.fullScreen && targetDisplay ? targetDisplay.bounds : targetDisplay?.workArea || { x: 0, y: 0, width: 960, height: 540 };
     const width = options.fullScreen ? bounds.width : Math.min(Math.round(bounds.width * 0.8), 1920);
     const height = options.fullScreen ? bounds.height : Math.min(Math.round(bounds.height * 0.8), 1080);
     const w = new electron_1.BrowserWindow({
@@ -164,7 +184,13 @@ function assignOutputToDisplay(outId, displayId) {
     const target = allDisplays.find(d => d.id === displayId);
     if (!target)
         return false;
-    w.setBounds(target.workArea);
+    const wasFullscreen = w.isFullScreen();
+    if (wasFullscreen)
+        w.setFullScreen(false);
+    w.setBounds(target.bounds);
+    if (wasFullscreen)
+        w.setFullScreen(true);
+    w.show();
     return true;
 }
 function recoverDisconnectedOutputs() {
@@ -184,7 +210,7 @@ function recoverDisconnectedOutputs() {
             continue;
         const wasFullscreen = win.isFullScreen();
         win.setFullScreen(false);
-        win.setBounds(primary.workArea);
+        win.setBounds(wasFullscreen ? primary.bounds : primary.workArea);
         if (wasFullscreen)
             win.setFullScreen(true);
         win.show();
@@ -199,9 +225,11 @@ function createOrShowOutputOnDisplay(displayId, fullScreen = true) {
         const target = electron_1.screen.getAllDisplays().find(d => d.id === displayId);
         if (w && !w.isDestroyed()) {
             if (target)
-                w.setBounds(target.workArea);
+                w.setBounds(target.bounds);
             if (fullScreen)
                 w.setFullScreen(true);
+            else if (w.isFullScreen())
+                w.setFullScreen(false);
             w.show();
             return existing.id;
         }
@@ -215,7 +243,7 @@ function getOutputWindowList() {
             return null;
         const bounds = w.getBounds();
         const isFullScreen = w.isFullScreen();
-        const display = electron_1.screen.getDisplayNearestPoint({ x: bounds.x, y: bounds.y });
+        const display = typeof electron_1.screen.getDisplayMatching === 'function' ? electron_1.screen.getDisplayMatching(bounds) : electron_1.screen.getDisplayNearestPoint({ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 });
         return {
             id,
             bounds,

@@ -632,8 +632,8 @@
           localSetImmediate(performWorkUntilDeadline);
         };
       else if ("undefined" !== typeof MessageChannel) {
-        channel = new MessageChannel(), port = channel.port2;
-        channel.port1.onmessage = performWorkUntilDeadline;
+        channel2 = new MessageChannel(), port = channel2.port2;
+        channel2.port1.onmessage = performWorkUntilDeadline;
         schedulePerformWorkUntilDeadline = function() {
           port.postMessage(null);
         };
@@ -641,7 +641,7 @@
         schedulePerformWorkUntilDeadline = function() {
           localSetTimeout(performWorkUntilDeadline, 0);
         };
-      var channel;
+      var channel2;
       var port;
       function requestHostTimeout(callback, ms) {
         taskTimeoutID = localSetTimeout(function() {
@@ -1258,9 +1258,9 @@
                   (Fake = fn()) && "function" === typeof Fake.catch && Fake.catch(function() {
                   });
                 }
-              } catch (sample) {
-                if (sample && control && "string" === typeof sample.stack)
-                  return [sample.stack, control.stack];
+              } catch (sample2) {
+                if (sample2 && control && "string" === typeof sample2.stack)
+                  return [sample2.stack, control.stack];
               }
               return [null, null];
             }
@@ -12799,14 +12799,450 @@
   };
   var create = ((createState) => createState ? createImpl(createState) : createImpl);
 
+  // src/renderer/app/services/browserSongs.ts
+  var KEY = "worship-browser-songs-v1";
+  var sample = [
+    { id: 1, title: "Amazing Grace", artist: "John Newton \xB7 Traditional", sections: [{ id: 11, type: "Verse", text: "Amazing grace! How sweet the sound\nThat saved a wretch like me!\nI once was lost, but now am found;\nWas blind, but now I see." }, { id: 12, type: "Verse", text: "\u2019Twas grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed." }] },
+    { id: 2, title: "Holy, Holy, Holy", artist: "Reginald Heber \xB7 Traditional", sections: [{ id: 21, type: "Verse", text: "Holy, holy, holy! Lord God Almighty!\nEarly in the morning our song shall rise to thee;\nHoly, holy, holy! Merciful and mighty,\nGod in three persons, blessed Trinity!" }] }
+  ];
+  var hasBrowserStorage = () => typeof window !== "undefined" && !window.worship && /^https?:$/.test(window.location.protocol);
+  var read = () => {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {
+    }
+    return sample.map((song) => ({ ...song, sections: [...song.sections] }));
+  };
+  var write = (songs) => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(songs));
+    } catch {
+    }
+  };
+  var nextId = (songs) => Math.max(Date.now(), ...songs.map((song) => song.id + 1));
+  var browserSongs = {
+    async getAll() {
+      const songs = read();
+      write(songs);
+      return songs;
+    },
+    async create(title, artist) {
+      const songs = read();
+      const id = nextId(songs);
+      const song = { id, title, artist, sections: [] };
+      write([...songs, song]);
+      return song;
+    },
+    async importMany(input) {
+      const songs = read();
+      const start = nextId(songs);
+      const items = input.map((song, index) => ({ ...song, id: start + index, sections: song.sections.map((section, sectionIndex) => ({ ...section, id: start + index * 1e3 + sectionIndex + 1 })) }));
+      write([...songs, ...items]);
+      return items;
+    },
+    async updateTitle(id, title) {
+      write(read().map((song) => song.id === id ? { ...song, title } : song));
+    },
+    async delete(id) {
+      write(read().filter((song) => song.id !== id));
+    },
+    async addSection(songId, type, text) {
+      const section = { id: Date.now(), type, text };
+      write(read().map((song) => song.id === songId ? { ...song, sections: [...song.sections, section] } : song));
+      return section;
+    },
+    async updateSection(songId, sectionId, patch) {
+      write(read().map((song) => song.id === songId ? { ...song, sections: song.sections.map((section) => section.id === sectionId ? { ...section, ...patch } : section) } : song));
+    },
+    async deleteSection(songId, sectionId) {
+      write(read().map((song) => song.id === songId ? { ...song, sections: song.sections.filter((section) => section.id !== sectionId) } : song));
+    },
+    async moveSections(songId, sectionIds) {
+      write(read().map((song) => song.id === songId ? { ...song, sections: sectionIds.map((id) => song.sections.find((section) => section.id === id)).filter((section) => Boolean(section)) } : song));
+    }
+  };
+
+  // src/shared/presentation.ts
+  var PRESENTATION_MASKS = {
+    none: void 0,
+    circle: "circle(50% at 50% 50%)",
+    ellipse: "ellipse(50% 42% at 50% 50%)",
+    diamond: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)",
+    hexagon: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)",
+    rounded: "inset(0 round 12%)"
+  };
+  var boundedEffect = (value, minimum, maximum, fallback) => {
+    if (value === void 0 || value === null || value === "") return fallback;
+    const numericValue = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(numericValue) ? Math.max(minimum, Math.min(maximum, numericValue)) : fallback;
+  };
+  function presentationMaskClipPath(value, settings = {}) {
+    if (value === "custom-polygon") {
+      const sides = Math.round(boundedEffect(settings.maskSides, 3, 12, 6));
+      const rotation = boundedEffect(settings.maskRotation, -180, 180, 0) * Math.PI / 180 - Math.PI / 2;
+      const radius = 50 - boundedEffect(settings.maskInset, 0, 45, 0);
+      const points = Array.from({ length: sides }, (_, index) => {
+        const angle = rotation + index * Math.PI * 2 / sides;
+        const x = (50 + Math.cos(angle) * radius).toFixed(2);
+        const y = (50 + Math.sin(angle) * radius).toFixed(2);
+        return `${x}% ${y}%`;
+      });
+      return `polygon(${points.join(", ")})`;
+    }
+    if (typeof value !== "string" || !Object.prototype.hasOwnProperty.call(PRESENTATION_MASKS, value)) return void 0;
+    return PRESENTATION_MASKS[value];
+  }
+  function presentationElementFilter(content) {
+    const brightness = boundedEffect(content.brightness, 0, 200, 100);
+    const contrast = boundedEffect(content.contrast, 0, 200, 100);
+    const saturation = boundedEffect(content.saturation, 0, 200, 100);
+    const hue = boundedEffect(content.hue, 0, 360, 0);
+    const blur = boundedEffect(content.blur, 0, 20, 0);
+    const filters = [
+      brightness !== 100 ? `brightness(${brightness}%)` : "",
+      contrast !== 100 ? `contrast(${contrast}%)` : "",
+      saturation !== 100 ? `saturate(${saturation}%)` : "",
+      hue !== 0 ? `hue-rotate(${hue}deg)` : "",
+      blur !== 0 ? `blur(${blur}px)` : ""
+    ].filter(Boolean);
+    return filters.length ? filters.join(" ") : void 0;
+  }
+  var fillHex = (value, fallback) => typeof value === "string" && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value) ? value : fallback;
+  function presentationGradientStops(content) {
+    const rawStops = Array.isArray(content.fillStops) ? content.fillStops : [];
+    const stops = rawStops.slice(0, 8).flatMap((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+      const stop = entry;
+      if (typeof stop.color !== "string" || !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(stop.color)) return [];
+      return [{ color: stop.color, position: boundedEffect(stop.position, 0, 100, 0) }];
+    }).sort((left, right) => left.position - right.position);
+    if (stops.length >= 2) return stops;
+    return [
+      { color: fillHex(content.fillColor, fillHex(content.fill, "#536dfe")), position: 0 },
+      { color: fillHex(content.fillEndColor, "#101a2b"), position: 100 }
+    ];
+  }
+  var encodeAssetSegment = (segment, preserveEscapes = false) => {
+    if (/^[a-z]:$/i.test(segment)) return segment;
+    const encoded = encodeURIComponent(segment);
+    return preserveEscapes ? encoded.replace(/%25([0-9a-f]{2})/gi, "%$1") : encoded;
+  };
+  var encodeAssetPath = (value, preserveEscapes = false) => value.split("/").map((part) => encodeAssetSegment(part, preserveEscapes)).join("/");
+  function presentationAssetUrl(input) {
+    if (typeof input !== "string" || !input.trim()) return void 0;
+    const value = input.trim();
+    if (/^(?:https?:|data:(?:image|video|audio)\/|blob:)/i.test(value)) return value;
+    if (/^file:/i.test(value)) {
+      const raw = value.replace(/^file:\/\//i, "").replace(/^file:/i, "");
+      if (raw.startsWith("//") && !raw.startsWith("///")) {
+        const [host2, ...segments] = raw.slice(2).split("/");
+        if (host2 && host2.toLowerCase() !== "localhost") return `file://${encodeURIComponent(host2)}/${encodeAssetPath(segments.join("/"), true)}`;
+        return `file:///${encodeAssetPath(segments.join("/"), true)}`;
+      }
+      if (raw.startsWith("/") || /^[a-z]:[/\\]/i.test(raw)) {
+        const normalized2 = raw.replace(/\\/g, "/");
+        const local = /^[a-z]:[/\\]/i.test(normalized2) ? `/${normalized2}` : normalized2.replace(/^\/+/, "/");
+        return `file://${encodeAssetPath(local, true)}`;
+      }
+      const parts = raw.replace(/\\/g, "/").split("/");
+      const host = parts.shift() || "";
+      if (!host || host.toLowerCase() === "localhost") return `file:///${encodeAssetPath(parts.join("/"), true)}`;
+      return `file://${encodeURIComponent(host)}/${encodeAssetPath(parts.join("/"), true)}`;
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^[a-z]:[/\\]/i.test(value)) return void 0;
+    const normalized = value.replace(/\\/g, "/");
+    if (/^(?:\.\.?\/|assets\/)/i.test(normalized)) return encodeAssetPath(normalized, true);
+    if (normalized.startsWith("//")) {
+      const [host, ...segments] = normalized.slice(2).split("/");
+      if (host) return `file://${encodeURIComponent(host)}/${encodeAssetPath(segments.join("/"))}`;
+    }
+    if (typeof window !== "undefined" && /^https?:$/.test(window.location.protocol) && normalized.startsWith("/assets/")) return encodeAssetPath(normalized, true);
+    const absolute = normalized.startsWith("/") ? normalized : `/${normalized}`;
+    return `file://${encodeAssetPath(absolute)}`;
+  }
+  function presentationMediaType(value, explicit) {
+    if (explicit === "image" || explicit === "video") return explicit;
+    if (typeof value !== "string" || !value.trim()) return void 0;
+    const input = value.trim();
+    if (/^data:video\//i.test(input)) return "video";
+    if (/^data:image\//i.test(input)) return "image";
+    const pathname = /^https?:/i.test(input) ? input.split(/[?#]/)[0] : input;
+    if (/\.(?:mp4|m4v|mov|webm|mkv|avi|ogv|ogg|wmv|mpg|mpeg|mpe|ts|m2ts)$/i.test(pathname)) return "video";
+    if (/\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico|tiff?)$/i.test(pathname)) return "image";
+    return void 0;
+  }
+  function presentationTextGeometry(theme = {}, canvas = { width: 1920, height: 1080 }) {
+    const percent = (value, min, fallback) => boundedEffect(value, min, 100, fallback);
+    const width = percent(theme.textBoxWidth, 20, 90);
+    const height = percent(theme.textBoxHeight, 15, 70);
+    const x = theme.textBoxX == null ? (100 - width) / 2 : boundedEffect(theme.textBoxX, 0, 100 - width, (100 - width) / 2);
+    const anchor = theme.verticalAlign === "top" ? 6 : theme.verticalAlign === "bottom" ? 94 - height : (100 - height) / 2;
+    const y = theme.textBoxY == null ? Math.max(0, anchor) : boundedEffect(theme.textBoxY, 0, 100 - height, anchor);
+    return { x: canvas.width * x / 100, y: canvas.height * y / 100, width: canvas.width * width / 100, height: canvas.height * height / 100 };
+  }
+  function presentationElementFill(content) {
+    const mode = content.fillType;
+    const first = fillHex(content.fillColor, fillHex(content.fill, "#536dfe"));
+    if (mode === "solid") return first;
+    if (mode === "linear") {
+      const angle = boundedEffect(content.fillAngle, 0, 360, 135);
+      return `linear-gradient(${angle}deg, ${presentationGradientStops(content).map((stop) => `${stop.color} ${stop.position}%`).join(", ")})`;
+    }
+    if (mode === "radial") return `radial-gradient(circle, ${presentationGradientStops(content).map((stop) => `${stop.color} ${stop.position}%`).join(", ")})`;
+    return typeof content.fill === "string" && content.fill ? content.fill : "#536dfe";
+  }
+  function presentationFillAnimation(content) {
+    return content.fillAnimation === "drift" || content.fillAnimation === "pulse" || content.fillAnimation === "hue" ? content.fillAnimation : "none";
+  }
+  function presentationFillAnimationDuration(content) {
+    return boundedEffect(content.fillAnimationDuration, 2, 60, 12);
+  }
+  var FILL_BLEND_MODES = ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light"];
+  function presentationFillLayers(content) {
+    if (!Array.isArray(content.fillLayers)) return [];
+    return content.fillLayers.slice(0, 4).flatMap((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+      const layer = entry;
+      const kind = layer.kind === "linear" || layer.kind === "radial" ? layer.kind : "solid";
+      const blendMode = typeof layer.blendMode === "string" && FILL_BLEND_MODES.includes(layer.blendMode) ? layer.blendMode : "normal";
+      return [{
+        kind,
+        color: fillHex(layer.color, "#ffffff"),
+        secondColor: fillHex(layer.secondColor, "#536dfe"),
+        angle: boundedEffect(layer.angle, 0, 360, 135),
+        opacity: boundedEffect(layer.opacity, 0, 1, 0.35),
+        blendMode
+      }];
+    });
+  }
+  function presentationFillLayerBackground(layer) {
+    if (layer.kind === "linear") return `linear-gradient(${layer.angle}deg, ${layer.color}, ${layer.secondColor})`;
+    if (layer.kind === "radial") return `radial-gradient(circle, ${layer.color}, ${layer.secondColor})`;
+    return layer.color;
+  }
+  function presentationElementFillStyle(content) {
+    if (content.fillType !== "image") return { background: presentationElementFill(content) };
+    const imageUrl = presentationAssetUrl(content.fillImagePath);
+    if (!imageUrl) return { background: fillHex(content.fillColor, "#536dfe") };
+    const fit = content.fillImageFit === "contain" || content.fillImageFit === "tile" ? content.fillImageFit : "cover";
+    return {
+      backgroundColor: fillHex(content.fillColor, "#101a2b"),
+      backgroundImage: `url(${JSON.stringify(imageUrl)})`,
+      backgroundPosition: "center",
+      backgroundSize: fit === "tile" ? "auto" : fit,
+      backgroundRepeat: fit === "tile" ? "repeat" : "no-repeat"
+    };
+  }
+  var AUDIO_BUSES = ["program", "music", "voice", "effects"];
+  function formatPlaybackTime(totalSeconds) {
+    const seconds = Number.isFinite(totalSeconds) ? Math.max(0, Math.ceil(totalSeconds)) : 0;
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor(seconds % 3600 / 60);
+    const remainder = seconds % 60;
+    return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}` : `${minutes}:${String(remainder).padStart(2, "0")}`;
+  }
+  var DEFAULT_STAGE_LAYOUT = {
+    showCurrent: true,
+    showChords: false,
+    showNext: true,
+    showNotes: true,
+    showMessage: true,
+    showClock: true,
+    showTimer: true,
+    fontScale: 1
+  };
+
+  // src/renderer/app/services/browserMedia.ts
+  var memory = { assets: [], folders: [] };
+  var database;
+  var open = () => {
+    if (database) return database;
+    database = new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") {
+        reject(new Error("Browser media storage is unavailable"));
+        return;
+      }
+      const request = indexedDB.open("worship-presenter-media", 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains("assets")) db.createObjectStore("assets", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("folders")) db.createObjectStore("folders", { keyPath: "id" });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return database;
+  };
+  var read2 = async (store) => {
+    const fallback = store === "assets" ? memory.assets : memory.folders;
+    try {
+      const db = await open();
+      const stored = await new Promise((resolve, reject) => {
+        const request = db.transaction(store).objectStore(store).getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      return [...stored.filter((item) => !fallback.some((entry) => entry.id === item.id)), ...fallback];
+    } catch {
+      return fallback;
+    }
+  };
+  var write2 = async (store, value) => {
+    try {
+      const db = await open();
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction(store, "readwrite");
+        transaction.objectStore(store).put(value);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+      });
+    } catch {
+    }
+    if (store === "assets") memory.assets = [...memory.assets.filter((item) => item.id !== value.id), value];
+    else memory.folders = [...memory.folders.filter((item) => item.id !== value.id), value];
+  };
+  var remove = async (store, id) => {
+    try {
+      const db = await open();
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction(store, "readwrite");
+        transaction.objectStore(store).delete(id);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+      });
+    } catch {
+    }
+    if (store === "assets") memory.assets = memory.assets.filter((item) => item.id !== id);
+    else memory.folders = memory.folders.filter((item) => item.id !== id);
+  };
+  var lastId = Date.now();
+  var nextId2 = () => lastId = Math.max(Date.now(), lastId + 1);
+  var dataUrl = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error || new Error("Could not read file"));
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.readAsDataURL(file);
+  });
+  var fileSource = async (file, expectedType) => {
+    const type = presentationMediaType(file.name, file.type.startsWith("video/") ? "video" : file.type.startsWith("image/") ? "image" : void 0) || (file.type.startsWith("audio/") || /\.(mp3|wav|ogg|m4a|aac)$/i.test(file.name) ? "audio" : void 0);
+    if (!type) throw new Error(`${file.name}: choose an image, video, or audio file.`);
+    if (expectedType && type !== expectedType) throw new Error(`Choose ${expectedType === "image" || expectedType === "audio" ? "an" : "a"} ${expectedType} file to replace this asset.`);
+    if (file.size > 25 * 1024 * 1024) throw new Error(`${file.name} exceeds the 25 MB browser preview limit. Use a smaller copy or the desktop app.`);
+    return { type, path: await dataUrl(file), fileSize: file.size };
+  };
+  var browserMedia = {
+    async getFolders() {
+      return (await read2("folders")).sort((a, b) => a.name.localeCompare(b.name));
+    },
+    async createFolder(name, parentId) {
+      const folder = { id: nextId2(), name, parent_id: parentId ?? null };
+      await write2("folders", folder);
+      return folder;
+    },
+    async getAssets(folderId, type) {
+      return (await read2("assets")).filter((asset) => (folderId === void 0 || asset.folder_id === folderId) && (!type || asset.type === type)).sort((a, b) => b.id - a.id);
+    },
+    async createAsset(path, type, name, duration, folderId, thumbnail, tags) {
+      const asset = { id: nextId2(), path, type, name, duration, folder_id: folderId ?? null, thumbnail, tags, missing: false, modifiedAt: Date.now() };
+      await write2("assets", asset);
+      return asset;
+    },
+    async createAssets(assets) {
+      const results = [];
+      for (const asset of assets) results.push(await this.createAsset(asset.path, asset.type, asset.name, asset.duration, asset.folderId, asset.thumbnail, asset.tags));
+      return results;
+    },
+    async updateAsset(args) {
+      const current = (await read2("assets")).find((asset) => asset.id === args.id);
+      if (!current) throw new Error("Media asset not found.");
+      const updated = { ...current, ...args.name !== void 0 ? { name: args.name } : {}, ...args.path !== void 0 ? { path: args.path, missing: false } : {}, ...args.tags !== void 0 ? { tags: args.tags } : {}, ...args.folderId !== void 0 ? { folder_id: args.folderId } : {} };
+      await write2("assets", updated);
+      return updated;
+    },
+    async relinkAsset(id, file) {
+      const current = (await read2("assets")).find((asset) => asset.id === id);
+      if (!current) throw new Error("Media asset not found.");
+      const source = await fileSource(file, current.type);
+      const updated = { ...current, path: source.path, fileSize: source.fileSize, modifiedAt: Date.now(), missing: false, thumbnail: void 0 };
+      await write2("assets", updated);
+      return updated;
+    },
+    async deleteAsset(id) {
+      await remove("assets", id);
+    },
+    async importFiles(files, folderId) {
+      const assets = [];
+      for (const file of files) {
+        const source = await fileSource(file);
+        const asset = { id: nextId2(), path: source.path, type: source.type, name: file.name, duration: null, folder_id: folderId ?? null, fileSize: source.fileSize, modifiedAt: Date.now(), missing: false };
+        await write2("assets", asset);
+        assets.push(asset);
+      }
+      return assets;
+    }
+  };
+
+  // src/renderer/app/services/browserThemes.ts
+  var memory2 = /* @__PURE__ */ new Map();
+  var database2;
+  var open2 = () => {
+    if (database2) return database2;
+    database2 = new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") {
+        reject(new Error("Browser storage unavailable"));
+        return;
+      }
+      const request = indexedDB.open("worship-presenter-themes", 1);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains("themes")) request.result.createObjectStore("themes", { keyPath: "name" });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return database2;
+  };
+  var browserThemes = {
+    async getAll() {
+      try {
+        const db = await open2();
+        const stored = await new Promise((resolve, reject) => {
+          const request = db.transaction("themes").objectStore("themes").getAll();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        return [...stored.filter((theme) => !memory2.has(theme.name)), ...memory2.values()];
+      } catch {
+        return [...memory2.values()];
+      }
+    },
+    async create(name, theme) {
+      const saved = { ...theme, name };
+      memory2.set(name, saved);
+      try {
+        const db = await open2();
+        await new Promise((resolve, reject) => {
+          const transaction = db.transaction("themes", "readwrite");
+          transaction.objectStore("themes").put(saved);
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(transaction.error);
+        });
+      } catch {
+      }
+      return saved;
+    }
+  };
+
   // src/renderer/app/services/db.ts
   var dbService = {
     songs: {
       async getAll() {
+        if (hasBrowserStorage()) return browserSongs.getAll();
         if (typeof window === "undefined" || !window.worship?.songs?.getAll) return [];
         return window.worship.songs.getAll();
       },
       async importMany(songs) {
+        if (hasBrowserStorage()) return browserSongs.importMany(songs);
         if (typeof window === "undefined" || !window.worship?.songs?.importMany) {
           return songs.map((song, index) => ({
             ...song,
@@ -12817,34 +13253,41 @@
         return window.worship.songs.importMany({ songs });
       },
       async create(title, artist, tempo, key) {
+        if (hasBrowserStorage()) return browserSongs.create(title, artist);
         if (typeof window === "undefined" || !window.worship?.songs?.create) {
           return { id: Date.now(), title, artist, sections: [{ id: 1, type: "Verse", text: "[C]Verse text" }] };
         }
         return window.worship.songs.create({ title, artist, tempo, key });
       },
       async updateTitle(id, title) {
+        if (hasBrowserStorage()) return browserSongs.updateTitle(id, title);
         if (typeof window === "undefined" || !window.worship?.songs?.updateTitle) return;
         return window.worship.songs.updateTitle({ id, title });
       },
       async delete(id) {
+        if (hasBrowserStorage()) return browserSongs.delete(id);
         if (typeof window === "undefined" || !window.worship?.songs?.delete) return;
         return window.worship.songs.delete({ id });
       },
       async addSection(songId, type, text) {
+        if (hasBrowserStorage()) return browserSongs.addSection(songId, type, text);
         if (typeof window === "undefined" || !window.worship?.songs?.addSection) {
           return { id: Date.now(), type, text };
         }
         return window.worship.songs.addSection({ songId, type, text });
       },
       async updateSection(songId, sectionId, patch) {
+        if (hasBrowserStorage()) return browserSongs.updateSection(songId, sectionId, patch);
         if (typeof window === "undefined" || !window.worship?.songs?.updateSection) return;
         return window.worship.songs.updateSection({ songId, sectionId, ...patch });
       },
       async deleteSection(songId, sectionId) {
+        if (hasBrowserStorage()) return browserSongs.deleteSection(songId, sectionId);
         if (typeof window === "undefined" || !window.worship?.songs?.deleteSection) return;
         return window.worship.songs.deleteSection({ songId, sectionId });
       },
       async moveSections(songId, sectionIds) {
+        if (hasBrowserStorage()) return browserSongs.moveSections(songId, sectionIds);
         if (typeof window === "undefined" || !window.worship?.songs?.moveSections) return;
         return window.worship.songs.moveSections({ songId, sectionIds });
       }
@@ -12885,25 +13328,33 @@
     },
     themes: {
       async getAll() {
+        if (hasBrowserStorage()) return browserThemes.getAll();
         if (typeof window === "undefined" || !window.worship?.themes?.getAll) return [];
-        const rows = await window.worship.themes.getAll();
-        return rows.map((r) => ({
-          name: r.name,
-          bg: r.background,
-          color: r.text_color || "#ffffff",
-          backgroundImage: r.backgroundImage || "",
-          fontSize: r.font_size || 42
-        }));
+        const rows = await window.worship.themes.getAll() || [];
+        const byName = /* @__PURE__ */ new Map();
+        for (const row of rows) {
+          let settings = {};
+          try {
+            const parsed = JSON.parse(row.settings_json || "{}");
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) settings = parsed;
+          } catch {
+          }
+          const theme = { ...settings, name: row.name, bg: row.background || settings.bg || "#1a1a1a", color: row.text_color || settings.color || "#ffffff", backgroundImage: row.backgroundImage || settings.backgroundImage || "", fontSize: row.font_size || settings.fontSize || 42 };
+          byName.set(row.name, theme);
+        }
+        return [...byName.values()];
       },
       async create(name, theme) {
-        if (typeof window === "undefined" || !window.worship?.themes?.create) return;
+        if (hasBrowserStorage()) return browserThemes.create(name, theme);
+        if (typeof window === "undefined" || !window.worship?.themes?.create) throw new Error("Theme storage is unavailable.");
         return window.worship.themes.create({
           name,
           bg: theme.bg,
           textStyle: "bold",
           backgroundImage: theme.backgroundImage,
           textColor: theme.color,
-          fontSize: theme.fontSize
+          fontSize: theme.fontSize,
+          settings: { ...theme, name }
         });
       }
     },
@@ -12937,22 +13388,27 @@
     },
     media: {
       async getFolders() {
+        if (hasBrowserStorage()) return browserMedia.getFolders();
         if (typeof window === "undefined" || !window.worship?.media?.getFolders) return [];
         return window.worship.media.getFolders();
       },
       async createFolder(name, parentId) {
+        if (hasBrowserStorage()) return browserMedia.createFolder(name, parentId);
         if (typeof window === "undefined" || !window.worship?.media?.createFolder) return;
         return window.worship.media.createFolder({ name, parentId });
       },
       async getAssets(folderId, type) {
+        if (hasBrowserStorage()) return browserMedia.getAssets(folderId, type);
         if (typeof window === "undefined" || !window.worship?.media?.getAssets) return [];
         return window.worship.media.getAssets({ folderId, type });
       },
       async createAsset(path, type, name, duration, folderId, thumbnail, tags) {
+        if (hasBrowserStorage()) return browserMedia.createAsset(path, type, name, duration, folderId, thumbnail, tags);
         if (typeof window === "undefined" || !window.worship?.media?.createAsset) return;
         return window.worship.media.createAsset({ path, type, name, duration, folderId, thumbnail, tags });
       },
       async createAssets(assets) {
+        if (hasBrowserStorage()) return browserMedia.createAssets(assets);
         if (typeof window === "undefined" || !window.worship?.media?.createAssets) {
           const imported = [];
           for (const asset of assets) imported.push(await dbService.media.createAsset(asset.path, asset.type, asset.name, asset.duration, asset.folderId, asset.thumbnail, asset.tags));
@@ -12961,14 +13417,17 @@
         return window.worship.media.createAssets({ assets });
       },
       async updateAsset(args) {
+        if (hasBrowserStorage()) return browserMedia.updateAsset(args);
         if (typeof window === "undefined" || !window.worship?.media?.updateAsset) return;
         return window.worship.media.updateAsset(args);
       },
       async getAssetInfo(filePath) {
+        if (hasBrowserStorage()) return { exists: true, size: 0, modifiedAt: null };
         if (typeof window === "undefined" || !window.worship?.media?.getAssetInfo) return { exists: true, size: 0, modifiedAt: null };
         return window.worship.media.getAssetInfo(filePath);
       },
       async deleteAsset(id) {
+        if (hasBrowserStorage()) return browserMedia.deleteAsset(id);
         if (typeof window === "undefined" || !window.worship?.media?.deleteAsset) return;
         return window.worship.media.deleteAsset({ id });
       }
@@ -13121,9 +13580,11 @@
     })(),
     updateOutputConfig: (id, patch) => set((state) => ({
       outputConfigs: (() => {
-        const next = state.outputConfigs.map((item) => item.id === id ? { ...item, ...patch } : item);
-        const updated = next.find((item) => item.id === id);
-        if (updated) dbService.outputs.saveConfig(updated).catch((err) => console.error("Failed to persist output configuration:", err));
+        const found = state.outputConfigs.find((item) => item.id === id);
+        if (found && Object.entries(patch).every(([key, value]) => found[key] === value)) return state.outputConfigs;
+        const updated = { id, role: id === 3 ? "stage" : "extended", resolution: "1920x1080", active: true, ...found || {}, ...patch };
+        const next = found ? state.outputConfigs.map((item) => item.id === id ? updated : item) : [...state.outputConfigs, updated];
+        dbService.outputs.saveConfig(updated).catch((err) => console.error("Failed to persist output configuration:", err));
         return next;
       })()
     })),
@@ -13149,13 +13610,176 @@
     },
     setTheme: (t) => set({ theme: t }),
     applyPreset: (preset) => set({ theme: { ...preset, opacity: preset.opacity ?? 100, blur: preset.blur ?? 0, gradient: preset.gradient ?? "", textAlign: preset.textAlign ?? "center", verticalAlign: preset.verticalAlign ?? "center", textBoxWidth: preset.textBoxWidth ?? 90, textBoxHeight: preset.textBoxHeight ?? 70 } }),
-    saveTemplate: (name) => {
-      const theme = get().theme;
-      dbService.themes.create(name, theme).catch((err) => {
-        console.error("Failed to save template:", err);
-      });
+    saveTemplate: async (name) => {
+      const trimmed = name.trim();
+      if (!trimmed) throw new Error("Enter a template name.");
+      await dbService.themes.create(trimmed, get().theme);
     }
   }));
+
+  // src/renderer/app/services/browserOutput.ts
+  var CHANNEL = "worship-presenter-local-outputs";
+  var PREFIX = "worship-preview-output-";
+  var REGISTRY = "worship-preview-output-windows";
+  var stateListeners = /* @__PURE__ */ new Set();
+  var actionListeners = /* @__PURE__ */ new Set();
+  var opened = /* @__PURE__ */ new Map();
+  var states = /* @__PURE__ */ new Map();
+  var channel;
+  var storage = () => {
+    try {
+      return typeof window !== "undefined" ? window.localStorage : void 0;
+    } catch {
+      return void 0;
+    }
+  };
+  var connection = () => {
+    if (!channel && typeof window !== "undefined" && "BroadcastChannel" in window) {
+      try {
+        channel = new BroadcastChannel(CHANNEL);
+        channel.onmessage = (event) => {
+          const value = event.data;
+          if (value?.type === "state" && value.payload?.outputId) {
+            states.set(value.payload.outputId, value.payload);
+            stateListeners.forEach((listener) => listener(value.payload));
+          }
+          if (value?.type === "action") actionListeners.forEach((listener) => listener(value.payload));
+          if (value?.type === "ready") {
+            const cached = browserOutputs.getState(Number(value.outputId));
+            if (cached) channel?.postMessage({ type: "state", payload: cached });
+          }
+        };
+      } catch {
+      }
+    }
+    return channel;
+  };
+  if (typeof window !== "undefined") window.addEventListener("storage", (event) => {
+    if (event.key?.startsWith(PREFIX) && event.newValue) {
+      try {
+        const payload = JSON.parse(event.newValue);
+        states.set(payload.outputId, payload);
+        stateListeners.forEach((listener) => listener(payload));
+      } catch {
+      }
+    }
+  });
+  var browserOutputs = {
+    getState(id) {
+      const local = states.get(id);
+      try {
+        const raw = storage()?.getItem(`${PREFIX}${id}`);
+        if (raw) {
+          const stored = JSON.parse(raw);
+          if (!local || (stored.sentAt || 0) > (local.sentAt || 0)) return stored;
+        }
+      } catch {
+      }
+      return local;
+    },
+    setState(id, state) {
+      const payload = { outputId: id, state, sentAt: Date.now() };
+      states.set(id, payload);
+      try {
+        storage()?.setItem(`${PREFIX}${id}`, JSON.stringify(payload));
+      } catch {
+        try {
+          storage()?.removeItem(`${PREFIX}${id}`);
+        } catch {
+        }
+      }
+      stateListeners.forEach((listener) => listener(payload));
+      connection()?.postMessage({ type: "state", payload });
+    },
+    ready(outputId) {
+      connection()?.postMessage({ type: "ready", outputId });
+    },
+    action(action, outputId, seconds) {
+      const payload = { action, outputId, ...seconds != null ? { seconds } : {} };
+      if (["BLACK", "FADE_TO_BLACK", "LOGO", "CLEAR"].includes(action)) {
+        const ids = outputId ? [outputId] : this.list().map((item) => item.id);
+        ids.forEach((id) => {
+          const current = this.getState(id)?.state || { slideTitle: "Idle" };
+          const mode = action === "CLEAR" ? void 0 : action === "FADE_TO_BLACK" ? "fade-to-black" : action === "LOGO" ? "logo" : "black";
+          this.setState(id, { ...current, mode });
+        });
+      }
+      actionListeners.forEach((listener) => listener(payload));
+      connection()?.postMessage({ type: "action", payload });
+    },
+    onState(listener) {
+      connection();
+      stateListeners.add(listener);
+      return () => {
+        stateListeners.delete(listener);
+      };
+    },
+    onAction(listener) {
+      connection();
+      actionListeners.add(listener);
+      return () => {
+        actionListeners.delete(listener);
+      };
+    },
+    list() {
+      try {
+        const stored = JSON.parse(storage()?.getItem(REGISTRY) || "[]");
+        const ids = [.../* @__PURE__ */ new Set([...stored, ...opened.keys()])];
+        return ids.filter((id) => Number.isInteger(id) && id > 0).map((id) => ({ id, displayId: 1, displayLabel: "Browser tab", isFullScreen: Boolean(opened.get(id)?.document?.fullscreenElement), browser: true }));
+      } catch {
+        return [...opened.keys()].map((id) => ({ id, displayId: 1, displayLabel: "Browser tab", isFullScreen: false, browser: true }));
+      }
+    },
+    open(id, identify = false) {
+      if (typeof window === "undefined") return false;
+      const existing = opened.get(id);
+      if (existing && !existing.closed) {
+        existing.focus();
+        return true;
+      }
+      const url = new URL(window.location.href);
+      url.search = "";
+      url.hash = "";
+      url.searchParams.set("out", String(id));
+      if (identify) url.searchParams.set("identify", "1");
+      const popup = window.open(url.href, `worship-output-${id}`, "popup=yes,width=1280,height=720");
+      if (!popup) return false;
+      opened.set(id, popup);
+      if (!this.getState(id)) {
+        const source = [1, 2, ...this.list().map((item) => item.id)].map((value) => this.getState(value)).filter(Boolean).sort((a, b) => (b?.sentAt || 0) - (a?.sentAt || 0))[0];
+        if (source?.state && source.state.slideTitle !== "Idle") {
+          const state = { ...source.state, role: id === 3 ? "stage" : "audience" };
+          if (id === 3) state.stage = source.state.stage || { currentText: source.state.slideTitle };
+          else {
+            delete state.stage;
+            delete state.stageLayout;
+          }
+          this.setState(id, state);
+        }
+      }
+      const ids = this.list().map((item) => item.id);
+      try {
+        storage()?.setItem(REGISTRY, JSON.stringify([.../* @__PURE__ */ new Set([...ids, id])]));
+      } catch {
+      }
+      return true;
+    },
+    close(id) {
+      const popup = opened.get(id);
+      if (popup && !popup.closed) popup.close();
+      opened.delete(id);
+      try {
+        storage()?.setItem(REGISTRY, JSON.stringify(this.list().filter((item) => item.id !== id).map((item) => item.id)));
+      } catch {
+      }
+    },
+    clearRegistry() {
+      try {
+        storage()?.removeItem(REGISTRY);
+      } catch {
+      }
+    }
+  };
 
   // src/renderer/app/components/RichText.tsx
   var import_react2 = __toESM(require_react());
@@ -13273,20 +13897,25 @@
     verticalAlign = "center",
     textBoxWidth = 90,
     textBoxHeight = 90,
+    textBoxX,
+    textBoxY,
+    sceneElement,
     style,
     "aria-label": ariaLabel
   }) => {
     const viewportRef = import_react2.default.useRef(null);
     const contentRef = import_react2.default.useRef(null);
     const [fit, setFit] = import_react2.default.useState({ fontSize: baseFontSize, scale: 1 });
+    const geometry = presentationTextGeometry({ textBoxWidth, textBoxHeight, textBoxX, textBoxY, verticalAlign }, { width: 100, height: 100 });
     const measure = import_react2.default.useCallback(() => {
       const viewport = viewportRef.current;
       const content = contentRef.current;
       if (!viewport || !content || viewport.clientWidth <= 0 || viewport.clientHeight <= 0) return;
-      const availableWidth = Math.max(1, viewport.clientWidth);
-      const availableHeight = Math.max(1, viewport.clientHeight);
-      const minimum = Math.max(8, Math.min(minFontSize, baseFontSize));
-      const maximum = Math.max(minimum, baseFontSize);
+      const availableWidth = Math.max(1, viewport.clientWidth * geometry.width / 100);
+      const availableHeight = Math.max(1, viewport.clientHeight * geometry.height / 100);
+      const sceneScale = sceneElement ? Math.min(viewport.clientWidth / Math.max(1, sceneElement.width), viewport.clientHeight / Math.max(1, sceneElement.height)) : 1;
+      const minimum = Math.max(1, Math.min(minFontSize * sceneScale, baseFontSize * sceneScale));
+      const maximum = Math.max(minimum, baseFontSize * sceneScale);
       const canFit = (fontSize) => {
         content.style.fontSize = `${fontSize}px`;
         content.style.transform = "none";
@@ -13312,7 +13941,7 @@
       const overflowScale = Math.min(1, availableWidth / Math.max(1, content.scrollWidth), availableHeight / Math.max(1, content.scrollHeight));
       const nextScale = Number.isFinite(overflowScale) ? Math.max(0.12, overflowScale) : 1;
       setFit((previous) => Math.abs(previous.fontSize - best) < 0.1 && Math.abs(previous.scale - nextScale) < 0.01 ? previous : { fontSize: best, scale: nextScale });
-    }, [baseFontSize, minFontSize, value, textBoxHeight, textBoxWidth]);
+    }, [baseFontSize, minFontSize, value, geometry.width, geometry.height, sceneElement?.width, sceneElement?.height]);
     import_react2.default.useLayoutEffect(() => {
       let frame = 0;
       const requestFrame = (callback) => typeof window.requestAnimationFrame === "function" ? window.requestAnimationFrame(callback) : window.setTimeout(() => callback(Date.now()), 0);
@@ -13354,8 +13983,14 @@
             ref: contentRef,
             className: "fit-text-content",
             style: {
-              width: `${Math.min(100, Math.max(30, textBoxWidth))}%`,
-              minHeight: `${Math.min(100, Math.max(0, textBoxHeight))}%`,
+              position: "absolute",
+              left: `${geometry.x}%`,
+              top: `${geometry.y}%`,
+              width: `${geometry.width}%`,
+              height: `${geometry.height}%`,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: alignItems,
               fontSize: `${fit.fontSize}px`,
               lineHeight,
               fontFamily,
@@ -13371,153 +14006,17 @@
     );
   };
 
-  // src/shared/presentation.ts
-  var PRESENTATION_MASKS = {
-    none: void 0,
-    circle: "circle(50% at 50% 50%)",
-    ellipse: "ellipse(50% 42% at 50% 50%)",
-    diamond: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)",
-    hexagon: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)",
-    rounded: "inset(0 round 12%)"
-  };
-  var boundedEffect = (value, minimum, maximum, fallback) => {
-    if (value === void 0 || value === null || value === "") return fallback;
-    const numericValue = typeof value === "number" ? value : Number(value);
-    return Number.isFinite(numericValue) ? Math.max(minimum, Math.min(maximum, numericValue)) : fallback;
-  };
-  function presentationMaskClipPath(value, settings = {}) {
-    if (value === "custom-polygon") {
-      const sides = Math.round(boundedEffect(settings.maskSides, 3, 12, 6));
-      const rotation = boundedEffect(settings.maskRotation, -180, 180, 0) * Math.PI / 180 - Math.PI / 2;
-      const radius = 50 - boundedEffect(settings.maskInset, 0, 45, 0);
-      const points = Array.from({ length: sides }, (_, index) => {
-        const angle = rotation + index * Math.PI * 2 / sides;
-        const x = (50 + Math.cos(angle) * radius).toFixed(2);
-        const y = (50 + Math.sin(angle) * radius).toFixed(2);
-        return `${x}% ${y}%`;
-      });
-      return `polygon(${points.join(", ")})`;
-    }
-    if (typeof value !== "string" || !Object.prototype.hasOwnProperty.call(PRESENTATION_MASKS, value)) return void 0;
-    return PRESENTATION_MASKS[value];
-  }
-  function presentationElementFilter(content) {
-    const brightness = boundedEffect(content.brightness, 0, 200, 100);
-    const contrast = boundedEffect(content.contrast, 0, 200, 100);
-    const saturation = boundedEffect(content.saturation, 0, 200, 100);
-    const hue = boundedEffect(content.hue, 0, 360, 0);
-    const blur = boundedEffect(content.blur, 0, 20, 0);
-    const filters = [
-      brightness !== 100 ? `brightness(${brightness}%)` : "",
-      contrast !== 100 ? `contrast(${contrast}%)` : "",
-      saturation !== 100 ? `saturate(${saturation}%)` : "",
-      hue !== 0 ? `hue-rotate(${hue}deg)` : "",
-      blur !== 0 ? `blur(${blur}px)` : ""
-    ].filter(Boolean);
-    return filters.length ? filters.join(" ") : void 0;
-  }
-  var fillHex = (value, fallback) => typeof value === "string" && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value) ? value : fallback;
-  function presentationGradientStops(content) {
-    const rawStops = Array.isArray(content.fillStops) ? content.fillStops : [];
-    const stops = rawStops.slice(0, 8).flatMap((entry) => {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
-      const stop = entry;
-      if (typeof stop.color !== "string" || !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(stop.color)) return [];
-      return [{ color: stop.color, position: boundedEffect(stop.position, 0, 100, 0) }];
-    }).sort((left, right) => left.position - right.position);
-    if (stops.length >= 2) return stops;
-    return [
-      { color: fillHex(content.fillColor, fillHex(content.fill, "#536dfe")), position: 0 },
-      { color: fillHex(content.fillEndColor, "#101a2b"), position: 100 }
-    ];
-  }
-  function presentationAssetUrl(input) {
-    if (typeof input !== "string" || !input.trim()) return void 0;
-    if (/^(https?:|file:)/i.test(input)) return input;
-    const normalized = input.replace(/\\/g, "/");
-    const absolutePath = normalized.startsWith("/") ? normalized : `/${normalized}`;
-    return encodeURI(`file://${absolutePath}`);
-  }
-  function presentationElementFill(content) {
-    const mode = content.fillType;
-    const first = fillHex(content.fillColor, fillHex(content.fill, "#536dfe"));
-    if (mode === "solid") return first;
-    if (mode === "linear") {
-      const angle = boundedEffect(content.fillAngle, 0, 360, 135);
-      return `linear-gradient(${angle}deg, ${presentationGradientStops(content).map((stop) => `${stop.color} ${stop.position}%`).join(", ")})`;
-    }
-    if (mode === "radial") return `radial-gradient(circle, ${presentationGradientStops(content).map((stop) => `${stop.color} ${stop.position}%`).join(", ")})`;
-    return typeof content.fill === "string" && content.fill ? content.fill : "#536dfe";
-  }
-  function presentationFillAnimation(content) {
-    return content.fillAnimation === "drift" || content.fillAnimation === "pulse" || content.fillAnimation === "hue" ? content.fillAnimation : "none";
-  }
-  function presentationFillAnimationDuration(content) {
-    return boundedEffect(content.fillAnimationDuration, 2, 60, 12);
-  }
-  var FILL_BLEND_MODES = ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light"];
-  function presentationFillLayers(content) {
-    if (!Array.isArray(content.fillLayers)) return [];
-    return content.fillLayers.slice(0, 4).flatMap((entry) => {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
-      const layer = entry;
-      const kind = layer.kind === "linear" || layer.kind === "radial" ? layer.kind : "solid";
-      const blendMode = typeof layer.blendMode === "string" && FILL_BLEND_MODES.includes(layer.blendMode) ? layer.blendMode : "normal";
-      return [{
-        kind,
-        color: fillHex(layer.color, "#ffffff"),
-        secondColor: fillHex(layer.secondColor, "#536dfe"),
-        angle: boundedEffect(layer.angle, 0, 360, 135),
-        opacity: boundedEffect(layer.opacity, 0, 1, 0.35),
-        blendMode
-      }];
-    });
-  }
-  function presentationFillLayerBackground(layer) {
-    if (layer.kind === "linear") return `linear-gradient(${layer.angle}deg, ${layer.color}, ${layer.secondColor})`;
-    if (layer.kind === "radial") return `radial-gradient(circle, ${layer.color}, ${layer.secondColor})`;
-    return layer.color;
-  }
-  function presentationElementFillStyle(content) {
-    if (content.fillType !== "image") return { background: presentationElementFill(content) };
-    const imageUrl = presentationAssetUrl(content.fillImagePath);
-    if (!imageUrl) return { background: fillHex(content.fillColor, "#536dfe") };
-    const fit = content.fillImageFit === "contain" || content.fillImageFit === "tile" ? content.fillImageFit : "cover";
-    return {
-      backgroundColor: fillHex(content.fillColor, "#101a2b"),
-      backgroundImage: `url(${JSON.stringify(imageUrl)})`,
-      backgroundPosition: "center",
-      backgroundSize: fit === "tile" ? "auto" : fit,
-      backgroundRepeat: fit === "tile" ? "repeat" : "no-repeat"
-    };
-  }
-  var AUDIO_BUSES = ["program", "music", "voice", "effects"];
-  function formatPlaybackTime(totalSeconds) {
-    const seconds = Number.isFinite(totalSeconds) ? Math.max(0, Math.ceil(totalSeconds)) : 0;
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor(seconds % 3600 / 60);
-    const remainder = seconds % 60;
-    return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}` : `${minutes}:${String(remainder).padStart(2, "0")}`;
-  }
-  var DEFAULT_STAGE_LAYOUT = {
-    showCurrent: true,
-    showChords: false,
-    showNext: true,
-    showNotes: true,
-    showMessage: true,
-    showClock: true,
-    showTimer: true,
-    fontScale: 1
-  };
-
   // src/renderer/app/components/OutputView.tsx
   var import_jsx_runtime2 = __toESM(require_jsx_runtime());
-  var toFileUrl = (input) => {
-    if (!input) return null;
-    if (input.startsWith("http://") || input.startsWith("https://") || input.startsWith("file://")) return input;
-    const normalized = input.replace(/\\/g, "/");
-    const absolutePath = normalized.startsWith("/") ? normalized : `/${normalized}`;
-    return encodeURI(`file://${absolutePath}`);
+  var toFileUrl = (input) => presentationAssetUrl(input) || null;
+  var PresentationBackground = ({ source, type, gradient, opacity = 100, blur = 0, style, video = true, poster }) => {
+    const url = toFileUrl(source);
+    const mediaType = presentationMediaType(source, type) || "image";
+    const common = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: Math.max(0, Math.min(100, opacity)) / 100, filter: blur > 0 ? `blur(${blur}px)` : void 0, pointerEvents: "none", ...style };
+    if (!url) return gradient ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "aria-hidden": "true", style: { ...common, background: gradient } }) : null;
+    if (mediaType === "video" && video) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("video", { "data-testid": "presentation-background-video", src: url, poster: toFileUrl(poster) || void 0, autoPlay: true, loop: true, muted: true, playsInline: true, style: common });
+    if (mediaType === "video") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("video", { "data-testid": "presentation-background-video", src: url, poster: toFileUrl(poster) || void 0, muted: true, playsInline: true, preload: "metadata", style: common });
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { "data-testid": "presentation-background-image", src: url, alt: "", style: common });
   };
   var elementText = (element) => String(element.content.text ?? "");
   var elementString = (element, name, fallback = "") => String(element.content[name] ?? fallback);
@@ -13541,7 +14040,7 @@
       if (token.toLowerCase() === "date") return date.toLocaleDateString();
       return date.toLocaleString();
     });
-    return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_jsx_runtime2.Fragment, { children: rendered });
+    return hasRichTextMarkup(rendered) ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(RichText, { value: rendered }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_jsx_runtime2.Fragment, { children: rendered });
   };
   var SceneVideoElement = ({ element, style, audioGain = 1 }) => {
     const videoRef = import_react3.default.useRef(null);
@@ -13677,6 +14176,7 @@
         {
           ref: videoRef,
           src: toFileUrl(source) || source,
+          poster: toFileUrl(elementString(element, "poster")) || void 0,
           autoPlay: true,
           loop: loop && !hasMarkers && fadeOutMs === 0,
           muted,
@@ -13876,8 +14376,9 @@
       return "slide_content";
     };
     const showBackgroundImage = !look?.layers || look.layers.includes("background");
+    const theme = scene.theme || {};
     return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { ...style, background }, children: [
-      showBackgroundImage && backgroundImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: backgroundImage, alt: "", style: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" } }),
+      showBackgroundImage && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(PresentationBackground, { source: backgroundImage || void 0, type: theme.backgroundType, gradient: typeof theme.gradient === "string" ? theme.gradient : void 0, opacity: typeof theme.opacity === "number" ? theme.opacity : 100, blur: typeof theme.blur === "number" ? theme.blur : 0, poster: typeof theme.poster === "string" ? theme.poster : void 0 }),
       scene.layers.map((layer, layerIndex) => layer.visible && (!look?.sceneLayers || look.sceneLayers.includes(layer.name)) ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", inset: 0, opacity: layer.opacity, mixBlendMode: layer.blendMode }, children: layer.elements.map((element, elementIndex) => {
         if (!element.visible || element.type === "audio" && !playAudio || look?.layers && !look.layers.includes(elementCategory(layer.name, element.type))) return null;
         const elementAudioGain = playAudio ? outputAudioGain(audioMix, element.content.audioBus) : 0;
@@ -13903,7 +14404,12 @@
         if (element.type === "video" && source) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneVideoElement, { element, style: base, audioGain: elementAudioGain }, element.id ?? elementIndex);
         if (element.type === "audio" && source) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneAudioElement, { element, style: base, audioGain: elementAudioGain }, element.id ?? elementIndex);
         if (element.type === "shape") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { ...base, borderRadius: elementNumber(element, "borderRadius", 0) }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneShapeFill, { content: element.content }) }, element.id ?? elementIndex);
-        return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { ...base, display: "flex", alignItems: "center", justifyContent: elementString(element, "align", "center") === "left" ? "flex-start" : elementString(element, "align", "center") === "right" ? "flex-end" : "center", color: elementString(element, "color", "#fff"), fontFamily: elementString(element, "fontFamily", "Manrope"), fontSize: mappedFontSize, fontWeight: elementNumber(element, "fontWeight", 700), textAlign: elementString(element, "align", "center"), lineHeight: 1.18, textShadow: "0 2px 8px rgba(0,0,0,.55)", whiteSpace: "pre-wrap" }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(DynamicText, { value: elementText(element) }) }, element.id ?? elementIndex);
+        const textStyle = { ...base, display: "flex", alignItems: "center", justifyContent: elementString(element, "align", "center") === "left" ? "flex-start" : elementString(element, "align", "center") === "right" ? "flex-end" : "center", color: elementString(element, "color", "#fff"), fontFamily: elementString(element, "fontFamily", "Manrope"), fontSize: mappedFontSize, fontWeight: elementNumber(element, "fontWeight", 700), textAlign: elementString(element, "align", "center"), lineHeight: 1.18, textShadow: "0 2px 8px rgba(0,0,0,.55)", whiteSpace: "pre-wrap" };
+        if (element.content.fitText === true) {
+          const { fontSize: _size, ...fitStyle } = textStyle;
+          return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(FitText, { value: elementText(element), baseFontSize: fontSize, minFontSize: 12, fontFamily: elementString(element, "fontFamily", "Manrope"), fontWeight: elementNumber(element, "fontWeight", 700), textAlign: elementString(element, "align", "center"), verticalAlign: elementString(element, "verticalAlign", "center"), textBoxWidth: 100, textBoxHeight: 100, style: fitStyle, sceneElement: element }, element.id ?? elementIndex);
+        }
+        return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: textStyle, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(DynamicText, { value: elementText(element) }) }, element.id ?? elementIndex);
       }) }, layer.id ?? layerIndex) : null)
     ] });
   };
@@ -13924,8 +14430,9 @@
   var SceneRenderer = ({ scene, mode, logoImage, look, showSafeAreaGuide = false, playAudio = false, keyFill = false }) => {
     if (mode === "black") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "data-testid": "black-mode", style: { position: "absolute", inset: 0, zIndex: 20, background: "#000", color: "#fff", display: "grid", placeItems: "center", fontSize: 72, fontWeight: 700 }, children: "BLACK" });
     if (mode === "logo") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "absolute", inset: 0, zIndex: 20, background: "#000", display: "grid", placeItems: "center" }, children: logoImage ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: "60%", maxHeight: "60%", objectFit: "contain" } }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { color: "#fff", fontSize: 72, fontWeight: 700 }, children: "Church Logo" }) });
-    const bg = keyFill ? "transparent" : look?.background || (typeof scene.theme?.bg === "string" ? scene.theme.bg : "#000");
-    const backgroundImage = !keyFill && typeof scene.theme?.backgroundImage === "string" ? toFileUrl(scene.theme.backgroundImage) : null;
+    const lookBackground = typeof look?.background === "string" && (look.backgroundOverride === true || look.backgroundOverride !== false && look.background.toLowerCase() !== "#111111") ? look.background : void 0;
+    const bg = keyFill ? "transparent" : lookBackground || (typeof scene.theme?.bg === "string" ? scene.theme.bg : look?.background || "#000");
+    const backgroundImage = !keyFill && typeof scene.theme?.backgroundImage === "string" ? scene.theme.backgroundImage : null;
     const sceneLook = keyFill && look?.layers ? { ...look, layers: look.layers.filter((layer) => layer !== "background") } : look;
     const transition = scene.transition?.type;
     const transitionMs = Math.max(50, Math.min(5e3, scene.transition?.durationMs || 350));
@@ -13967,7 +14474,7 @@
       blendBottom > 0 ? `linear-gradient(to top, #000 0%, transparent ${blendBottom}%)` : ""
     ].filter(Boolean).join(", ");
     const slices = Array.isArray(look?.slices) ? look.slices.filter((slice) => Boolean(slice && typeof slice === "object")).slice(0, 16).map(normalizeOutputSlice) : [];
-    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { "data-testid": "scene-output", style: { position: "absolute", inset: 0, overflow: "hidden", background: bg, animation: entranceAnimation }, children: [
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { "data-testid": "scene-output", style: { position: "absolute", inset: 0, overflow: "hidden", background: bg, animation: entranceAnimation, containerType: "size" }, children: [
       /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: mappedViewport, children: slices.length ? slices.map((slice, index) => {
         const source = slice.sourceRect;
         const target = slice.targetRect;
@@ -13996,7 +14503,7 @@
       const timer = window.setInterval(() => setNow(Date.now()), 1e3);
       return () => window.clearInterval(timer);
     }, []);
-    if (state.mode === "black") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "fixed", inset: 0, background: "#000" } });
+    if (state.mode === "black") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { "data-testid": "black-mode", style: { position: "fixed", inset: 0, background: "#000" } });
     if (state.mode === "logo") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { position: "fixed", inset: 0, background: "#05080e", display: "grid", placeItems: "center" }, children: logoImage ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: "45%", maxHeight: "45%", objectFit: "contain" } }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { style: { color: "#fff", fontSize: "6vh" }, children: "Church Logo" }) });
     const layout = state.stageLayout || DEFAULT_STAGE_LAYOUT;
     const scale = layout.fontScale || 1;
@@ -14008,6 +14515,7 @@
     const timerPrefix = stageTimer?.mode === "elapsed" ? "ELAPSED" : stageTimer?.label || "TIMER";
     const clock = new Date(now).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { "data-testid": "stage-output", style: { position: "fixed", inset: 0, display: "grid", gridTemplateRows: "auto minmax(0,1fr) auto", gap: "1.5vh", padding: "2vh 2vw", background: "#101827", color: "#f1f5fb", fontFamily: "Manrope, sans-serif", overflow: "hidden" }, children: [
+      !window.worship && typeof document !== "undefined" && !document.fullscreenElement && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { className: "browser-output-fullscreen", onClick: () => void document.documentElement.requestFullscreen?.().catch(() => void 0), children: "Fullscreen" }),
       /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("header", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid rgba(255,255,255,.16)", paddingBottom: "1vh" }, children: [
         /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { children: [
           /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { style: { fontSize: `${2.2 * scale}vh`, letterSpacing: ".12em" }, children: "STAGE DISPLAY" }),
@@ -14073,39 +14581,60 @@
     const stateReceivedAtRef = import_react3.default.useRef(null);
     const renderedLatencyRef = import_react3.default.useRef(null);
     import_react3.default.useEffect(() => {
-      if (window.worship?.outputs?.onOutputState) {
-        window.worship.outputs.onOutputState((payload) => {
-          if (payload?.outputId === outId && payload?.state) {
-            stateSentAtRef.current = Number.isFinite(Number(payload.sentAt)) ? Number(payload.sentAt) : Date.now();
-            stateReceivedAtRef.current = performance.now();
-            setState(payload.state);
-          }
-        });
+      const api = window.worship?.outputs;
+      const local = !api && typeof window !== "undefined" && /^https?:$/.test(window.location.protocol);
+      const unsubscribe = [];
+      const applyState = (payload) => {
+        if (payload?.outputId === outId && payload?.state) {
+          stateSentAtRef.current = Number.isFinite(Number(payload.sentAt)) ? Number(payload.sentAt) : Date.now();
+          stateReceivedAtRef.current = performance.now();
+          setState(payload.state);
+        }
+      };
+      const onAction = (payload) => {
+        const action = payload?.action;
+        if (!action || payload.outputId != null && payload.outputId !== outId) return;
+        if (action.startsWith("MEDIA_")) {
+          onMedia({ action: action.slice(6).toLowerCase(), seconds: payload.seconds });
+          return;
+        }
+        if (action === "BLACK") {
+          setState((prev) => ({ ...prev, mode: "black" }));
+        } else if (action === "FADE_TO_BLACK") {
+          setState((prev) => ({ ...prev, mode: "fade-to-black" }));
+        } else if (action === "LOGO") {
+          setState((prev) => ({ ...prev, mode: "logo" }));
+        } else if (action === "CLEAR") {
+          setState((prev) => ({ ...prev, mode: void 0 }));
+        } else if (action === "FULLSCREEN") {
+          if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => void 0);
+          else void document.documentElement.requestFullscreen?.().catch(() => void 0);
+        }
+      };
+      const onMedia = (payload) => {
+        pendingMediaActions.current.push(payload);
+        setMediaActionVersion((version) => version + 1);
+      };
+      if (typeof api?.onOutputState === "function") {
+        const cleanup = api.onOutputState(applyState);
+        if (typeof cleanup === "function") unsubscribe.push(cleanup);
       }
-      if (window.worship?.outputs?.onOutputAction) {
-        window.worship.outputs.onOutputAction((payload) => {
-          const action = payload?.action;
-          if (!action) return;
-          if (action === "BLACK") {
-            setState((prev) => ({ ...prev, mode: "black" }));
-          } else if (action === "FADE_TO_BLACK") {
-            setState((prev) => ({ ...prev, mode: "fade-to-black" }));
-          } else if (action === "LOGO") {
-            setState((prev) => ({ ...prev, mode: "logo" }));
-          } else if (action === "CLEAR") {
-            setState((prev) => ({ ...prev, mode: void 0 }));
-          }
-        });
+      if (typeof api?.onOutputAction === "function") {
+        const cleanup = api.onOutputAction(onAction);
+        if (typeof cleanup === "function") unsubscribe.push(cleanup);
       }
-      if (window.worship?.outputs?.onOutputMediaAction) {
-        window.worship.outputs.onOutputMediaAction((payload) => {
-          pendingMediaActions.current.push(payload);
-          setMediaActionVersion((version) => version + 1);
-        });
+      if (typeof api?.onOutputMediaAction === "function") {
+        const cleanup = api.onOutputMediaAction(onMedia);
+        if (typeof cleanup === "function") unsubscribe.push(cleanup);
       }
-      if (window.worship?.outputs?.setState) {
-        window.worship.outputs.setState(outId, { slideTitle: "Idle" });
+      if (local) {
+        unsubscribe.push(browserOutputs.onState(applyState), browserOutputs.onAction(onAction));
+        const cached = browserOutputs.getState(outId);
+        if (cached) applyState(cached);
+        browserOutputs.ready(outId);
       }
+      if (typeof api?.ready === "function") api.ready(outId);
+      return () => unsubscribe.forEach((cleanup) => cleanup());
     }, [outId]);
     import_react3.default.useLayoutEffect(() => {
       const sentAt = stateSentAtRef.current;
@@ -14175,7 +14704,6 @@
       });
     }, [mediaActionVersion, state.scene, state.mediaPath, state.mode]);
     const mode = state?.mode;
-    if (state.role === "stage") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(StageOutput, { state, outId, logoImage });
     const keyFill = state.role === "key-fill";
     const perOutLook = state.look || storedLook;
     const slide = state?.slideTitle ?? "Idle";
@@ -14201,7 +14729,8 @@
         videoRef.current.volume = fallbackAudioGain;
       }
     }, [mediaPlayback.playbackRate, state?.mediaPath, fallbackAudioGain]);
-    const inferredType = state?.mediaType || bgImage && (bgImage.endsWith(".mp4") || bgImage.endsWith(".mov") || bgImage.endsWith(".webm") || bgImage.endsWith(".mkv") || bgImage.endsWith(".avi") ? "video" : "image");
+    if (state.role === "stage") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(StageOutput, { state, outId, logoImage });
+    const inferredType = presentationMediaType(bgImage, state?.mediaPath ? state?.mediaType : theme?.backgroundType) || "image";
     const isVideo = inferredType === "video";
     const bgImageUrl = toFileUrl(bgImage);
     const layers = perOutLook.layers || ["background", "media", "slide_content"];
@@ -14244,27 +14773,11 @@
           overflow: "hidden"
         },
         children: [
+          !window.worship && typeof document !== "undefined" && !document.fullscreenElement && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { className: "browser-output-fullscreen", onClick: () => void document.documentElement.requestFullscreen?.().catch(() => void 0), children: "Fullscreen" }),
           state.scene ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(SceneRenderer, { scene: state.scene, mode, logoImage, look: perOutLook, playAudio: true, keyFill }, `${state.scene.id ?? "scene"}-${state.scene.cueId ?? state.scene.title}`) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
-            has("background") && bgImageUrl && !isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-              "img",
-              {
-                src: bgImageUrl,
-                alt: "",
-                style: {
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                  zIndex: 0
-                },
-                onError: (e) => {
-                  e.currentTarget.style.display = "none";
-                }
-              }
-            ),
-            has("media") && bgImageUrl && isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+            has("background") && bgImageUrl && !isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(PresentationBackground, { source: bgImageUrl, type: "image", gradient: theme?.gradient, opacity: theme?.opacity, blur: theme?.blur, style: { zIndex: 0 } }),
+            has("background") && !bgImageUrl && theme?.gradient && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(PresentationBackground, { gradient: theme.gradient, opacity: theme.opacity, blur: theme.blur, style: { zIndex: 0 } }),
+            (state?.mediaPath ? has("media") : has("background")) && bgImageUrl && isVideo && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
               "video",
               {
                 ref: videoRef,
@@ -14312,7 +14825,7 @@
                   display: "flex",
                   alignItems: verticalAlign === "top" ? "flex-start" : verticalAlign === "bottom" ? "flex-end" : "center",
                   justifyContent: "center",
-                  padding: "40px 60px",
+                  padding: 0,
                   maxWidth: "100%",
                   textShadow: "2px 2px 8px rgba(0,0,0,0.8)"
                 },
@@ -14338,6 +14851,8 @@
                     textBoxWidth,
                     textBoxHeight,
                     style: { color: textColor },
+                    textBoxX: theme?.textBoxX,
+                    textBoxY: theme?.textBoxY,
                     "aria-label": `Output ${outId} slide content`
                   }
                 )

@@ -72,7 +72,7 @@ const api = {
         deleteAsset: (args) => electron_1.ipcRenderer.invoke('media.deleteAsset', args),
     },
     outputs: {
-        onOutputState: (cb) => electron_1.ipcRenderer.on('output-state', (_e, payload) => cb(payload)),
+        onOutputState: (cb) => { const listener = (_e, payload) => cb(payload); electron_1.ipcRenderer.on('output-state', listener); return () => { electron_1.ipcRenderer.removeListener('output-state', listener); }; },
         setState: (outId, state) => electron_1.ipcRenderer.send('output-set-state', { outId, state }),
         setLocked: (outId, locked) => electron_1.ipcRenderer.send('output-set-locked', { outId, locked }),
         setOverlayState: (outId, payload) => electron_1.ipcRenderer.send('output-set-overlay-state', { outId, ...payload }),
@@ -85,7 +85,7 @@ const api = {
             media: (action, seconds) => electron_1.ipcRenderer.invoke('outputs.mediaControl', { action, seconds })
         },
         windowControl: (outId, action, bounds) => electron_1.ipcRenderer.send('output-window-control', { outId, action, bounds }),
-        createWindow: (displayId, fullScreen) => electron_1.ipcRenderer.invoke('outputs.createWindow', { displayId, fullScreen }),
+        createWindow: (displayId, fullScreen, outId) => electron_1.ipcRenderer.invoke('outputs.createWindow', { displayId, fullScreen }),
         createForDisplays: (displayIds, fullScreen) => electron_1.ipcRenderer.invoke('outputs.createForDisplays', { displayIds, fullScreen }),
         destroyWindow: (outId) => electron_1.ipcRenderer.invoke('outputs.destroyWindow', outId),
         list: () => electron_1.ipcRenderer.invoke('outputs.list'),
@@ -132,7 +132,22 @@ const api = {
             return () => electron_1.ipcRenderer.removeListener('remote-action', listener);
         },
     },
+    speech: {
+        status: (endpoint) => electron_1.ipcRenderer.invoke('speech.status', endpoint),
+        setup: () => electron_1.ipcRenderer.invoke('speech.setup'),
+        start: (endpoint) => electron_1.ipcRenderer.invoke('speech.start', endpoint),
+        stop: () => electron_1.ipcRenderer.invoke('speech.stop'),
+        transcribe: (args) => electron_1.ipcRenderer.invoke('speech.transcribe', args),
+        notes: {
+            list: (projectId) => electron_1.ipcRenderer.invoke('speech.notes.list', projectId),
+            get: (id) => electron_1.ipcRenderer.invoke('speech.notes.get', id),
+            save: (session) => electron_1.ipcRenderer.invoke('speech.notes.save', session),
+            delete: (id) => electron_1.ipcRenderer.invoke('speech.notes.delete', id),
+            export: (session, format) => electron_1.ipcRenderer.invoke('speech.notes.export', { session, format }),
+        },
+    },
     bibles: {
+        matchScripture: (text, translationId) => electron_1.ipcRenderer.invoke('bibles.matchScripture', { text, translationId }),
         listTranslations: () => electron_1.ipcRenderer.invoke('bibles.listTranslations'),
         openOsisFile: () => electron_1.ipcRenderer.invoke('bibles.openOsisFile'),
         importFromOsis: (translationCode, language, filePath) => electron_1.ipcRenderer.invoke('bibles.importFromOsis', { translationCode, language, filePath }),

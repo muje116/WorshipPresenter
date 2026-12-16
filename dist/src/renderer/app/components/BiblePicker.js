@@ -39,6 +39,12 @@ const react_1 = __importStar(require("react"));
 const store_1 = require("../store");
 const db_1 = require("../services/db");
 const ui_1 = require("./ui");
+const scriptureSearch_1 = require("../../../shared/scriptureSearch");
+const browserBible_1 = require("../services/browserBible");
+const browserMedia_1 = require("../services/browserMedia");
+const presentation_1 = require("../../../shared/presentation");
+const presentationScenes_1 = require("../../../shared/presentationScenes");
+const OutputView_1 = require("./OutputView");
 const OT_BOOKS = [
     'Genesis', 'Exodus', 'Leviticus', 'Numbers', 'Deuteronomy',
     'Joshua', 'Judges', 'Ruth', '1 Samuel', '2 Samuel',
@@ -57,18 +63,17 @@ const NT_BOOKS = [
     '1 Peter', '2 Peter', '1 John', '2 John', '3 John',
     'Jude', 'Revelation'
 ];
-const ALL_BOOKS = [...OT_BOOKS, ...NT_BOOKS];
 const uniqueTranslations = (items) => {
     const seen = new Set();
     return items.filter((item) => {
         const code = String(item.code || '').trim().toUpperCase();
-        if (!code || seen.has(code))
+        if (!code || item.verseCount === 0 || seen.has(code))
             return false;
         seen.add(code);
         return true;
     }).map((item) => ({ ...item, code: String(item.code).trim().toUpperCase() }));
 };
-const BiblePicker = ({ onQueueScripture }) => {
+const BiblePicker = ({ onQueueScripture, onOpenLiveScripture, onPreviewVerse, onSendVerse }) => {
     const setCurrentSlide = (0, store_1.useStore)((state) => state.setCurrentSlide);
     const setLiveSlide = (0, store_1.useStore)((state) => state.setLiveSlide);
     const liveSlide = (0, store_1.useStore)((state) => state.liveSlide);
@@ -96,7 +101,16 @@ const BiblePicker = ({ onQueueScripture }) => {
     const [showOnlinePanel, setShowOnlinePanel] = (0, react_1.useState)(false);
     const [isSearching, setIsSearching] = (0, react_1.useState)(false);
     const [dualMode, setDualMode] = (0, react_1.useState)(false);
-    const [selectedVerse, setSelectedVerse] = (0, react_1.useState)(null);
+    const [selectedVerse, setSelectedVerseState] = (0, react_1.useState)(null);
+    const [selectedVerses, setSelectedVerses] = (0, react_1.useState)([]);
+    const [clickToLive, setClickToLive] = (0, react_1.useState)(() => { try {
+        return localStorage.getItem('worship-scripture-click-live') !== 'false';
+    }
+    catch {
+        return true;
+    } });
+    const [searchCompleted, setSearchCompleted] = (0, react_1.useState)(false);
+    const [searchError, setSearchError] = (0, react_1.useState)('');
     const [otExpanded, setOtExpanded] = (0, react_1.useState)(true);
     const [ntExpanded, setNtExpanded] = (0, react_1.useState)(false);
     const [toast, setToast] = (0, react_1.useState)(null);
@@ -105,6 +119,29 @@ const BiblePicker = ({ onQueueScripture }) => {
     const chapterRequestRef = react_1.default.useRef(0);
     const verseRequestRef = react_1.default.useRef(0);
     const secondVerseRequestRef = react_1.default.useRef(0);
+    const searchRequestRef = react_1.default.useRef(0);
+    const searchTimerRef = react_1.default.useRef(null);
+    const searchQueryRef = react_1.default.useRef('');
+    const selectionAnchor = react_1.default.useRef('');
+    const selectedRef = react_1.default.useRef([]);
+    selectedRef.current = selectedVerses;
+    const setSelectedVerse = (verse) => { setSelectedVerseState(verse); setSelectedVerses(verse ? [verse] : []); if (!verse)
+        selectionAnchor.current = ''; };
+    const selection = (0, scriptureSearch_1.formatScriptureSelection)(selectedVerses);
+    const themeKey = JSON.stringify([theme.bg, theme.color, theme.backgroundImage, theme.backgroundType, theme.gradient, theme.fontSize, theme.fontFamily, theme.fontWeight, theme.textAlign, theme.verticalAlign, theme.textBoxWidth, theme.textBoxHeight, theme.textBoxX, theme.textBoxY, theme.opacity, theme.blur]);
+    const previousTheme = react_1.default.useRef(themeKey);
+    const themeActions = react_1.default.useRef({ preview: (_items) => { }, send: (_items) => { } });
+    (0, react_1.useEffect)(() => {
+        const changed = previousTheme.current !== themeKey;
+        previousTheme.current = themeKey;
+        if (!changed || !showThemeEditor || !selectedVerses.length)
+            return;
+        themeActions.current.preview(selectedVerses);
+        if (liveSlide === selection.reference)
+            themeActions.current.send(selectedVerses);
+    }, [themeKey, showThemeEditor]);
+    const visibleVerses = searchQuery.trim() ? searchResults : verses;
+    const bookSuggestions = (0, scriptureSearch_1.matchingBibleBooks)(searchQuery);
     const refreshCollections = async (preferredId) => {
         try {
             const result = await window.worship?.bibles?.collections?.list?.();
@@ -123,7 +160,7 @@ const BiblePicker = ({ onQueueScripture }) => {
     };
     (0, react_1.useEffect)(() => { void refreshCollections(); }, []);
     const refreshTranslations = async () => {
-        const translationsList = await window.worship.bibles.listTranslations();
+        const translationsList = await ((0, browserBible_1.bibleApi)()?.listTranslations ? (0, browserBible_1.bibleApi)().listTranslations() : browserBible_1.browserBible.listTranslations());
         const nextTranslations = uniqueTranslations(translationsList || []);
         setTranslations(nextTranslations);
         if (!nextTranslations.length) {
@@ -144,7 +181,7 @@ const BiblePicker = ({ onQueueScripture }) => {
         const loadBibleData = async () => {
             try {
                 await refreshTranslations();
-                const sources = await window.worship.bibles.getOnlineSources();
+                const sources = await ((0, browserBible_1.bibleApi)()?.getOnlineSources ? (0, browserBible_1.bibleApi)().getOnlineSources() : browserBible_1.browserBible.getOnlineSources());
                 if (sources?.length) {
                     setOnlineSources(sources);
                 }
@@ -205,53 +242,39 @@ const BiblePicker = ({ onQueueScripture }) => {
             return;
         const verse = verses.find((item) => item.verse === pendingVerseNumber);
         if (verse) {
-            handleVerseSelect(verse);
+            handleVerseSelect(verse, undefined, false);
             setPendingVerseNumber(null);
         }
     }, [pendingVerseNumber, verses]);
     (0, react_1.useEffect)(() => {
         const onKeyDown = (event) => {
-            if (!verses.length)
-                return;
-            // Never steal keys from fields or from a focused control: Enter in the search box
-            // must search, and arrows in a select must change the option, not move the verse.
-            if (event.ctrlKey || event.metaKey || event.altKey)
+            if (!visibleVerses.length || event.ctrlKey || event.metaKey || event.altKey)
                 return;
             const node = event.target;
             const tag = node?.tagName?.toLowerCase();
             if (tag === 'input' || tag === 'textarea' || tag === 'select' || node?.closest?.('[contenteditable="true"]'))
                 return;
-            if (event.key === 'Enter' && (tag === 'button' || tag === 'a' || node?.closest?.('button, a')))
+            if (tag === 'button' || tag === 'a' || node?.closest?.('button, a'))
                 return;
-            if (event.key === 'ArrowDown') {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
-                if (!selectedVerse)
-                    return handleVerseSelect(verses[0]);
-                const currentIndex = verses.findIndex((item) => item.verse === selectedVerse.verse);
-                const nextIndex = Math.min(verses.length - 1, currentIndex + 1);
-                handleVerseSelect(verses[nextIndex]);
-            }
-            if (event.key === 'ArrowUp') {
-                event.preventDefault();
-                if (!selectedVerse)
-                    return handleVerseSelect(verses[0]);
-                const currentIndex = verses.findIndex((item) => item.verse === selectedVerse.verse);
-                const prevIndex = Math.max(0, currentIndex - 1);
-                handleVerseSelect(verses[prevIndex]);
+                const currentIndex = selectedVerse ? visibleVerses.findIndex((item) => (0, scriptureSearch_1.scriptureVerseKey)(withContext(item)) === (0, scriptureSearch_1.scriptureVerseKey)(selectedVerse)) : -1;
+                const nextIndex = currentIndex < 0 ? 0 : event.key === 'ArrowDown' ? Math.min(visibleVerses.length - 1, currentIndex + 1) : Math.max(0, currentIndex - 1);
+                handleVerseSelect(visibleVerses[nextIndex], { shift: event.shiftKey }, false);
             }
             if (event.key === 'Enter' && selectedVerse) {
                 event.preventDefault();
-                sendToProjector();
+                void sendToProjector();
             }
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [verses, selectedVerse, dualMode, secondTranslation, secondVerses, selectedTranslation]);
+    }, [visibleVerses, selectedVerse, selectedVerses, dualMode, secondTranslation, secondVerses, selectedTranslation, clickToLive]);
     const loadChapters = async (book, translationId) => {
         const requestId = chapterRequestRef.current + 1;
         chapterRequestRef.current = requestId;
         try {
-            const chaptersList = await window.worship.bibles.getChapters(book, translationId);
+            const chaptersList = await ((0, browserBible_1.bibleApi)()?.getChapters ? (0, browserBible_1.bibleApi)().getChapters(book, translationId) : browserBible_1.browserBible.getChapters(book));
             if (requestId !== chapterRequestRef.current)
                 return;
             if (chaptersList && chaptersList.length) {
@@ -276,7 +299,7 @@ const BiblePicker = ({ onQueueScripture }) => {
         verseRequestRef.current = requestId;
         try {
             const translation = translations.find((item) => item.code === translationCode);
-            const versesList = await window.worship.bibles.getVerses(book, chapter, translation?.id);
+            const versesList = await ((0, browserBible_1.bibleApi)()?.getVerses ? (0, browserBible_1.bibleApi)().getVerses(book, chapter, translation?.id) : browserBible_1.browserBible.getVerses(book, chapter));
             if (requestId === verseRequestRef.current)
                 setVerses(versesList || []);
         }
@@ -291,7 +314,7 @@ const BiblePicker = ({ onQueueScripture }) => {
         secondVerseRequestRef.current = requestId;
         try {
             const translation = translations.find((item) => item.code === translationCode);
-            const versesList = await window.worship.bibles.getVerses(book, chapter, translation?.id);
+            const versesList = await ((0, browserBible_1.bibleApi)()?.getVerses ? (0, browserBible_1.bibleApi)().getVerses(book, chapter, translation?.id) : browserBible_1.browserBible.getVerses(book, chapter));
             if (requestId === secondVerseRequestRef.current)
                 setSecondVerses(versesList || []);
         }
@@ -301,36 +324,89 @@ const BiblePicker = ({ onQueueScripture }) => {
                 setSecondVerses([]);
         }
     };
-    const handleSearch = async () => {
-        if (!searchQuery.trim())
-            return;
-        const ref = searchQuery.trim().match(/^(.+?)\s+(\d+)(?::(\d+))?$/);
-        if (ref) {
-            const [, rawBook, rawChapter, rawVerse] = ref;
-            const matchedBook = ALL_BOOKS.find((book) => book.toLowerCase() === rawBook.toLowerCase());
-            if (matchedBook) {
-                setSelectedBook(matchedBook);
-                setSelectedChapter(Number(rawChapter));
-                setSearchResults([]);
-                if (rawVerse)
-                    setPendingVerseNumber(Number(rawVerse));
-                return;
-            }
+    const runSearch = async (raw, selectReference = false) => {
+        const query = raw.trim();
+        const request = ++searchRequestRef.current;
+        if (!query) {
+            setSearchResults([]);
+            setIsSearching(false);
+            setSearchCompleted(false);
+            setSearchError('');
+            return [];
         }
         setIsSearching(true);
+        setSearchCompleted(false);
+        setSearchError('');
         try {
-            const translation = translations.find(t => t.code === selectedTranslation);
-            const results = await window.worship.bibles.search(searchQuery, translation?.id);
+            const translation = translations.find((item) => item.code === selectedTranslation);
+            const parsed = (0, scriptureSearch_1.parseScriptureSearch)(query);
+            let results = [];
+            if ((0, browserBible_1.bibleApi)()?.search || !window.worship)
+                results = await (0, browserBible_1.searchBible)(query, translation?.id);
+            else if (parsed?.kind === 'reference') {
+                const chapter = await ((0, browserBible_1.bibleApi)()?.getVerses ? (0, browserBible_1.bibleApi)().getVerses(parsed.book, parsed.chapter || 1, translation?.id) : []);
+                results = (chapter || []).filter((verse) => !parsed.verses || parsed.verses.includes(Number(verse.verse))).map((verse) => ({ ...verse, book: verse.book || parsed.book, chapter: verse.chapter || parsed.chapter || 1 }));
+            }
+            else
+                results = verses.filter((verse) => query.toLowerCase().split(/\s+/).every((term) => String(verse.text || '').toLowerCase().includes(term)));
+            if (request !== searchRequestRef.current || searchQueryRef.current.trim() !== query)
+                return [];
             setSearchResults(results || []);
+            setSearchCompleted(true);
+            if (selectReference && parsed?.kind === 'reference' && parsed.verses?.length && results.length) {
+                setSelectedBook(parsed.book);
+                setSelectedChapter(parsed.chapter || 1);
+                applySelection(results, false);
+            }
+            return results || [];
         }
         catch (error) {
-            console.error('Search failed:', error);
-            setSearchResults([]);
+            if (request === searchRequestRef.current) {
+                setSearchResults([]);
+                setSearchCompleted(true);
+                setSearchError(error.message || 'Search failed');
+            }
+            return [];
         }
         finally {
-            setIsSearching(false);
+            if (request === searchRequestRef.current)
+                setIsSearching(false);
         }
     };
+    const changeSearch = (value) => {
+        if (value.trim() !== searchQueryRef.current.trim())
+            setSelectedVerse(null);
+        searchQueryRef.current = value;
+        searchRequestRef.current++;
+        if (searchTimerRef.current)
+            clearTimeout(searchTimerRef.current);
+        setSearchQuery(value);
+        setSearchError('');
+        setSearchCompleted(false);
+        setSearchResults([]);
+        setIsSearching(Boolean(value.trim()));
+    };
+    const handleSearch = () => {
+        if (searchTimerRef.current)
+            clearTimeout(searchTimerRef.current);
+        void runSearch(searchQueryRef.current, true);
+    };
+    (0, react_1.useEffect)(() => {
+        if (searchTimerRef.current)
+            clearTimeout(searchTimerRef.current);
+        if (!searchQuery.trim()) {
+            searchRequestRef.current++;
+            setSearchResults([]);
+            setIsSearching(false);
+            setSearchCompleted(false);
+            return;
+        }
+        searchTimerRef.current = setTimeout(() => { void runSearch(searchQuery); }, 140);
+        return () => { if (searchTimerRef.current)
+            clearTimeout(searchTimerRef.current); };
+    }, [searchQuery, selectedTranslation, translations]);
+    (0, react_1.useEffect)(() => () => { searchRequestRef.current++; if (searchTimerRef.current)
+        clearTimeout(searchTimerRef.current); }, []);
     const handleDownloadOnline = async (source) => {
         if (!source)
             return;
@@ -466,83 +542,162 @@ const BiblePicker = ({ onQueueScripture }) => {
             cleanup?.();
         }
     };
-    const getVerseContext = (verse) => ({
-        book: verse?.book || selectedBook,
-        chapter: Number(verse?.chapter || selectedChapter),
-    });
-    const buildVerseSlide = (verse) => {
-        const context = getVerseContext(verse);
-        const mainLabel = selectedTranslation.toUpperCase() || 'TEXT';
-        const lines = [
-            `${context.book} ${context.chapter}:${verse.verse}`,
-            `${mainLabel}: ${verse.text}`,
-        ];
+    const getVerseContext = (verse) => ({ book: verse?.book || selectedBook, chapter: Number(verse?.chapter || selectedChapter) });
+    const withContext = (verse) => ({ ...verse, ...getVerseContext(verse), verse: Number(verse.verse) });
+    const secondaryFor = (verse) => {
+        if (verse.secondaryText)
+            return { ...verse, text: verse.secondaryText };
+        if (verse.book === selectedBook && verse.chapter === selectedChapter)
+            return secondVerses.find((item) => Number(item.verse) === verse.verse);
+        return undefined;
+    };
+    const buildSelectionSlide = (items) => {
+        const formatted = (0, scriptureSearch_1.formatScriptureSelection)(items);
+        if (!formatted.verses.length)
+            return '';
+        const lines = [formatted.reference, `${selectedTranslation.toUpperCase() || 'TEXT'}: ${formatted.text}`];
         if (dualMode && secondTranslation && secondTranslation !== selectedTranslation) {
-            const secondary = secondVerses.find((item) => item.verse === verse.verse);
-            if (secondary?.text)
-                lines.push(`${secondTranslation.toUpperCase()}: ${secondary.text}`);
+            const secondary = formatted.verses.map((verse) => { const match = secondaryFor(verse); return match ? { ...verse, text: match.text } : null; }).filter((verse) => Boolean(verse));
+            if (secondary.length)
+                lines.push(`${secondTranslation.toUpperCase()}: ${(0, scriptureSearch_1.formatScriptureSelection)(secondary).text}`);
         }
         return lines.join('\n\n');
     };
-    const handleVerseSelect = (verse) => {
-        const context = getVerseContext(verse);
-        setSelectedVerse(verse);
-        if (verse?.book)
-            setSelectedBook(context.book);
-        if (verse?.chapter)
-            setSelectedChapter(context.chapter);
-        setCurrentSlide(buildVerseSlide(verse));
+    const buildVerseSlide = (verse) => buildSelectionSlide([withContext(verse)]);
+    const selectionEndVerse = (items) => {
+        if (items.length < 2)
+            return undefined;
+        const first = items[0];
+        return items.every((item, index) => item.book === first.book && item.chapter === first.chapter && item.verse === first.verse + index) ? items[items.length - 1].verse : undefined;
     };
-    const sendVerseToProjector = async (verse) => {
-        if (!verse)
+    const previewSelection = (items) => {
+        const formatted = (0, scriptureSearch_1.formatScriptureSelection)(items);
+        if (!formatted.verses.length)
             return;
-        const context = getVerseContext(verse);
-        const slideText = buildVerseSlide(verse);
+        if (onPreviewVerse)
+            onPreviewVerse({ ...formatted.verses[0], reference: formatted.reference, endVerse: selectionEndVerse(formatted.verses), text: formatted.text }, selectedTranslation);
+        else
+            setCurrentSlide(buildSelectionSlide(items));
+    };
+    const applySelection = (items, live = false) => {
+        const formatted = (0, scriptureSearch_1.formatScriptureSelection)(items.map(withContext));
+        const next = formatted.verses;
+        setSelectedVerses(next);
+        setSelectedVerseState(next[0] || null);
+        if (next[0])
+            selectionAnchor.current = (0, scriptureSearch_1.scriptureVerseKey)(next[0]);
+        if (next.length)
+            previewSelection(next);
+        if (live && clickToLive && next.length)
+            void sendVerseToProjector(next);
+    };
+    const handleVerseSelect = (verse, modifiers = {}, live = true) => {
+        const item = withContext(verse);
+        const key = (0, scriptureSearch_1.scriptureVerseKey)(item);
+        if (item.book)
+            setSelectedBook(item.book);
+        if (item.chapter)
+            setSelectedChapter(item.chapter);
+        let next = [item];
+        if (modifiers.toggle) {
+            const current = selectedRef.current;
+            next = current.some((entry) => (0, scriptureSearch_1.scriptureVerseKey)(entry) === key) ? current.filter((entry) => (0, scriptureSearch_1.scriptureVerseKey)(entry) !== key) : [...current, item];
+            selectionAnchor.current = key;
+        }
+        else if (modifiers.shift && selectionAnchor.current) {
+            const anchor = visibleVerses.findIndex((entry) => (0, scriptureSearch_1.scriptureVerseKey)(withContext(entry)) === selectionAnchor.current);
+            const target = visibleVerses.findIndex((entry) => (0, scriptureSearch_1.scriptureVerseKey)(withContext(entry)) === key);
+            if (anchor >= 0 && target >= 0)
+                next = visibleVerses.slice(Math.min(anchor, target), Math.max(anchor, target) + 1).map(withContext);
+        }
+        else
+            selectionAnchor.current = key;
+        const formatted = (0, scriptureSearch_1.formatScriptureSelection)(next);
+        setSelectedVerses(formatted.verses);
+        setSelectedVerseState(item);
+        if (!next.length) {
+            setSelectedVerseState(null);
+            return;
+        }
+        previewSelection(formatted.verses);
+        if (live && clickToLive)
+            void sendVerseToProjector(formatted.verses);
+    };
+    const sendVerseToProjector = async (input) => {
+        const items = Array.isArray(input) ? input : input ? [withContext(input)] : selectedVerses;
+        const formatted = (0, scriptureSearch_1.formatScriptureSelection)(items);
+        if (!formatted.verses.length)
+            return;
+        const first = formatted.verses[0];
+        const slideText = buildSelectionSlide(formatted.verses);
+        if (onSendVerse) {
+            const secondary = dualMode && secondTranslation && secondTranslation !== selectedTranslation ? formatted.verses.map((verse) => { const match = secondaryFor(verse); return match ? { ...verse, text: match.text } : null; }).filter((verse) => Boolean(verse)) : [];
+            const text = secondary.length ? `${selectedTranslation.toUpperCase()}: ${formatted.text}\n\n${secondTranslation.toUpperCase()}: ${(0, scriptureSearch_1.formatScriptureSelection)(secondary).text}` : formatted.text;
+            const result = onSendVerse({ ...first, reference: formatted.reference, endVerse: selectionEndVerse(formatted.verses), text }, secondary.length ? `${selectedTranslation} / ${secondTranslation}` : selectedTranslation);
+            if (result === false) {
+                setToast({ title: 'Presentation paused', detail: 'Resume before sending scripture live' });
+                return;
+            }
+            setToast({ title: formatted.verses.length > 1 ? 'Passage sent live' : 'Verse sent live', detail: `${formatted.reference} · ${selectedTranslation.toUpperCase()}` });
+            return;
+        }
         setCurrentSlide(slideText);
         setLiveSlide(slideText);
-        let OUTPUT_IDS = [1, 2];
+        let outputIds = [1, 2];
         try {
             const windows = await window?.worship?.outputs?.list?.();
-            if (Array.isArray(windows) && windows.length) {
-                OUTPUT_IDS = windows.map((item) => Number(item.id)).filter(Boolean);
+            if (Array.isArray(windows) && windows.length)
+                outputIds = windows.map((item) => Number(item.id)).filter(Boolean);
+        }
+        catch { /* fallback */ }
+        outputIds.forEach((id) => window?.worship?.outputs?.setState?.(id, { slideTitle: slideText }));
+        setToast({ title: formatted.verses.length > 1 ? 'Passage sent live' : 'Verse sent live', detail: `${formatted.reference} · ${selectedTranslation.toUpperCase()}` });
+    };
+    themeActions.current = { preview: previewSelection, send: (items) => { void sendVerseToProjector(items); } };
+    const chooseBackground = async () => {
+        try {
+            if (window.worship?.dialog?.openFiles) {
+                const paths = await window.worship.dialog.openFiles({ title: 'Choose Scripture Background', filters: [{ name: 'Images and videos', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'mp4', 'webm', 'mov', 'm4v'] }] });
+                if (paths?.[0])
+                    setTheme({ ...theme, backgroundImage: paths[0], backgroundType: (0, presentation_1.presentationMediaType)(paths[0]), gradient: '' });
+            }
+            else {
+                const files = await (0, browserMedia_1.pickBrowserMedia)();
+                if (!files.length)
+                    return;
+                const [asset] = await browserMedia_1.browserMedia.importFiles(files.slice(0, 1));
+                if (asset)
+                    setTheme({ ...theme, backgroundImage: asset.path, backgroundType: asset.type, gradient: '' });
             }
         }
-        catch {
-            // keep fallback outputs
+        catch (error) {
+            setToast({ title: 'Could not attach background', detail: String(error) });
         }
-        OUTPUT_IDS.forEach((id) => window?.worship?.outputs?.setState?.(id, { slideTitle: slideText }));
-        setToast({ title: 'Verse sent live', detail: `${context.book} ${context.chapter}:${verse.verse} · ${selectedTranslation.toUpperCase()}` });
     };
-    const sendToProjector = async () => {
-        await sendVerseToProjector(selectedVerse);
-    };
-    const handleVerseDoubleClick = (verse) => {
-        handleVerseSelect(verse);
-        void sendVerseToProjector(verse);
-    };
+    const sendToProjector = async () => { await sendVerseToProjector(selectedVerses); };
+    const handleVerseDoubleClick = (verse) => { if (!selectedVerses.length)
+        handleVerseSelect(verse, {}, false); void sendVerseToProjector(selectedVerses.length ? selectedVerses : [withContext(verse)]); };
     const addToSchedule = async () => {
-        if (!selectedVerse)
+        if (!selectedVerses.length)
             return;
         try {
-            const context = getVerseContext(selectedVerse);
-            const content = buildVerseSlide(selectedVerse);
+            const formatted = (0, scriptureSearch_1.formatScriptureSelection)(selectedVerses);
+            const content = buildSelectionSlide(selectedVerses);
             if (onQueueScripture)
-                await onQueueScripture({ title: `${context.book} ${context.chapter}:${selectedVerse.verse}`, text: content, reference: `${context.book} ${context.chapter}:${selectedVerse.verse}` });
+                await onQueueScripture({ title: formatted.reference, text: content, reference: formatted.reference, translation: selectedTranslation });
             else {
                 await db_1.dbService.schedule.addItem('scripture', content);
-                const nextItems = await db_1.dbService.schedule.getItems();
-                store_1.useStore.setState({ schedule: nextItems });
+                store_1.useStore.setState({ schedule: await db_1.dbService.schedule.getItems() });
             }
-            setToast({ title: 'Added to schedule', detail: `${context.book} ${context.chapter}:${selectedVerse.verse}` });
+            setToast({ title: 'Added to schedule', detail: formatted.reference });
         }
         catch (error) {
             console.error('Failed to add to schedule:', error);
         }
     };
     const formatVerseForSharing = (verse) => {
-        const context = getVerseContext(verse);
-        const reference = `${context.book} ${context.chapter}:${verse.verse}`;
-        return { reference, text: `"${verse.text}" — ${reference} (${selectedTranslation.toUpperCase()})` };
+        const formatted = (0, scriptureSearch_1.formatScriptureSelection)(selectedVerses.length ? selectedVerses : [withContext(verse)]);
+        return { reference: formatted.reference, text: `"${formatted.text}" — ${formatted.reference} (${selectedTranslation.toUpperCase()})` };
     };
     const copyVerse = async () => {
         if (!selectedVerse)
@@ -615,9 +770,9 @@ const BiblePicker = ({ onQueueScripture }) => {
         }
     };
     const saveSelectedVerseToCollection = async () => {
-        if (!selectedVerse)
+        if (!selectedVerses.length)
             return;
-        await saveVersesToCollection([collectionItemFromVerse(selectedVerse)]);
+        await saveVersesToCollection(selectedVerses.map((verse) => collectionItemFromVerse(verse)));
     };
     const saveChapterToCollection = async () => {
         if (!verses.length) {
@@ -670,7 +825,7 @@ const BiblePicker = ({ onQueueScripture }) => {
     };
     const openCollectionItem = (item) => {
         setScriptureView('reader');
-        setSearchResults([]);
+        changeSearch('');
         setSelectedBook(item.book);
         setSelectedChapter(item.chapter);
         if (translations.some((translation) => translation.code === item.translation)) {
@@ -688,7 +843,7 @@ const BiblePicker = ({ onQueueScripture }) => {
         const reference = `${item.book} ${item.chapter}:${item.verse}`;
         const text = formatCollectionItem(item);
         if (onQueueScripture)
-            await onQueueScripture({ title: reference, text, reference });
+            await onQueueScripture({ title: reference, text, reference, translation: item.translation });
         else {
             await db_1.dbService.schedule.addItem('scripture', text);
             if (refreshLegacySchedule)
@@ -711,12 +866,16 @@ const BiblePicker = ({ onQueueScripture }) => {
             setToast({ title: 'Could not queue collection', detail: error.message });
         }
     };
-    const wordCount = selectedVerse ? selectedVerse.text.split(/\s+/).filter(Boolean).length : 0;
-    return ((0, jsx_runtime_1.jsxs)("div", { className: "workspace-grid workspace-scripture", children: [(0, jsx_runtime_1.jsxs)("aside", { className: "panel explorer-panel", children: [(0, jsx_runtime_1.jsxs)("div", { className: "bible-pack-card", children: [(0, jsx_runtime_1.jsxs)("div", { className: "bible-pack-heading", children: [(0, jsx_runtime_1.jsxs)("div", { children: [(0, jsx_runtime_1.jsx)("span", { className: "panel-eyebrow", children: "TRANSLATION PACK" }), (0, jsx_runtime_1.jsx)("strong", { children: "English Bible XML" })] }), (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "globe", size: 16 })] }), (0, jsx_runtime_1.jsx)("p", { children: "Import multiple numbered Bible XML files at once. Translation codes are detected automatically and duplicate versions are skipped." }), (0, jsx_runtime_1.jsxs)("button", { className: "live-button full", onClick: handleImportXmlPack, disabled: importProgress !== null, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "upload", size: 14 }), " ", importProgress !== null ? `Loading XML (${importProgress}%)` : 'Load Bible XML set'] }), (0, jsx_runtime_1.jsx)("small", { className: "bible-pack-codes", children: "TPT \u00B7 NIV \u00B7 GW \u00B7 GNT \u00B7 EASY \u00B7 AMPC \u00B7 AMP \u00B7 TLB \u00B7 NLT" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "import-osis-row", children: [(0, jsx_runtime_1.jsxs)("button", { className: "live-button full", onClick: handleImportOsis, disabled: importProgress !== null, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "upload", size: 14 }), " ", importProgress !== null ? `Importing (${importProgress}%)` : 'Import OSIS Bible'] }), importProgress !== null && ((0, jsx_runtime_1.jsx)("div", { style: { width: '100%', height: 6, backgroundColor: '#334155', borderRadius: 3, marginTop: 6, overflow: 'hidden' }, children: (0, jsx_runtime_1.jsx)("div", { style: { width: `${importProgress}%`, height: '100%', backgroundColor: '#3b82f6', transition: 'width 0.2s ease-in-out' } }) }))] }), (0, jsx_runtime_1.jsx)("div", { className: "import-osis-row", style: { marginTop: 6 }, children: (0, jsx_runtime_1.jsxs)("button", { className: "soft-button full", onClick: handleImportEasyWorship, disabled: importProgress !== null, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "upload", size: 14 }), " Import EasyWorship EWB"] }) }), (0, jsx_runtime_1.jsx)("div", { className: "import-osis-row", style: { marginTop: 6 }, children: (0, jsx_runtime_1.jsxs)("button", { className: "soft-button full", onClick: () => setShowOnlinePanel(!showOnlinePanel), children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "globe", size: 14 }), " ", showOnlinePanel ? 'Hide Online Bibles' : 'Download Bible Online'] }) }), showOnlinePanel && ((0, jsx_runtime_1.jsxs)("div", { className: "online-bibles-panel", children: [downloadProgress !== null && downloadingCode && ((0, jsx_runtime_1.jsxs)("div", { style: { marginBottom: 8 }, children: [(0, jsx_runtime_1.jsxs)("small", { style: { color: 'var(--text-muted)' }, children: ["Downloading ", downloadingCode, "... (", downloadProgress, "%)"] }), (0, jsx_runtime_1.jsx)("div", { style: { width: '100%', height: 6, backgroundColor: '#334155', borderRadius: 3, marginTop: 4, overflow: 'hidden' }, children: (0, jsx_runtime_1.jsx)("div", { style: { width: `${downloadProgress}%`, height: '100%', backgroundColor: '#22c55e', transition: 'width 0.2s ease-in-out' } }) })] })), (0, jsx_runtime_1.jsx)("div", { className: "online-sources-list", children: onlineSources.length === 0 ? ((0, jsx_runtime_1.jsx)("div", { style: { padding: 8, color: 'var(--text-muted)', fontSize: '0.75rem' }, children: "No online sources available." })) : (onlineSources.map((source, idx) => {
+    const wordCount = selectedVerses.reduce((count, verse) => count + String(verse.text || '').split(/\s+/).filter(Boolean).length, 0);
+    return ((0, jsx_runtime_1.jsxs)("div", { className: "workspace-grid workspace-scripture", children: [(0, jsx_runtime_1.jsxs)("aside", { className: "panel explorer-panel", children: [(0, jsx_runtime_1.jsxs)("div", { className: "bible-pack-card", children: [(0, jsx_runtime_1.jsxs)("div", { className: "bible-pack-heading", children: [(0, jsx_runtime_1.jsxs)("div", { children: [(0, jsx_runtime_1.jsx)("span", { className: "panel-eyebrow", children: "TRANSLATION PACK" }), (0, jsx_runtime_1.jsx)("strong", { children: "English Bible XML" })] }), (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "globe", size: 16 })] }), (0, jsx_runtime_1.jsx)("p", { children: "Import multiple numbered Bible XML files at once. Translation codes are detected automatically and duplicate versions are skipped." }), (0, jsx_runtime_1.jsxs)("button", { className: "live-button full", onClick: handleImportXmlPack, disabled: importProgress !== null, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "upload", size: 14 }), " ", importProgress !== null ? `Loading XML (${importProgress}%)` : 'Load Bible XML set'] }), (0, jsx_runtime_1.jsx)("small", { className: "bible-pack-codes", children: "TPT \u00B7 NIV \u00B7 GW \u00B7 GNT \u00B7 EASY \u00B7 AMPC \u00B7 AMP \u00B7 TLB \u00B7 NLT" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "import-osis-row", children: [(0, jsx_runtime_1.jsxs)("button", { className: "live-button full", onClick: handleImportOsis, disabled: importProgress !== null, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "upload", size: 14 }), " ", importProgress !== null ? `Importing (${importProgress}%)` : 'Import OSIS Bible'] }), importProgress !== null && ((0, jsx_runtime_1.jsx)("div", { style: { width: '100%', height: 6, backgroundColor: '#334155', borderRadius: 3, marginTop: 6, overflow: 'hidden' }, children: (0, jsx_runtime_1.jsx)("div", { style: { width: `${importProgress}%`, height: '100%', backgroundColor: '#3b82f6', transition: 'width 0.2s ease-in-out' } }) }))] }), (0, jsx_runtime_1.jsx)("div", { className: "import-osis-row", style: { marginTop: 6 }, children: (0, jsx_runtime_1.jsxs)("button", { className: "soft-button full", onClick: handleImportEasyWorship, disabled: importProgress !== null, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "upload", size: 14 }), " Import EasyWorship EWB"] }) }), onOpenLiveScripture && (0, jsx_runtime_1.jsx)("div", { className: "import-osis-row", style: { marginTop: 6 }, children: (0, jsx_runtime_1.jsxs)("button", { className: "soft-button full", onClick: onOpenLiveScripture, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "mic", size: 14 }), " Open Live Scripture"] }) }), (0, jsx_runtime_1.jsx)("div", { className: "import-osis-row", style: { marginTop: 6 }, children: (0, jsx_runtime_1.jsxs)("button", { className: "soft-button full", onClick: () => setShowOnlinePanel(!showOnlinePanel), children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "globe", size: 14 }), " ", showOnlinePanel ? 'Hide Online Bibles' : 'Download Bible Online'] }) }), showOnlinePanel && ((0, jsx_runtime_1.jsxs)("div", { className: "online-bibles-panel", children: [downloadProgress !== null && downloadingCode && ((0, jsx_runtime_1.jsxs)("div", { style: { marginBottom: 8 }, children: [(0, jsx_runtime_1.jsxs)("small", { style: { color: 'var(--text-muted)' }, children: ["Downloading ", downloadingCode, "... (", downloadProgress, "%)"] }), (0, jsx_runtime_1.jsx)("div", { style: { width: '100%', height: 6, backgroundColor: '#334155', borderRadius: 3, marginTop: 4, overflow: 'hidden' }, children: (0, jsx_runtime_1.jsx)("div", { style: { width: `${downloadProgress}%`, height: '100%', backgroundColor: '#22c55e', transition: 'width 0.2s ease-in-out' } }) })] })), (0, jsx_runtime_1.jsx)("div", { className: "online-sources-list", children: onlineSources.length === 0 ? ((0, jsx_runtime_1.jsx)("div", { style: { padding: 8, color: 'var(--text-muted)', fontSize: '0.75rem' }, children: "No online sources available." })) : (onlineSources.map((source, idx) => {
                                     const isInstalled = translations.some(t => t.code === source.code);
                                     const isDownloading = downloadingCode === source.code;
                                     return ((0, jsx_runtime_1.jsxs)("div", { className: `online-source-row ${source.available === false ? 'restricted' : ''}`, children: [(0, jsx_runtime_1.jsxs)("div", { className: "online-source-info", children: [(0, jsx_runtime_1.jsx)("strong", { children: source.name }), (0, jsx_runtime_1.jsxs)("small", { children: [source.code, " \u00B7 ", source.language, " \u00B7 ", source.license || 'Direct download'] })] }), isInstalled ? ((0, jsx_runtime_1.jsx)("span", { className: "installed-badge", children: "Installed" })) : source.available === false ? ((0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => handleDownloadOnline(source), title: source.infoUrl || source.url, children: "Source" })) : ((0, jsx_runtime_1.jsx)("button", { className: "soft-button", disabled: isDownloading, onClick: () => handleDownloadOnline(source), children: isDownloading ? `${downloadProgress}%` : 'Download' }))] }, idx));
-                                })) })] })), (0, jsx_runtime_1.jsxs)("div", { className: "explorer-section-header", onClick: () => setOtExpanded(!otExpanded), children: [(0, jsx_runtime_1.jsx)("span", { className: `chevron ${otExpanded ? 'open' : ''}`, children: "\u25B6" }), "Old Testament"] }), otExpanded && ((0, jsx_runtime_1.jsx)("div", { className: "book-list", children: OT_BOOKS.map(book => ((0, jsx_runtime_1.jsx)("button", { className: `book-item ${selectedBook === book ? 'active' : ''}`, onClick: () => { setSelectedBook(book); setSelectedVerse(null); setSearchResults([]); }, children: book }, book))) })), (0, jsx_runtime_1.jsxs)("div", { className: "explorer-section-header", onClick: () => setNtExpanded(!ntExpanded), children: [(0, jsx_runtime_1.jsx)("span", { className: `chevron ${ntExpanded ? 'open' : ''}`, children: "\u25B6" }), "New Testament"] }), ntExpanded && ((0, jsx_runtime_1.jsx)("div", { className: "book-list", children: NT_BOOKS.map(book => ((0, jsx_runtime_1.jsx)("button", { className: `book-item ${selectedBook === book ? 'active' : ''}`, onClick: () => { setSelectedBook(book); setSelectedVerse(null); setSearchResults([]); }, children: book }, book))) }))] }), (0, jsx_runtime_1.jsxs)("section", { className: "panel scripture-content-panel", children: [(0, jsx_runtime_1.jsxs)("div", { className: "scripture-view-tabs", role: "tablist", "aria-label": "Scripture workspace", children: [(0, jsx_runtime_1.jsx)("button", { className: scriptureView === 'reader' ? 'active' : '', role: "tab", "aria-selected": scriptureView === 'reader', onClick: () => setScriptureView('reader'), children: "Reader" }), (0, jsx_runtime_1.jsxs)("button", { className: scriptureView === 'collections' ? 'active' : '', role: "tab", "aria-selected": scriptureView === 'collections', onClick: () => setScriptureView('collections'), children: ["Collections ", (0, jsx_runtime_1.jsx)("span", { children: scriptureCollections.length })] })] }), scriptureView === 'collections' ? (0, jsx_runtime_1.jsxs)("div", { className: "scripture-collections-pane", children: [(0, jsx_runtime_1.jsxs)("div", { className: "scripture-collections-heading", children: [(0, jsx_runtime_1.jsxs)("div", { children: [(0, jsx_runtime_1.jsx)("span", { className: "panel-eyebrow", children: "SAVED PASSAGES" }), (0, jsx_runtime_1.jsx)("h2", { children: "Scripture Collections" }), (0, jsx_runtime_1.jsx)("p", { children: "Keep verse snapshots together and queue them as a set." })] }), !collectionDraft && (0, jsx_runtime_1.jsxs)("button", { className: "live-button", onClick: () => setCollectionDraft({ name: '' }), children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "plus", size: 14 }), " New collection"] })] }), collectionDraft && (0, jsx_runtime_1.jsxs)("form", { className: "scripture-collection-form", onSubmit: (event) => { void saveCollectionDraft(event); }, children: [(0, jsx_runtime_1.jsxs)("label", { className: "scene-field", children: [(0, jsx_runtime_1.jsx)("span", { children: collectionDraft.id ? 'Rename collection' : 'Collection name' }), (0, jsx_runtime_1.jsx)("input", { autoFocus: true, maxLength: 120, value: collectionDraft.name, onChange: (event) => setCollectionDraft({ ...collectionDraft, name: event.target.value }), placeholder: "e.g. Easter readings" })] }), (0, jsx_runtime_1.jsx)("button", { className: "live-button", type: "submit", disabled: savingCollection || !collectionDraft.name.trim(), children: savingCollection ? 'Saving…' : collectionDraft.id ? 'Save name' : 'Create collection' }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", type: "button", disabled: savingCollection, onClick: () => setCollectionDraft(null), children: "Cancel" })] }), !scriptureCollections.length ? (0, jsx_runtime_1.jsxs)("div", { className: "scripture-collections-empty", children: [(0, jsx_runtime_1.jsx)("strong", { children: "No collections yet" }), (0, jsx_runtime_1.jsx)("span", { children: "Create a collection, then save a verse or an entire chapter from Reader." })] }) : (0, jsx_runtime_1.jsx)("div", { className: "scripture-collection-list", children: scriptureCollections.map((collection) => (0, jsx_runtime_1.jsxs)("article", { className: `scripture-collection-card ${selectedCollectionId === collection.id ? 'active' : ''}`, children: [(0, jsx_runtime_1.jsxs)("div", { className: "scripture-collection-card-heading", children: [(0, jsx_runtime_1.jsxs)("button", { className: "scripture-collection-select", onClick: () => setSelectedCollectionId(collection.id), children: [(0, jsx_runtime_1.jsx)("strong", { children: collection.name }), (0, jsx_runtime_1.jsxs)("small", { children: [collection.items.length, " saved verse", collection.items.length === 1 ? '' : 's'] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-collection-actions", children: [(0, jsx_runtime_1.jsx)("button", { className: "text-button", title: "Rename collection", onClick: () => setCollectionDraft({ id: collection.id, name: collection.name }), children: "Rename" }), (0, jsx_runtime_1.jsx)("button", { className: "text-button danger", title: "Delete collection", onClick: () => { void deleteCollection(collection); }, children: "Delete" })] })] }), selectedCollectionId === collection.id && (0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsx)("div", { className: "scripture-collection-toolbar", children: (0, jsx_runtime_1.jsxs)("button", { className: "soft-button", disabled: !collection.items.length, onClick: () => { void queueCollection(collection); }, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "queue", size: 13 }), " Queue collection"] }) }), !collection.items.length ? (0, jsx_runtime_1.jsx)("div", { className: "scripture-collection-empty-items", children: "This collection is empty. Use Reader to save a verse or a chapter." }) : (0, jsx_runtime_1.jsx)("div", { className: "scripture-collection-items", children: collection.items.map((item) => (0, jsx_runtime_1.jsxs)("div", { className: "scripture-collection-verse", children: [(0, jsx_runtime_1.jsxs)("button", { className: "scripture-collection-verse-content", onClick: () => openCollectionItem(item), title: "Open this verse in Reader", children: [(0, jsx_runtime_1.jsxs)("strong", { children: [item.book, " ", item.chapter, ":", item.verse] }), (0, jsx_runtime_1.jsxs)("small", { children: [item.translation, item.secondaryTranslation ? ` + ${item.secondaryTranslation}` : ''] }), (0, jsx_runtime_1.jsx)("span", { children: item.text }), item.secondaryText && (0, jsx_runtime_1.jsx)("span", { className: "scripture-collection-secondary", children: item.secondaryText })] }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-collection-verse-actions", children: [(0, jsx_runtime_1.jsx)("button", { className: "text-button", onClick: () => { void queueCollectionItem(item).catch((error) => setToast({ title: 'Could not queue passage', detail: error.message })); }, children: "Queue" }), (0, jsx_runtime_1.jsx)("button", { className: "text-button danger", onClick: () => { void removeCollectionItem(item); }, children: "Remove" })] })] }, item.id)) })] })] }, collection.id)) })] }) : (0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("div", { className: "scripture-search-bar", children: [(0, jsx_runtime_1.jsx)("span", { className: "search-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "search", size: 16 }) }), (0, jsx_runtime_1.jsx)("input", { className: "scripture-search-input", value: searchQuery, onChange: (e) => setSearchQuery(e.target.value), onKeyDown: (e) => e.key === 'Enter' && handleSearch(), placeholder: `${selectedBook} 1:1` }), (0, jsx_runtime_1.jsxs)("select", { className: "translation-selector", value: selectedTranslation, onChange: (e) => {
+                                })) })] })), (0, jsx_runtime_1.jsxs)("div", { className: "explorer-section-header", onClick: () => setOtExpanded(!otExpanded), children: [(0, jsx_runtime_1.jsx)("span", { className: `chevron ${otExpanded ? 'open' : ''}`, children: "\u25B6" }), "Old Testament"] }), otExpanded && ((0, jsx_runtime_1.jsx)("div", { className: "book-list", children: OT_BOOKS.map(book => ((0, jsx_runtime_1.jsx)("button", { className: `book-item ${selectedBook === book ? 'active' : ''}`, onClick: () => { setSelectedBook(book); setSelectedChapter(1); setSelectedVerse(null); changeSearch(''); }, children: book }, book))) })), (0, jsx_runtime_1.jsxs)("div", { className: "explorer-section-header", onClick: () => setNtExpanded(!ntExpanded), children: [(0, jsx_runtime_1.jsx)("span", { className: `chevron ${ntExpanded ? 'open' : ''}`, children: "\u25B6" }), "New Testament"] }), ntExpanded && ((0, jsx_runtime_1.jsx)("div", { className: "book-list", children: NT_BOOKS.map(book => ((0, jsx_runtime_1.jsx)("button", { className: `book-item ${selectedBook === book ? 'active' : ''}`, onClick: () => { setSelectedBook(book); setSelectedChapter(1); setSelectedVerse(null); changeSearch(''); }, children: book }, book))) }))] }), (0, jsx_runtime_1.jsxs)("section", { className: "panel scripture-content-panel", children: [(0, jsx_runtime_1.jsxs)("div", { className: "scripture-view-tabs", role: "tablist", "aria-label": "Scripture workspace", children: [(0, jsx_runtime_1.jsx)("button", { className: scriptureView === 'reader' ? 'active' : '', role: "tab", "aria-selected": scriptureView === 'reader', onClick: () => setScriptureView('reader'), children: "Reader" }), (0, jsx_runtime_1.jsxs)("button", { className: scriptureView === 'collections' ? 'active' : '', role: "tab", "aria-selected": scriptureView === 'collections', onClick: () => setScriptureView('collections'), children: ["Collections ", (0, jsx_runtime_1.jsx)("span", { children: scriptureCollections.length })] })] }), scriptureView === 'collections' ? (0, jsx_runtime_1.jsxs)("div", { className: "scripture-collections-pane", children: [(0, jsx_runtime_1.jsxs)("div", { className: "scripture-collections-heading", children: [(0, jsx_runtime_1.jsxs)("div", { children: [(0, jsx_runtime_1.jsx)("span", { className: "panel-eyebrow", children: "SAVED PASSAGES" }), (0, jsx_runtime_1.jsx)("h2", { children: "Scripture Collections" }), (0, jsx_runtime_1.jsx)("p", { children: "Keep verse snapshots together and queue them as a set." })] }), !collectionDraft && (0, jsx_runtime_1.jsxs)("button", { className: "live-button", onClick: () => setCollectionDraft({ name: '' }), children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "plus", size: 14 }), " New collection"] })] }), collectionDraft && (0, jsx_runtime_1.jsxs)("form", { className: "scripture-collection-form", onSubmit: (event) => { void saveCollectionDraft(event); }, children: [(0, jsx_runtime_1.jsxs)("label", { className: "scene-field", children: [(0, jsx_runtime_1.jsx)("span", { children: collectionDraft.id ? 'Rename collection' : 'Collection name' }), (0, jsx_runtime_1.jsx)("input", { autoFocus: true, maxLength: 120, value: collectionDraft.name, onChange: (event) => setCollectionDraft({ ...collectionDraft, name: event.target.value }), placeholder: "e.g. Easter readings" })] }), (0, jsx_runtime_1.jsx)("button", { className: "live-button", type: "submit", disabled: savingCollection || !collectionDraft.name.trim(), children: savingCollection ? 'Saving…' : collectionDraft.id ? 'Save name' : 'Create collection' }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", type: "button", disabled: savingCollection, onClick: () => setCollectionDraft(null), children: "Cancel" })] }), !scriptureCollections.length ? (0, jsx_runtime_1.jsxs)("div", { className: "scripture-collections-empty", children: [(0, jsx_runtime_1.jsx)("strong", { children: "No collections yet" }), (0, jsx_runtime_1.jsx)("span", { children: "Create a collection, then save a verse or an entire chapter from Reader." })] }) : (0, jsx_runtime_1.jsx)("div", { className: "scripture-collection-list", children: scriptureCollections.map((collection) => (0, jsx_runtime_1.jsxs)("article", { className: `scripture-collection-card ${selectedCollectionId === collection.id ? 'active' : ''}`, children: [(0, jsx_runtime_1.jsxs)("div", { className: "scripture-collection-card-heading", children: [(0, jsx_runtime_1.jsxs)("button", { className: "scripture-collection-select", onClick: () => setSelectedCollectionId(collection.id), children: [(0, jsx_runtime_1.jsx)("strong", { children: collection.name }), (0, jsx_runtime_1.jsxs)("small", { children: [collection.items.length, " saved verse", collection.items.length === 1 ? '' : 's'] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-collection-actions", children: [(0, jsx_runtime_1.jsx)("button", { className: "text-button", title: "Rename collection", onClick: () => setCollectionDraft({ id: collection.id, name: collection.name }), children: "Rename" }), (0, jsx_runtime_1.jsx)("button", { className: "text-button danger", title: "Delete collection", onClick: () => { void deleteCollection(collection); }, children: "Delete" })] })] }), selectedCollectionId === collection.id && (0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsx)("div", { className: "scripture-collection-toolbar", children: (0, jsx_runtime_1.jsxs)("button", { className: "soft-button", disabled: !collection.items.length, onClick: () => { void queueCollection(collection); }, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "queue", size: 13 }), " Queue collection"] }) }), !collection.items.length ? (0, jsx_runtime_1.jsx)("div", { className: "scripture-collection-empty-items", children: "This collection is empty. Use Reader to save a verse or a chapter." }) : (0, jsx_runtime_1.jsx)("div", { className: "scripture-collection-items", children: collection.items.map((item) => (0, jsx_runtime_1.jsxs)("div", { className: "scripture-collection-verse", children: [(0, jsx_runtime_1.jsxs)("button", { className: "scripture-collection-verse-content", onClick: () => openCollectionItem(item), title: "Open this verse in Reader", children: [(0, jsx_runtime_1.jsxs)("strong", { children: [item.book, " ", item.chapter, ":", item.verse] }), (0, jsx_runtime_1.jsxs)("small", { children: [item.translation, item.secondaryTranslation ? ` + ${item.secondaryTranslation}` : ''] }), (0, jsx_runtime_1.jsx)("span", { children: item.text }), item.secondaryText && (0, jsx_runtime_1.jsx)("span", { className: "scripture-collection-secondary", children: item.secondaryText })] }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-collection-verse-actions", children: [(0, jsx_runtime_1.jsx)("button", { className: "text-button", onClick: () => { void queueCollectionItem(item).catch((error) => setToast({ title: 'Could not queue passage', detail: error.message })); }, children: "Queue" }), (0, jsx_runtime_1.jsx)("button", { className: "text-button danger", onClick: () => { void removeCollectionItem(item); }, children: "Remove" })] })] }, item.id)) })] })] }, collection.id)) })] }) : (0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("div", { className: "scripture-search-bar", children: [(0, jsx_runtime_1.jsx)("span", { className: "search-icon", children: (0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "search", size: 16 }) }), (0, jsx_runtime_1.jsx)("input", { className: "scripture-search-input", value: searchQuery, onChange: (e) => changeSearch(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleSearch();
+                                        } if (e.key === 'Escape')
+                                            changeSearch(''); }, placeholder: `${selectedBook} 1:1 · Search verses or references`, "aria-label": "Search verses or references" }), searchQuery && (0, jsx_runtime_1.jsx)("button", { className: "text-button", "aria-label": "Clear verse search", onClick: () => changeSearch(''), children: "\u00D7" }), (0, jsx_runtime_1.jsxs)("select", { className: "translation-selector", value: selectedTranslation, onChange: (e) => {
                                             setSelectedTranslation(e.target.value);
                                             setSelectedVerse(null);
                                             setVerses([]);
@@ -725,15 +884,19 @@ const BiblePicker = ({ onQueueScripture }) => {
                                         }, "aria-label": "Bible translation", children: [!translations.length && (0, jsx_runtime_1.jsx)("option", { value: "", children: "No versions loaded" }), translations.map(t => (0, jsx_runtime_1.jsxs)("option", { value: t.code, children: [t.code.toUpperCase(), " \u00B7 ", t.name] }, t.code))] }), (0, jsx_runtime_1.jsxs)("label", { style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.72rem', color: 'var(--text-muted)', cursor: 'pointer' }, children: [(0, jsx_runtime_1.jsx)("input", { type: "checkbox", checked: dualMode, onChange: (e) => setDualMode(e.target.checked), style: { borderRadius: 4 } }), "Dual"] }), dualMode && ((0, jsx_runtime_1.jsx)("select", { className: "translation-selector", value: secondTranslation, onChange: (e) => {
                                             setSecondTranslation(e.target.value);
                                             setSecondVerses([]);
-                                        }, "aria-label": "Second Bible translation", children: translations.filter((item) => item.code !== selectedTranslation).map(t => (0, jsx_runtime_1.jsxs)("option", { value: t.code, children: [t.code.toUpperCase(), " \u00B7 ", t.name] }, t.code)) }))] }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-reader-actions", children: [(0, jsx_runtime_1.jsxs)("label", { children: ["Save to", (0, jsx_runtime_1.jsxs)("select", { className: "translation-selector", value: selectedCollectionId ?? '', onChange: (event) => setSelectedCollectionId(event.target.value ? Number(event.target.value) : null), "aria-label": "Save passages to collection", children: [(0, jsx_runtime_1.jsx)("option", { value: "", children: "Choose a collection" }), scriptureCollections.map((collection) => (0, jsx_runtime_1.jsx)("option", { value: collection.id, children: collection.name }, collection.id))] })] }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", disabled: !selectedVerse || !selectedCollectionId, onClick: () => { void saveSelectedVerseToCollection(); }, children: "Save verse" }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", disabled: !verses.length || !selectedCollectionId, onClick: () => { void saveChapterToCollection(); }, children: "Save chapter" }), (0, jsx_runtime_1.jsx)("button", { className: "text-button", onClick: () => { setCollectionDraft({ name: '' }); setScriptureView('collections'); }, children: "New collection" })] }), (0, jsx_runtime_1.jsx)("h2", { className: "scripture-book-title", children: selectedBook }), (0, jsx_runtime_1.jsx)("p", { className: "scripture-book-subtitle", children: "Select a chapter to begin" }), (0, jsx_runtime_1.jsx)("div", { className: "chapter-chip-grid", children: chapters.map(ch => ((0, jsx_runtime_1.jsx)("button", { className: `chapter-chip ${selectedChapter === ch ? 'active' : ''}`, onClick: () => { setSelectedChapter(ch); setSelectedVerse(null); setSearchResults([]); }, children: ch }, ch))) }), (0, jsx_runtime_1.jsxs)("div", { className: "verse-reader", children: [verses.length > 0 && ((0, jsx_runtime_1.jsxs)("div", { className: "verse-chapter-label", children: [(0, jsx_runtime_1.jsxs)("span", { className: "verse-chapter-pill", children: ["Chapter ", selectedChapter] }), (0, jsx_runtime_1.jsx)("span", { className: "verse-chapter-pill", children: selectedTranslation.toUpperCase() })] })), searchResults.length > 0 ? (searchResults.map((result, idx) => ((0, jsx_runtime_1.jsxs)("div", { className: `verse-row ${selectedVerse === result ? 'selected' : ''}`, onClick: () => handleVerseSelect(result), onDoubleClick: () => handleVerseDoubleClick(result), title: "Click to preview \u00B7 double-click to send live", children: [(0, jsx_runtime_1.jsx)("span", { className: "verse-number", children: result.verse }), (0, jsx_runtime_1.jsxs)("div", { children: [(0, jsx_runtime_1.jsxs)("div", { style: { fontSize: '0.72rem', color: 'var(--primary)', marginBottom: 4 }, children: [result.book, " ", result.chapter, ":", result.verse] }), (0, jsx_runtime_1.jsx)("div", { className: "verse-text", children: result.text })] })] }, idx)))) : verses.length > 0 ? (verses.map((verse, index) => ((0, jsx_runtime_1.jsxs)("div", { className: `verse-row ${selectedVerse?.verse === verse.verse ? 'selected' : ''}`, onClick: () => handleVerseSelect(verse), onDoubleClick: () => handleVerseDoubleClick(verse), title: "Click to preview \u00B7 double-click to send live", children: [(0, jsx_runtime_1.jsx)("span", { className: "verse-number", children: verse.verse }), (0, jsx_runtime_1.jsxs)("div", { style: { flex: 1 }, children: [(0, jsx_runtime_1.jsx)("div", { className: "verse-text", children: verse.text }), dualMode && secondVerses.length > 0 && ((0, jsx_runtime_1.jsx)("div", { className: "verse-text-secondary", children: secondVerses.find(v => v.verse === verse.verse)?.text }))] }), (0, jsx_runtime_1.jsx)("div", { className: "verse-row-hotkeys", children: selectedVerse?.verse === verse.verse ? ((0, jsx_runtime_1.jsxs)("button", { className: "soft-button", onClick: (event) => { event.stopPropagation(); sendToProjector(); }, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 13 }), " Live"] })) : ((0, jsx_runtime_1.jsxs)("button", { className: "soft-button", onClick: (event) => {
-                                                        event.stopPropagation();
-                                                        if (index + 1 < verses.length)
-                                                            handleVerseSelect(verses[index + 1]);
-                                                    }, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "chevron", size: 13 }), " Next"] })) })] }, verse.verse)))) : ((0, jsx_runtime_1.jsxs)("div", { style: { textAlign: 'center', padding: 40, color: 'var(--text-muted)' }, children: [(0, jsx_runtime_1.jsx)("div", { style: { fontSize: '2rem', marginBottom: 8 }, children: "\uD83D\uDCD6" }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: '0.85rem' }, children: "Select a book and chapter to view verses" }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: '0.72rem', marginTop: 4 }, children: "Or search for specific text" })] }))] })] })] }), (0, jsx_runtime_1.jsxs)("aside", { className: "panel scripture-inspector", children: [(0, jsx_runtime_1.jsxs)("div", { className: "inspector-header", children: [(0, jsx_runtime_1.jsx)("h3", { className: "inspector-title", children: "Inspector" }), liveSlide && liveSlide.includes(selectedBook) && ((0, jsx_runtime_1.jsxs)("div", { className: "inspector-live-pill", children: [(0, jsx_runtime_1.jsx)("span", { className: "dot" }), " LIVE NOW"] }))] }), selectedVerse ? ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("div", { className: "verse-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "verse-card-label", children: "Currently Selected" }), (0, jsx_runtime_1.jsxs)("div", { className: "verse-card-ref", children: [selectedBook, " ", selectedChapter, ":", selectedVerse.verse] }), (0, jsx_runtime_1.jsxs)("div", { className: "verse-card-text", children: ["\"", selectedVerse.text, "\""] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "inspector-actions", children: [(0, jsx_runtime_1.jsxs)("div", { className: "inspector-button-row", children: [(0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: copyVerse, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "copy", size: 14 }), " Copy"] }), (0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: shareVerse, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "share", size: 14 }), " Share"] }), (0, jsx_runtime_1.jsxs)("button", { className: `ghost-button ${showThemeEditor ? 'active' : ''}`, onClick: () => setShowThemeEditor((open) => !open), children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "palette", size: 14 }), " Edit Theme"] })] }), showThemeEditor && ((0, jsx_runtime_1.jsxs)("div", { className: "scripture-theme-editor", children: [(0, jsx_runtime_1.jsxs)("label", { children: ["Font Size (", theme.fontSize, ")"] }), (0, jsx_runtime_1.jsx)("input", { type: "range", min: 28, max: 90, value: theme.fontSize, onChange: (event) => setTheme({ ...theme, fontSize: Number(event.target.value) }) }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-theme-colors", children: [(0, jsx_runtime_1.jsxs)("label", { children: ["Text ", (0, jsx_runtime_1.jsx)("input", { type: "color", value: theme.color, onChange: (event) => setTheme({ ...theme, color: event.target.value }) })] }), (0, jsx_runtime_1.jsxs)("label", { children: ["Background ", (0, jsx_runtime_1.jsx)("input", { type: "color", value: theme.bg, onChange: (event) => setTheme({ ...theme, bg: event.target.value }) })] })] }), (0, jsx_runtime_1.jsx)("div", { className: "scripture-theme-colors", children: (0, jsx_runtime_1.jsxs)("label", { children: ["Align", (0, jsx_runtime_1.jsxs)("select", { className: "input", value: theme.textAlign || 'center', onChange: (event) => setTheme({ ...theme, textAlign: event.target.value }), children: [(0, jsx_runtime_1.jsx)("option", { value: "left", children: "Left" }), (0, jsx_runtime_1.jsx)("option", { value: "center", children: "Center" }), (0, jsx_runtime_1.jsx)("option", { value: "right", children: "Right" })] })] }) }), (0, jsx_runtime_1.jsx)("small", { children: "Theme changes apply immediately to all projected text, including the verse already on screen." })] })), (0, jsx_runtime_1.jsxs)("button", { className: "send-projector-btn", onClick: sendToProjector, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 15 }), " Send to Projector"] }), (0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: addToSchedule, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "queue", size: 15 }), " Add to Schedule"] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "inspector-meta-grid", children: [(0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Word Count" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: wordCount })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Style" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: "Lyric Bold" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Motion" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: "Static" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Translation" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: selectedTranslation.toUpperCase() })] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "projection-preview", children: [(0, jsx_runtime_1.jsxs)("div", { className: "preview-text", children: [selectedVerse.text.slice(0, 80), selectedVerse.text.length > 80 ? '...' : '', dualMode && secondTranslation && secondTranslation !== selectedTranslation && (() => {
-                                                const secondary = secondVerses.find((item) => item.verse === selectedVerse.verse);
-                                                if (!secondary?.text)
-                                                    return null;
-                                                return ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsx)("br", {}), (0, jsx_runtime_1.jsxs)("span", { style: { opacity: 0.75, fontSize: '0.9em' }, children: [secondTranslation.toUpperCase(), ": ", secondary.text.slice(0, 80), secondary.text.length > 80 ? '...' : ''] })] }));
-                                            })()] }), (0, jsx_runtime_1.jsxs)("span", { className: "preview-label", children: ["Preview", dualMode && secondTranslation ? ' · Dual' : ''] })] })] })) : ((0, jsx_runtime_1.jsxs)("div", { style: { padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }, children: [(0, jsx_runtime_1.jsx)("div", { style: { fontSize: '2rem', marginBottom: 8 }, children: "\uD83D\uDCD6" }), "Select a verse to see details and send to projector"] })), toast && ((0, jsx_runtime_1.jsx)("div", { style: { padding: '8px 14px 14px' }, children: (0, jsx_runtime_1.jsxs)("div", { className: "ui-inline-notice", children: [(0, jsx_runtime_1.jsx)("strong", { children: toast.title }), toast.detail ? (0, jsx_runtime_1.jsx)("small", { children: toast.detail }) : null] }) }))] })] }));
+                                        }, "aria-label": "Second Bible translation", children: translations.filter((item) => item.code !== selectedTranslation).map(t => (0, jsx_runtime_1.jsxs)("option", { value: t.code, children: [t.code.toUpperCase(), " \u00B7 ", t.name] }, t.code)) }))] }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-reader-actions", children: [(0, jsx_runtime_1.jsxs)("label", { children: ["Save to", (0, jsx_runtime_1.jsxs)("select", { className: "translation-selector", value: selectedCollectionId ?? '', onChange: (event) => setSelectedCollectionId(event.target.value ? Number(event.target.value) : null), "aria-label": "Save passages to collection", children: [(0, jsx_runtime_1.jsx)("option", { value: "", children: "Choose a collection" }), scriptureCollections.map((collection) => (0, jsx_runtime_1.jsx)("option", { value: collection.id, children: collection.name }, collection.id))] })] }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", disabled: !selectedVerses.length || !selectedCollectionId, onClick: () => { void saveSelectedVerseToCollection(); }, children: selectedVerses.length > 1 ? 'Save selected' : 'Save verse' }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", disabled: !verses.length || !selectedCollectionId, onClick: () => { void saveChapterToCollection(); }, children: "Save chapter" }), (0, jsx_runtime_1.jsx)("button", { className: "text-button", onClick: () => { setCollectionDraft({ name: '' }); setScriptureView('collections'); }, children: "New collection" }), (0, jsx_runtime_1.jsxs)("label", { className: "scripture-click-live", children: [(0, jsx_runtime_1.jsx)("input", { type: "checkbox", checked: clickToLive, onChange: (event) => { setClickToLive(event.target.checked); try {
+                                                    localStorage.setItem('worship-scripture-click-live', String(event.target.checked));
+                                                }
+                                                catch { /* storage may be unavailable */ } } }), " Send live on click"] })] }), searchQuery.trim() && (0, jsx_runtime_1.jsx)("div", { className: "scripture-search-status", role: "status", "aria-live": "polite", children: isSearching ? 'Searching verses…' : searchError ? `Search failed: ${searchError}` : searchCompleted ? `${searchResults.length} verse${searchResults.length === 1 ? '' : 's'} found${searchResults.length === 100 ? ' (showing first 100)' : ''}` : '' }), searchQuery.trim() && bookSuggestions.length > 1 && (0, jsx_runtime_1.jsx)("div", { className: "scripture-book-suggestions", "aria-label": "Matching books", children: bookSuggestions.map((book) => (0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { setSelectedBook(book); setSelectedChapter(1); setSelectedVerse(null); changeSearch(''); }, children: book }, book)) }), selectedVerses.length > 0 && (0, jsx_runtime_1.jsxs)("div", { className: "scripture-selection-toolbar", children: [(0, jsx_runtime_1.jsxs)("span", { "aria-live": "polite", children: [selectedVerses.length, " verse", selectedVerses.length === 1 ? '' : 's', " selected"] }), (0, jsx_runtime_1.jsx)("button", { className: "soft-button", disabled: !visibleVerses.length, onClick: () => { const items = visibleVerses.map(withContext); setSelectedVerses(items); setSelectedVerseState(items[0] || null); previewSelection(items); }, children: "Select all visible" }), (0, jsx_runtime_1.jsx)("button", { className: "text-button", onClick: () => setSelectedVerse(null), children: "Clear selection" }), (0, jsx_runtime_1.jsxs)("button", { className: "soft-button", onClick: () => { void sendToProjector(); }, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 13 }), " Send selected"] })] }), (0, jsx_runtime_1.jsx)("h2", { className: "scripture-book-title", children: selectedBook }), (0, jsx_runtime_1.jsx)("p", { className: "scripture-book-subtitle", children: "Select a chapter to begin" }), (0, jsx_runtime_1.jsx)("div", { className: "chapter-chip-grid", children: chapters.map(ch => ((0, jsx_runtime_1.jsx)("button", { className: `chapter-chip ${selectedChapter === ch ? 'active' : ''}`, onClick: () => { setSelectedChapter(ch); setSelectedVerse(null); changeSearch(''); }, children: ch }, ch))) }), (0, jsx_runtime_1.jsxs)("div", { className: "verse-reader", role: "listbox", "aria-label": "Bible verses", "aria-multiselectable": "true", children: [verses.length > 0 && !searchQuery.trim() && (0, jsx_runtime_1.jsxs)("div", { className: "verse-chapter-label", children: [(0, jsx_runtime_1.jsxs)("span", { className: "verse-chapter-pill", children: ["Chapter ", selectedChapter] }), (0, jsx_runtime_1.jsx)("span", { className: "verse-chapter-pill", children: selectedTranslation.toUpperCase() })] }), visibleVerses.length > 0 ? visibleVerses.map((verse, index) => {
+                                        const item = withContext(verse);
+                                        const key = (0, scriptureSearch_1.scriptureVerseKey)(item);
+                                        const isSelected = selectedVerses.some((entry) => (0, scriptureSearch_1.scriptureVerseKey)(entry) === key);
+                                        return (0, jsx_runtime_1.jsxs)("div", { className: `verse-row ${isSelected ? 'selected' : ''}`, role: "option", "aria-selected": isSelected, tabIndex: 0, onClick: (event) => handleVerseSelect(item, { toggle: event.ctrlKey || event.metaKey, shift: event.shiftKey }), onDoubleClick: () => handleVerseDoubleClick(item), onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') {
+                                                event.preventDefault();
+                                                event.stopPropagation();
+                                                handleVerseSelect(item, { toggle: event.key === ' ' || event.ctrlKey || event.metaKey, shift: event.shiftKey });
+                                            } }, title: "Click to show live \u00B7 Ctrl/\u2318 to toggle \u00B7 Shift for a range", children: [(0, jsx_runtime_1.jsx)("input", { className: "verse-selection-checkbox", type: "checkbox", checked: isSelected, "aria-label": `Select verse ${item.book} ${item.chapter}:${item.verse}`, onClick: (event) => event.stopPropagation(), onChange: () => handleVerseSelect(item, { toggle: true }) }), (0, jsx_runtime_1.jsx)("span", { className: "verse-number", children: item.verse }), (0, jsx_runtime_1.jsxs)("div", { className: "verse-row-body", children: [searchQuery.trim() && (0, jsx_runtime_1.jsxs)("div", { className: "verse-result-reference", children: [item.book, " ", item.chapter, ":", item.verse] }), (0, jsx_runtime_1.jsx)("div", { className: "verse-text", children: item.text }), dualMode && secondVerses.length > 0 && secondaryFor(item)?.text && (0, jsx_runtime_1.jsx)("div", { className: "verse-text-secondary", children: secondaryFor(item)?.text })] }), (0, jsx_runtime_1.jsx)("div", { className: "verse-row-hotkeys", children: isSelected ? (0, jsx_runtime_1.jsxs)("button", { className: "soft-button", "aria-label": `Send ${item.book} ${item.chapter}:${item.verse} live`, onClick: (event) => { event.stopPropagation(); void sendToProjector(); }, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 13 }), " Live"] }) : (0, jsx_runtime_1.jsxs)("button", { className: "soft-button", "aria-label": `Next after verse ${item.verse}`, onClick: (event) => { event.stopPropagation(); if (index + 1 < visibleVerses.length)
+                                                            handleVerseSelect(visibleVerses[index + 1], {}, false); }, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "chevron", size: 13 }), " Next"] }) })] }, key);
+                                    }) : searchQuery.trim() && !isSearching ? (0, jsx_runtime_1.jsxs)("div", { className: "scripture-empty", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "search", size: 30 }), (0, jsx_runtime_1.jsx)("strong", { children: searchError ? 'Could not search verses' : 'No matching verses' }), (0, jsx_runtime_1.jsx)("span", { children: searchError || 'Try another word, phrase, or reference such as John 3:16.' })] }) : !searchQuery.trim() ? (0, jsx_runtime_1.jsxs)("div", { className: "scripture-empty", children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "scripture", size: 30 }), (0, jsx_runtime_1.jsx)("strong", { children: "Select a book and chapter to view verses" }), (0, jsx_runtime_1.jsx)("span", { children: "Or search for a reference or verse text." })] }) : null] })] })] }), (0, jsx_runtime_1.jsxs)("aside", { className: "panel scripture-inspector", children: [(0, jsx_runtime_1.jsxs)("div", { className: "inspector-header", children: [(0, jsx_runtime_1.jsx)("h3", { className: "inspector-title", children: "Inspector" }), liveSlide && liveSlide.includes(selectedBook) && ((0, jsx_runtime_1.jsxs)("div", { className: "inspector-live-pill", children: [(0, jsx_runtime_1.jsx)("span", { className: "dot" }), " LIVE NOW"] }))] }), selectedVerse ? ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [(0, jsx_runtime_1.jsxs)("div", { className: "verse-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "verse-card-label", children: "Currently Selected" }), (0, jsx_runtime_1.jsx)("div", { className: "verse-card-ref", children: selection.reference || `${selectedBook} ${selectedChapter}:${selectedVerse.verse}` }), (0, jsx_runtime_1.jsxs)("div", { className: "verse-card-text", children: ["\"", selection.text || selectedVerse.text, "\""] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "inspector-actions", children: [(0, jsx_runtime_1.jsxs)("div", { className: "inspector-button-row", children: [(0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: copyVerse, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "copy", size: 14 }), " Copy"] }), (0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: shareVerse, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "share", size: 14 }), " Share"] }), (0, jsx_runtime_1.jsxs)("button", { className: `ghost-button ${showThemeEditor ? 'active' : ''}`, onClick: () => setShowThemeEditor((open) => !open), children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "palette", size: 14 }), " Edit Theme"] })] }), showThemeEditor && ((0, jsx_runtime_1.jsxs)("div", { className: "scripture-theme-editor", children: [(0, jsx_runtime_1.jsxs)("label", { children: ["Font Size (", theme.fontSize, ")"] }), (0, jsx_runtime_1.jsx)("input", { type: "range", "aria-label": "Verse font size", min: 24, max: 90, value: theme.fontSize, onChange: (event) => setTheme({ ...theme, fontSize: Number(event.target.value) }) }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-theme-colors", children: [(0, jsx_runtime_1.jsxs)("label", { children: ["Text ", (0, jsx_runtime_1.jsx)("input", { type: "color", value: theme.color, onChange: (event) => setTheme({ ...theme, color: event.target.value }) })] }), (0, jsx_runtime_1.jsxs)("label", { children: ["Background ", (0, jsx_runtime_1.jsx)("input", { type: "color", value: theme.bg, onChange: (event) => setTheme({ ...theme, bg: event.target.value }) })] })] }), (0, jsx_runtime_1.jsx)("div", { className: "scripture-theme-colors", children: (0, jsx_runtime_1.jsxs)("label", { children: ["Align", (0, jsx_runtime_1.jsxs)("select", { "aria-label": "Verse text alignment", className: "input", value: theme.textAlign || 'center', onChange: (event) => setTheme({ ...theme, textAlign: event.target.value }), children: [(0, jsx_runtime_1.jsx)("option", { value: "left", children: "Left" }), (0, jsx_runtime_1.jsx)("option", { value: "center", children: "Center" }), (0, jsx_runtime_1.jsx)("option", { value: "right", children: "Right" })] })] }) }), (0, jsx_runtime_1.jsxs)("label", { children: ["Vertical Position", (0, jsx_runtime_1.jsxs)("select", { className: "input", "aria-label": "Verse vertical position", value: theme.verticalAlign || 'center', onChange: (event) => setTheme({ ...theme, verticalAlign: event.target.value, textBoxY: undefined }), children: [(0, jsx_runtime_1.jsx)("option", { value: "top", children: "Top Half" }), (0, jsx_runtime_1.jsx)("option", { value: "center", children: "Center" }), (0, jsx_runtime_1.jsx)("option", { value: "bottom", children: "Bottom Half" })] })] }), (0, jsx_runtime_1.jsxs)("label", { children: ["Content Width \u00B7 ", theme.textBoxWidth ?? 90, "%", (0, jsx_runtime_1.jsx)("input", { type: "range", "aria-label": "Verse content width", min: 40, max: 100, value: theme.textBoxWidth ?? 90, onChange: (event) => setTheme({ ...theme, textBoxWidth: Number(event.target.value) }) })] }), (0, jsx_runtime_1.jsxs)("label", { children: ["Content Height \u00B7 ", theme.textBoxHeight ?? 70, "%", (0, jsx_runtime_1.jsx)("input", { type: "range", "aria-label": "Verse content height", min: 25, max: 100, value: theme.textBoxHeight ?? 70, onChange: (event) => setTheme({ ...theme, textBoxHeight: Number(event.target.value) }) })] }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-theme-colors", children: [(0, jsx_runtime_1.jsxs)("label", { children: ["Horizontal offset", (0, jsx_runtime_1.jsx)("input", { type: "range", "aria-label": "Verse horizontal offset", min: 0, max: 100 - (theme.textBoxWidth ?? 90), value: theme.textBoxX ?? (100 - (theme.textBoxWidth ?? 90)) / 2, onChange: (event) => setTheme({ ...theme, textBoxX: Number(event.target.value) }) })] }), (0, jsx_runtime_1.jsxs)("label", { children: ["Vertical offset", (0, jsx_runtime_1.jsx)("input", { type: "range", "aria-label": "Verse vertical offset", min: 0, max: 100 - (theme.textBoxHeight ?? 70), value: theme.textBoxY ?? (theme.verticalAlign === 'top' ? 6 : theme.verticalAlign === 'bottom' ? 94 - (theme.textBoxHeight ?? 70) : (100 - (theme.textBoxHeight ?? 70)) / 2), onChange: (event) => setTheme({ ...theme, textBoxY: Number(event.target.value) }) })] })] }), (0, jsx_runtime_1.jsx)("button", { className: "text-button", onClick: () => setTheme({ ...theme, textBoxX: undefined, textBoxY: undefined }), children: "Reset offsets" }), (0, jsx_runtime_1.jsxs)("label", { children: ["Background media path", (0, jsx_runtime_1.jsx)("input", { className: "input", "aria-label": "Verse background path", value: theme.backgroundImage?.startsWith('data:') ? 'Imported browser media' : theme.backgroundImage || '', readOnly: theme.backgroundImage?.startsWith('data:'), placeholder: "File path or HTTPS URL", onChange: (event) => setTheme({ ...theme, backgroundImage: event.target.value, backgroundType: (0, presentation_1.presentationMediaType)(event.target.value), gradient: '' }) })] }), (0, jsx_runtime_1.jsxs)("div", { className: "scripture-theme-colors", children: [(0, jsx_runtime_1.jsx)("button", { className: "soft-button", onClick: () => { void chooseBackground(); }, children: "Choose image or video" }), (0, jsx_runtime_1.jsx)("button", { className: "text-button", onClick: () => setTheme({ ...theme, backgroundImage: '', backgroundType: undefined }), children: "Remove background" })] }), (0, jsx_runtime_1.jsx)("small", { children: "Theme changes apply immediately to the selected verse, including when it is already live." })] })), (0, jsx_runtime_1.jsxs)("button", { className: "send-projector-btn", onClick: sendToProjector, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "send", size: 15 }), " ", selectedVerses.length > 1 ? 'Send passage to projector' : 'Send to Projector'] }), (0, jsx_runtime_1.jsxs)("button", { className: "ghost-button", onClick: addToSchedule, children: [(0, jsx_runtime_1.jsx)(ui_1.AppIcon, { name: "queue", size: 15 }), " Add to Schedule"] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "inspector-meta-grid", children: [(0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Word Count" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: wordCount })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Style" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: "Lyric Bold" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Motion" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: "Static" })] }), (0, jsx_runtime_1.jsxs)("div", { className: "meta-card", children: [(0, jsx_runtime_1.jsx)("div", { className: "meta-card-label", children: "Translation" }), (0, jsx_runtime_1.jsx)("div", { className: "meta-card-value", children: selectedTranslation.toUpperCase() })] })] }), (0, jsx_runtime_1.jsxs)("div", { className: "projection-preview", "aria-label": "Scripture projection preview", children: [(0, jsx_runtime_1.jsx)(OutputView_1.SceneRenderer, { scene: (0, presentationScenes_1.createGeneratedTextScene)({ projectId: 0, cueId: 0, title: selection.reference, text: selection.text || selectedVerse.text, theme: theme, order: 1, kind: 'scripture', reference: `${selection.reference} · ${selectedTranslation}`, slideIndex: 1 }) }), (0, jsx_runtime_1.jsxs)("span", { className: "preview-label", children: ["Preview", dualMode && secondTranslation ? ' · Dual' : ''] })] })] })) : ((0, jsx_runtime_1.jsxs)("div", { style: { padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }, children: [(0, jsx_runtime_1.jsx)("div", { style: { fontSize: '2rem', marginBottom: 8 }, children: "\uD83D\uDCD6" }), "Select a verse to see details and send to projector"] })), toast && ((0, jsx_runtime_1.jsx)("div", { style: { padding: '8px 14px 14px' }, children: (0, jsx_runtime_1.jsxs)("div", { className: "ui-inline-notice", children: [(0, jsx_runtime_1.jsx)("strong", { children: toast.title }), toast.detail ? (0, jsx_runtime_1.jsx)("small", { children: toast.detail }) : null] }) }))] })] }));
 };
 exports.BiblePicker = BiblePicker;

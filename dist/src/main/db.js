@@ -9,7 +9,8 @@ const electron_1 = require("electron");
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const better_sqlite3_1 = __importDefault(require("better-sqlite3"));
-const CURRENT_SCHEMA_VERSION = 6;
+const bundledBible_1 = require("./bundledBible");
+const CURRENT_SCHEMA_VERSION = 7;
 function hasColumn(table, column) {
     try {
         const rows = exports.db.prepare(`PRAGMA table_info(${table})`).all();
@@ -110,7 +111,8 @@ async function initDB() {
       text_style TEXT,
       backgroundImage TEXT,
       text_color TEXT,
-      font_size INTEGER
+      font_size INTEGER,
+      settings_json TEXT NOT NULL DEFAULT '{}'
     );
     CREATE TABLE IF NOT EXISTS media_assets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -303,6 +305,18 @@ async function initDB() {
       order_num INTEGER NOT NULL DEFAULT 1,
       FOREIGN KEY(collection_id) REFERENCES scripture_collections(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS live_scripture_sessions (
+      id TEXT PRIMARY KEY,
+      project_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER,
+      transcript_json TEXT NOT NULL DEFAULT '[]',
+      matches_json TEXT NOT NULL DEFAULT '[]',
+      notes TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY(project_id) REFERENCES show_projects(id) ON DELETE CASCADE
+    );
   `);
         // FTS5 virtual table for fast full-text verse search
         exports.db.exec(`
@@ -340,6 +354,8 @@ async function initDB() {
         exports.db.exec(`
     CREATE INDEX IF NOT EXISTS idx_verses_book_chapter ON verses(book, chapter);
     CREATE INDEX IF NOT EXISTS idx_verses_bible_book_chapter ON verses(bible_id, book, chapter);
+    CREATE INDEX IF NOT EXISTS idx_verses_bible_reference ON verses(bible_id, book, chapter, verse);
+    CREATE INDEX IF NOT EXISTS idx_live_scripture_project ON live_scripture_sessions(project_id, started_at DESC);
     CREATE INDEX IF NOT EXISTS idx_song_sections_song_id ON song_sections(song_id);
     CREATE INDEX IF NOT EXISTS idx_schedule_items_schedule_id ON schedule_items(schedule_id, order_num);
     CREATE INDEX IF NOT EXISTS idx_media_assets_folder_type ON media_assets(folder_id, type);
@@ -360,6 +376,7 @@ async function initDB() {
             ensureColumn('show_elements', 'group_id', 'TEXT');
             ensureColumn('themes', 'text_color', 'TEXT');
             ensureColumn('themes', 'font_size', 'INTEGER');
+            ensureColumn('themes', 'settings_json', "TEXT NOT NULL DEFAULT '{}'");
             ensureColumn('bibles', 'name', 'TEXT');
             ensureColumn('media_assets', 'name', 'TEXT');
             ensureColumn('media_assets', 'thumbnail', 'TEXT');
@@ -436,18 +453,10 @@ async function initDB() {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_show_stage_layouts_project_output_unique ON show_stage_layouts(project_id, output_id);
     CREATE INDEX IF NOT EXISTS idx_show_project_history_project ON show_project_history(project_id, id);
   `);
-        // Seed a couple of Bible translations if empty
-        try {
-            const countRow = exports.db.prepare('SELECT COUNT(*) AS c FROM bibles').get();
-            const count = countRow?.c || 0;
-            if (count === 0) {
-                exports.db.prepare('INSERT INTO bibles (translation, language, path) VALUES (?, ?, ?)').run('NIV', 'en', '/osis/niv.osis');
-                exports.db.prepare('INSERT INTO bibles (translation, language, path) VALUES (?, ?, ?)').run('KJV', 'en', '/osis/kjv.osis');
-            }
-        }
-        catch {
-            // ignore
-        }
+        // The KJV corpus is bundled so verse detection works offline without a publisher account.
+        (0, bundledBible_1.ensureBundledBible)(exports.db);
+        // Older builds inserted an empty NIV placeholder which looked installed. Do not remove real imports.
+        exports.db.prepare("DELETE FROM bibles WHERE UPPER(translation) = 'NIV' AND path = '/osis/niv.osis' AND NOT EXISTS (SELECT 1 FROM verses WHERE bible_id = bibles.id)").run();
         // Ensure one default theme row exists for update flows
         try {
             const themeCount = exports.db.prepare('SELECT COUNT(*) AS c FROM themes').get()?.c || 0;

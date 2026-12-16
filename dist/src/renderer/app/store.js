@@ -174,10 +174,12 @@ exports.useStore = (0, zustand_1.create)((set, get) => ({
     })(),
     updateOutputConfig: (id, patch) => set((state) => ({
         outputConfigs: (() => {
-            const next = state.outputConfigs.map((item) => (item.id === id ? { ...item, ...patch } : item));
-            const updated = next.find((item) => item.id === id);
-            if (updated)
-                db_1.dbService.outputs.saveConfig(updated).catch((err) => console.error('Failed to persist output configuration:', err));
+            const found = state.outputConfigs.find((item) => item.id === id);
+            if (found && Object.entries(patch).every(([key, value]) => found[key] === value))
+                return state.outputConfigs;
+            const updated = { id, role: (id === 3 ? 'stage' : 'extended'), resolution: '1920x1080', active: true, ...(found || {}), ...patch };
+            const next = found ? state.outputConfigs.map((item) => item.id === id ? updated : item) : [...state.outputConfigs, updated];
+            db_1.dbService.outputs.saveConfig(updated).catch((err) => console.error('Failed to persist output configuration:', err));
             return next;
         })()
     })),
@@ -204,10 +206,10 @@ exports.useStore = (0, zustand_1.create)((set, get) => ({
     },
     setTheme: (t) => set({ theme: t }),
     applyPreset: (preset) => set({ theme: { ...preset, opacity: preset.opacity ?? 100, blur: preset.blur ?? 0, gradient: preset.gradient ?? '', textAlign: preset.textAlign ?? 'center', verticalAlign: preset.verticalAlign ?? 'center', textBoxWidth: preset.textBoxWidth ?? 90, textBoxHeight: preset.textBoxHeight ?? 70 } }),
-    saveTemplate: (name) => {
-        const theme = get().theme;
-        db_1.dbService.themes.create(name, theme).catch(err => {
-            console.error('Failed to save template:', err);
-        });
+    saveTemplate: async (name) => {
+        const trimmed = name.trim();
+        if (!trimmed)
+            throw new Error('Enter a template name.');
+        await db_1.dbService.themes.create(trimmed, get().theme);
     },
 }));

@@ -5,11 +5,11 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.useUpcomingVideoPreloads = useUpcomingVideoPreloads;
 const react_1 = __importDefault(require("react"));
+const presentation_1 = require("../../../shared/presentation");
 const presentations_1 = require("./presentations");
 const MAX_UPCOMING_CUES = 4;
 const MAX_PRELOADED_VIDEOS = 4;
-const VIDEO_EXTENSION = /\.(mp4|m4v|mov|webm|mkv|avi|mpg|mpeg)(?:$|[?#])/i;
-const isVideoPath = (value) => VIDEO_EXTENSION.test(value);
+const isVideoPath = (value) => (0, presentation_1.presentationMediaType)(value) === 'video';
 const releaseVideo = (video) => {
     video.onloadedmetadata = null;
     video.onprogress = null;
@@ -20,18 +20,13 @@ const releaseVideo = (video) => {
     video.load();
     video.remove();
 };
-const toMediaUrl = (value) => {
-    if (/^(https?:|file:)/i.test(value))
-        return value;
-    const normalized = value.replace(/\\/g, '/');
-    return encodeURI(normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`);
-};
+const toMediaUrl = (value) => (0, presentation_1.presentationAssetUrl)(value);
 const getSceneVideoPaths = (scene) => {
     if (!scene)
         return [];
     const paths = [];
     const background = typeof scene.theme?.backgroundImage === 'string' ? scene.theme.backgroundImage : '';
-    if (background && isVideoPath(background))
+    if (background && (0, presentation_1.presentationMediaType)(background, scene.theme?.backgroundType) === 'video')
         paths.push(background);
     for (const layer of scene.layers) {
         if (!layer.visible)

@@ -27,4 +27,11 @@ describe('IPC surface', () => {
         expect(electron_1.ipcMain.handle.mock.calls.length).toBeGreaterThan(3);
         expect(electron_1.ipcMain.on.mock.calls.length).toBeGreaterThan(1);
     });
+    test('rejects Bible downloads outside the approved catalog before touching the database', async () => {
+        (0, ipc_1.setupIPC)();
+        const handler = electron_1.ipcMain.handle.mock.calls.find(([name]) => name === 'bibles.downloadFromUrl')?.[1];
+        expect(handler).toBeDefined();
+        expect(await handler({ sender: { send: jest.fn() } }, { code: 'WEB', name: 'WEB', language: 'en', url: 'https://example.invalid/file.json', format: 'getbible-v2' })).toEqual({ error: 'The Bible download URL or format does not match the approved catalog.' });
+        expect(await handler({ sender: { send: jest.fn() } }, { code: '../escape', url: 'https://example.invalid', format: 'thiago' })).toEqual({ error: 'Choose a Bible from the approved download catalog.' });
+    });
 });
