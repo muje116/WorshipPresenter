@@ -2,6 +2,8 @@ import React from 'react'
 import { presentationService } from '../services/presentations'
 import { AUDIO_BUSES, AudioBus, PresentationElement, PresentationElementType, PresentationFillLayer, PresentationGradientStop, PresentationScene, PresentationSceneSummary, PresentationTemplate, presentationAssetUrl, presentationAssetName, presentationMediaType, presentationElementFilter, presentationFillLayers, presentationGradientStops, presentationMaskClipPath, ShowCue, withTemplateElementKeys } from '../../../shared/presentation'
 import { DynamicText, PresentationBackground, SceneShapeFill, SceneVideoElement } from './OutputView'
+import { LutImage } from './LutMedia'
+import { EFFECT_TYPES, EffectStep, EffectType, effectRange, normalizeCubeLut, normalizeEffectChain, parseCubeLut } from '../../../shared/effects'
 import { browserMedia, pickBrowserMedia } from '../services/browserMedia'
 import { browserScenes } from '../services/browserScenes'
 import { browserOutputs } from '../services/browserOutput'
@@ -114,6 +116,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
   const [templateUpdateReview, setTemplateUpdateReview] = React.useState<TemplateUpdateReview | null>(null)
   const canvasRef = React.useRef<HTMLDivElement | null>(null)
   const importRef = React.useRef<HTMLInputElement | null>(null)
+  const lutRef = React.useRef<HTMLInputElement | null>(null)
   const sceneRef = React.useRef<PresentationScene | null>(null)
   const persistedSceneJson = React.useRef<string | null>(null)
 
@@ -861,6 +864,22 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
     updateElementContents(selectedElement.id!, { fillLayers: layers.filter((_layer, layerIndex) => layerIndex !== index) })
   }
 
+  const effectChain = selectedElement ? normalizeEffectChain(selectedElement.content.effectChain) : []
+  const changeEffectChain = (chain: EffectStep[]) => { if (selectedElement?.id != null) updateElementContent(selectedElement.id, 'effectChain', chain) }
+  const addEffect = () => { if (effectChain.length < 12) changeEffectChain([...effectChain, { type: 'brightness', value: 100 }]) }
+  const moveEffect = (index: number, direction: number) => { const target = index + direction; if (target < 0 || target >= effectChain.length) return; const next = [...effectChain]; [next[index], next[target]] = [next[target], next[index]]; changeEffectChain(next) }
+  const importLut = async (file?: File) => {
+    if (!file || selectedElement?.id == null) return
+    if (!/\.cube$/i.test(file.name)) { setStatus('Choose a .cube 3D LUT file.'); return }
+    if (file.size > 4 * 1024 * 1024) { setStatus('3D LUT files must be 4 MB or smaller.'); return }
+    try {
+      const text = typeof file.text === 'function' ? await file.text() : await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || '')); reader.onerror = () => reject(reader.error); reader.readAsText(file) })
+      const lut = parseCubeLut(text)
+      updateElementContents(selectedElement.id, { lut: { ...lut, title: lut.title || file.name }, lutStrength: 100 })
+      setStatus(`Imported 3D LUT ${lut.title || file.name} (${lut.size}³).`)
+    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
+  }
+
   const getElementStyle = (element: PresentationElement): React.CSSProperties => {
     const style: React.CSSProperties = {
       position: 'absolute',
@@ -999,7 +1018,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
                   }}
                 >
                   {element.type === 'image' && readString(element, 'src')
-                    ? <img src={presentationAssetUrl(readString(element, 'src'))} alt="" style={{ width: '100%', height: '100%', objectFit: readString(element, 'fit', 'cover') as any, pointerEvents: 'none' }} />
+                    ? <LutImage source={presentationAssetUrl(readString(element, 'src')) || ''} alt="" style={{ width: '100%', height: '100%', objectFit: readString(element, 'fit', 'cover') as any, pointerEvents: 'none' }} lut={element.content.lut} strength={readNumber(element, 'lutStrength', 100)} />
                     : element.type === 'video' && readString(element, 'src')
                       ? <SceneVideoElement element={element} style={{ width: '100%', height: '100%', pointerEvents: 'none' }} />
                       : element.type === 'audio'
@@ -1079,7 +1098,26 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
                 <label className="scene-field"><span>Saturation · {readEffectValue(selectedElement, 'saturation', 100, 0, 200)}%</span><input type="range" min={0} max={200} step={5} value={readEffectValue(selectedElement, 'saturation', 100, 0, 200)} onChange={(event) => updateElementContent(selectedElement.id!, 'saturation', Number(event.target.value))} /></label>
                 <label className="scene-field"><span>Hue · {readEffectValue(selectedElement, 'hue', 0, 0, 360)}°</span><input type="range" min={0} max={360} step={5} value={readEffectValue(selectedElement, 'hue', 0, 0, 360)} onChange={(event) => updateElementContent(selectedElement.id!, 'hue', Number(event.target.value))} /></label>
                 <label className="scene-field"><span>Blur · {readEffectValue(selectedElement, 'blur', 0, 0, 20)} px</span><input type="range" min={0} max={20} step={0.5} value={readEffectValue(selectedElement, 'blur', 0, 0, 20)} onChange={(event) => updateElementContent(selectedElement.id!, 'blur', Number(event.target.value))} /></label>
-                <button className="soft-button" onClick={() => updateElementContents(selectedElement.id!, { brightness: 100, contrast: 100, saturation: 100, hue: 0, blur: 0 })}>Reset render effects</button>
+                <div className="scene-panel-label scene-panel-spaced">ORDERED EFFECT CHAIN</div>
+                <small className="scene-fill-layer-help">Quick effects run first, followed by this chain in order. Each effect can be repeated.</small>
+                {effectChain.map((step, index) => { const [min, max] = effectRange(step.type); return <div className="scene-effect-step" key={index}>
+                  <label className="scene-field"><span>Effect {index + 1}</span><select aria-label={`Effect ${index + 1} type`} value={step.type} onChange={(event) => { const type = event.target.value as EffectType; changeEffectChain(effectChain.map((item, position) => position === index ? { type, value: effectRange(type)[2] } : item)) }}>{EFFECT_TYPES.map((type) => <option key={type} value={type}>{type === 'hue' ? 'Hue rotation' : type.charAt(0).toUpperCase() + type.slice(1)}</option>)}</select></label>
+                  <label className="scene-field"><span>{step.type === 'hue' ? 'Degrees' : step.type === 'blur' ? 'Pixels' : 'Percent'} · {step.value}</span><input aria-label={`Effect ${index + 1} value`} type="range" min={min} max={max} step={step.type === 'blur' ? 0.5 : 1} value={step.value} onChange={(event) => changeEffectChain(effectChain.map((item, position) => position === index ? { ...item, value: Number(event.target.value) } : item))} /></label>
+                  <div className="scene-effect-actions"><button className="text-button" aria-label={`Move effect ${index + 1} up`} disabled={index === 0} onClick={() => moveEffect(index, -1)}>↑</button><button className="text-button" aria-label={`Move effect ${index + 1} down`} disabled={index === effectChain.length - 1} onClick={() => moveEffect(index, 1)}>↓</button><button className="text-button danger" aria-label={`Remove effect ${index + 1}`} onClick={() => changeEffectChain(effectChain.filter((_item, position) => position !== index))}>Remove</button></div>
+                </div> })}
+                <button className="soft-button" disabled={effectChain.length >= 12} onClick={addEffect}>Add effect</button>
+                <button className="soft-button" onClick={() => updateElementContents(selectedElement.id!, { brightness: 100, contrast: 100, saturation: 100, hue: 0, blur: 0, effectChain: [] })}>Reset render effects</button>
+              </>}
+              {(selectedElement.type === 'image' || selectedElement.type === 'video') && <>
+                <div className="scene-panel-label scene-panel-spaced">3D LUT · MEDIA ONLY</div>
+                <small className="scene-fill-layer-help">Applied before quick and ordered effects. Use a 3D .cube file (2–33); remote media must allow CORS.</small>
+                <input ref={lutRef} type="file" accept=".cube" hidden aria-label="3D LUT file" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void importLut(file) }} />
+                <button className="soft-button" onClick={() => lutRef.current?.click()}>Import 3D LUT</button>
+                {normalizeCubeLut(selectedElement.content.lut) && <>
+                  <small className="scene-fill-layer-help">{normalizeCubeLut(selectedElement.content.lut)?.title || '3D LUT'} · {normalizeCubeLut(selectedElement.content.lut)?.size}³</small>
+                  <label className="scene-field"><span>LUT strength · {readEffectValue(selectedElement, 'lutStrength', 100, 0, 100)}%</span><input aria-label="LUT strength" type="range" min={0} max={100} value={readEffectValue(selectedElement, 'lutStrength', 100, 0, 100)} onChange={(event) => updateElementContent(selectedElement.id!, 'lutStrength', Number(event.target.value))} /></label>
+                  <button className="soft-button danger" onClick={() => updateElementContents(selectedElement.id!, { lut: null, lutStrength: 100 })}>Remove 3D LUT</button>
+                </>}
               </>}
               {(selectedElement.type === 'image' || selectedElement.type === 'video' || selectedElement.type === 'audio') && <button className="soft-button" onClick={() => { void chooseMedia() }}>Browse media…</button>}
               {(selectedElement.type === 'image' || selectedElement.type === 'video') && <label className="scene-field"><span>Fit / crop</span><select value={readString(selectedElement, 'fit', 'cover')} onChange={(event) => updateElementContent(selectedElement.id!, 'fit', event.target.value)}><option value="cover">Fill frame</option><option value="contain">Fit inside</option><option value="fill">Stretch</option><option value="none">Original size</option></select></label>}

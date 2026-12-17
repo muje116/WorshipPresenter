@@ -1,11 +1,13 @@
 import React from 'react'
 import { useStore } from '../store'
 import { isStageOutputRole } from '../../../shared/outputRoles'
-import { GeneratedSourceConfig, RoutedSource, SourceFrame, routedSourceStyle } from '../../../shared/liveSources'
-import { subscribeSourceFrames } from '../services/liveSources'
+import { GeneratedSourceConfig, RoutedSource, SourceFrame, SourceAudioLevel, audioReactiveLevel, routedSourceStyle } from '../../../shared/liveSources'
+import { subscribeSourceFrames, subscribeSourceAudioLevels } from '../services/liveSources'
 import { browserOutputs } from '../services/browserOutput'
 import { standbyOutputState } from '../../../shared/outputState'
 import { FitText, RichText, hasRichTextMarkup } from './RichText'
+import { normalizeCubeLut } from '../../../shared/effects'
+import { LutCanvas, LutImage, LutStatus, useCanvasMediaSource } from './LutMedia'
 import { AUDIO_BUSES, AudioBus, DEFAULT_STAGE_LAYOUT, OutputAudioMix, OutputLook, OutputSlice, OutputSliceRect, PresentationElement, PresentationScene, formatPlaybackTime, presentationAssetUrl, presentationMediaType, presentationElementFillStyle, presentationElementFilter, presentationFillAnimation, presentationFillAnimationDuration, presentationFillLayerBackground, presentationFillLayers, presentationMaskClipPath, StageDisplayLayout } from '../../../shared/presentation'
 
 type Props = {
@@ -77,24 +79,31 @@ type State = {
 
 const toFileUrl = (input?: string): string | null => presentationAssetUrl(input) || null
 
-const GeneratedSourceVisual: React.FC<{ config: GeneratedSourceConfig }> = ({ config }) => {
+const GeneratedSourceVisual: React.FC<{ config: GeneratedSourceConfig; level?: number }> = ({ config, level = 0 }) => {
   const speed = config.speed || 8
+  const [smoothed, setSmoothed] = React.useState(0)
+  React.useEffect(() => { if (!config.reactive) { setSmoothed(0); return } setSmoothed((previous) => audioReactiveLevel(level, previous, config.sensitivity, config.smoothing)) }, [level, config.reactive, config.sensitivity, config.smoothing])
   const base: React.CSSProperties = { position: 'absolute', inset: 0, backgroundColor: config.color }
   if (config.preset === 'gradient') Object.assign(base, { backgroundImage: `linear-gradient(135deg, ${config.color}, ${config.secondaryColor})`, backgroundSize: '200% 200%' })
   if (config.preset === 'grid') Object.assign(base, { backgroundImage: `linear-gradient(${config.secondaryColor} 1px, transparent 1px), linear-gradient(90deg, ${config.secondaryColor} 1px, transparent 1px)`, backgroundSize: '12.5% 12.5%' })
   if (config.animate && config.preset !== 'bars') Object.assign(base, { animation: `generated-source-drift ${speed}s ease-in-out infinite alternate` })
-  return <div data-testid="generated-source" data-preset={config.preset} style={base}>{config.preset === 'bars' && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', height: '100%' }}>{['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0'].map((color) => <span key={color} style={{ background: color }} />)}</div>}</div>
+  if (config.reactive) Object.assign(base, { '--audio-scale': 1 + smoothed * 0.12, filter: `brightness(${100 + smoothed * 65}%)` })
+  return <div data-testid="generated-source" data-preset={config.preset} data-audio-level={config.reactive ? Math.round(smoothed * 100) : undefined} className={config.reactive ? 'generated-source-reactive' : undefined} style={base}>{config.preset === 'bars' && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', height: '100%', alignItems: 'end' }}>{['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0'].map((color, index) => <span key={color} style={{ background: color, height: config.reactive ? `${65 + smoothed * (25 + (index % 3) * 5)}%` : '100%' }} />)}</div>}</div>
 }
 
-export const RoutedSourcePreview: React.FC<{ source: RoutedSource; outputId: number; frame?: SourceFrame | null; positioned?: boolean }> = ({ source, outputId, frame, positioned = true }) => {
+export const RoutedSourcePreview: React.FC<{ source: RoutedSource; outputId: number; frame?: SourceFrame | null; audioLevel?: SourceAudioLevel | null; positioned?: boolean }> = ({ source, outputId, frame, audioLevel, positioned = true }) => {
   const [localFrame, setLocalFrame] = React.useState<SourceFrame | null>(frame || null)
+  const [localAudio, setLocalAudio] = React.useState<SourceAudioLevel | null>(audioLevel || null)
   React.useEffect(() => { if (frame) setLocalFrame(frame) }, [frame])
+  React.useEffect(() => { if (audioLevel) setLocalAudio(audioLevel) }, [audioLevel])
   React.useEffect(() => subscribeSourceFrames(outputId, setLocalFrame), [outputId])
+  React.useEffect(() => subscribeSourceAudioLevels(outputId, setLocalAudio), [outputId])
   const matching = localFrame?.outputId === outputId && localFrame.sourceId === source.id
+  const matchingAudio = localAudio?.outputId === outputId && localAudio.sourceId === source.id ? localAudio.level : 0
   const fit = source.composition?.fit || 'contain'
   const geometry = routedSourceStyle(source)
   return <div className={`routed-source ${source.layout === 'pip' ? 'pip' : 'full'}`} aria-label={`${source.label} routed source`} style={{ position: 'absolute', ...(positioned ? geometry : { inset: 0, zIndex: 1 }), overflow: 'hidden', borderRadius: source.layout === 'pip' ? 12 : 0, background: '#0b1220', pointerEvents: 'none' }}>
-    {source.kind === 'generated' && source.generator ? <GeneratedSourceVisual config={source.generator} /> : source.kind === 'network' && source.url ? <video src={source.url} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: fit }} onError={(event) => { event.currentTarget.dataset.failed = 'true' }} /> : matching ? <img src={localFrame!.data} alt={source.label} style={{ width: '100%', height: '100%', objectFit: fit }} /> : <span style={{ color: '#c6d4ef', position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 'clamp(10px, 2vw, 24px)' }}>Waiting for {source.label}…</span>}
+    {source.kind === 'generated' && source.generator ? <GeneratedSourceVisual key={source.id} config={source.generator} level={matchingAudio} /> : source.kind === 'network' && source.url ? <video src={source.url} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: fit }} onError={(event) => { event.currentTarget.dataset.failed = 'true' }} /> : matching ? <img src={localFrame!.data} alt={source.label} style={{ width: '100%', height: '100%', objectFit: fit }} /> : <span style={{ color: '#c6d4ef', position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 'clamp(10px, 2vw, 24px)' }}>Waiting for {source.label}…</span>}
   </div>
 }
 
@@ -136,6 +145,11 @@ export const DynamicText: React.FC<{ value: string }> = ({ value }) => {
 export const SceneVideoElement: React.FC<{ element: PresentationElement; style: React.CSSProperties; audioGain?: number }> = ({ element, style, audioGain = 1 }) => {
   const videoRef = React.useRef<HTMLVideoElement | null>(null)
   const source = elementString(element, 'src')
+  const normalizedLut = React.useMemo(() => normalizeCubeLut(element.content.lut), [element.content.lut])
+  const [lutStatus, setLutStatus] = React.useState<LutStatus>('idle')
+  const lutFailed = lutStatus === 'error'
+  const { url: canvasUrl, error: canvasError, pending: canvasPending } = useCanvasMediaSource(toFileUrl(source) || source, Boolean(normalizedLut))
+  React.useLayoutEffect(() => { setLutStatus('idle') }, [source, element.content.lut])
   const configuredStart = elementNumber(element, 'startAtSeconds', 0)
   const configuredEnd = elementNumber(element, 'endAtSeconds', 0)
   const configuredRate = elementNumber(element, 'playbackRate', 1)
@@ -272,12 +286,17 @@ export const SceneVideoElement: React.FC<{ element: PresentationElement; style: 
     ...(countdownPosition.endsWith('left') ? { left: '4%' } : { right: '4%' }),
   }
   const { filter: mediaFilter, ...wrapperStyle } = style
+  const failed = lutFailed || Boolean(canvasError)
+  const cors = normalizedLut && !failed && /^https?:/i.test(canvasUrl) ? 'anonymous' : undefined
+  const mediaKey = `${canvasUrl}-${cors || 'direct'}`
 
-  return <div style={{ ...wrapperStyle, position: style.position === 'absolute' ? 'absolute' : 'relative' }}>
+  return <div data-lut-status={normalizedLut ? failed ? 'error' : lutStatus : undefined} title={normalizedLut && failed ? '3D LUT unavailable; showing original media. Use a local asset or a CORS-enabled URL.' : undefined} style={{ ...wrapperStyle, position: style.position === 'absolute' ? 'absolute' : 'relative' }}>
     <video
       ref={videoRef}
-      key={source}
-      src={toFileUrl(source) || source}
+      key={mediaKey}
+      src={canvasPending ? undefined : canvasUrl}
+      crossOrigin={cors}
+      onError={() => { if (normalizedLut && !failed) setLutStatus('error') }}
       poster={toFileUrl(elementString(element, 'poster')) || undefined}
       autoPlay
       loop={loop && !hasMarkers && fadeOutMs === 0}
@@ -296,8 +315,9 @@ export const SceneVideoElement: React.FC<{ element: PresentationElement; style: 
           void event.currentTarget.play().catch(() => undefined)
         }
       }}
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', filter: mediaFilter, objectFit: elementString(element, 'fit', 'cover') as React.CSSProperties['objectFit'] }}
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', filter: mediaFilter, opacity: normalizedLut && lutStatus === 'ready' && !failed ? 0 : 1, objectFit: elementString(element, 'fit', 'cover') as React.CSSProperties['objectFit'] }}
     />
+    {normalizedLut && !failed && <LutCanvas media={videoRef} mediaKey={mediaKey} lut={normalizedLut} strength={elementNumber(element, 'lutStrength', 100)} style={{ objectFit: elementString(element, 'fit', 'cover') as React.CSSProperties['objectFit'], filter: mediaFilter, opacity: lutStatus === 'ready' ? 1 : 0 }} onStatus={setLutStatus} />}
     {countdownMode === 'remaining' && remainingSeconds !== null && <div
       aria-label={`Video time remaining ${formatPlaybackTime(remainingSeconds)}`}
       style={{ position: 'absolute', zIndex: 2, ...countdownAnchor, padding: '0.3em 0.55em', borderRadius: '0.25em', color: '#fff', background: 'rgba(0,0,0,0.72)', fontFamily: 'Manrope, sans-serif', fontSize: 'clamp(12px, 3vmin, 36px)', lineHeight: 1.15, fontWeight: 700, fontVariantNumeric: 'tabular-nums', textShadow: '0 1px 3px rgba(0,0,0,.8)', pointerEvents: 'none' }}
@@ -511,7 +531,7 @@ const SceneCanvas: React.FC<{
         const fontSize = elementNumber(element, 'fontSize', element.type === 'timer' ? 112 : 64)
         const mappedFontSize = `min(${fontSize / canvas.height * 100 * scaleY}vh, ${fontSize / canvas.width * 100 * scaleX}vw)`
         if (element.type === 'timer') return <div key={element.id ?? elementIndex} style={{ ...base, display: 'grid', placeItems: 'center', color: elementString(element, 'color', '#fff'), fontFamily: elementString(element, 'fontFamily', 'Manrope'), fontSize: mappedFontSize, fontWeight: elementNumber(element, 'fontWeight', 700), fontVariantNumeric: 'tabular-nums', textShadow: '0 2px 8px rgba(0,0,0,.55)' }}><LiveTimerElement element={element} /></div>
-        if (element.type === 'image' && source) return <img key={element.id ?? elementIndex} src={source} alt={elementString(element, 'alt')} style={{ ...base, objectFit: fit }} />
+        if (element.type === 'image' && source) return <LutImage key={element.id ?? elementIndex} source={source} alt={elementString(element, 'alt')} style={{ ...base, objectFit: fit }} lut={element.content.lut} strength={elementNumber(element, 'lutStrength', 100)} />
         if (element.type === 'video' && source) return <SceneVideoElement key={element.id ?? elementIndex} element={element} style={base} audioGain={elementAudioGain} />
         if (element.type === 'audio' && source) return <SceneAudioElement key={element.id ?? elementIndex} element={element} style={base} audioGain={elementAudioGain} />
         if (element.type === 'shape') return <div key={element.id ?? elementIndex} style={{ ...base, borderRadius: elementNumber(element, 'borderRadius', 0) }}><SceneShapeFill content={element.content} /></div>
@@ -669,6 +689,7 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
   const [state, setState] = React.useState<State>({ slideTitle: 'Idle' })
   const [mediaActionVersion, setMediaActionVersion] = React.useState(0)
   const [sourceFrame, setSourceFrame] = React.useState<SourceFrame | null>(null)
+  const [sourceAudio, setSourceAudio] = React.useState<SourceAudioLevel | null>(null)
   const pendingMediaActions = React.useRef<Array<{ action?: string; seconds?: number }>>([])
   const videoRef = React.useRef<HTMLVideoElement | null>(null)
   const stateSentAtRef = React.useRef<number | null>(null)
@@ -712,6 +733,8 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
     if (typeof api?.onOutputMediaAction === 'function') { const cleanup = api.onOutputMediaAction(onMedia); if (typeof cleanup === 'function') unsubscribe.push(cleanup) }
     if (typeof api?.onSourceFrame === 'function') unsubscribe.push(api.onSourceFrame((frame: SourceFrame) => { if (frame.outputId === outId) setSourceFrame(frame) }))
     else if (local) unsubscribe.push(subscribeSourceFrames(outId, setSourceFrame))
+    if (typeof api?.onSourceAudioLevel === 'function') unsubscribe.push(api.onSourceAudioLevel((level: SourceAudioLevel) => { if (level.outputId === outId) setSourceAudio(level) }))
+    else if (local) unsubscribe.push(subscribeSourceAudioLevels(outId, setSourceAudio))
     if (local) { unsubscribe.push(browserOutputs.onState(applyState), browserOutputs.onAction(onAction)); const cached = browserOutputs.getState(outId); if (cached) applyState(cached); browserOutputs.ready(outId) }
     if (typeof api?.ready === 'function') api.ready(outId)
     return () => unsubscribe.forEach((cleanup) => cleanup())
@@ -993,7 +1016,7 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
 
       </>}
 
-      {routedSource && mode !== 'black' && mode !== 'logo' && <RoutedSourcePreview source={routedSource} outputId={outId} frame={sourceFrame} />}
+      {routedSource && mode !== 'black' && mode !== 'logo' && <RoutedSourcePreview source={routedSource} outputId={outId} frame={sourceFrame} audioLevel={sourceAudio} />}
 
       <ProductionOverlayLayers state={state} look={perOutLook} />
 

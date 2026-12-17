@@ -1,5 +1,6 @@
-import { normalizeNetworkSource, normalizeSourceComposition, normalizeGeneratedSource, GeneratedSourcePreset, RoutedSource, SourceComposition, SourceFrame, validSourceFrame } from '../../../shared/liveSources'
+import { normalizeNetworkSource, normalizeSourceComposition, normalizeGeneratedSource, GeneratedSourcePreset, RoutedSource, SourceComposition, SourceFrame, SourceAudioLevel, validSourceFrame, validSourceAudioLevel } from '../../../shared/liveSources'
 import { browserOutputs } from './browserOutput'
+import { audioReactiveStatus, stopAudioReactive, subscribeAudioReactive } from './audioReactive'
 
 type LiveInput = RoutedSource & { stream?: MediaStream; video?: HTMLVideoElement; canvas?: HTMLCanvasElement }
 type Snapshot = { sources: RoutedSource[]; routes: Record<number, string | null> }
@@ -9,16 +10,32 @@ const layouts = new Map<number, 'full' | 'pip'>()
 const compositions = new Map<number, SourceComposition>()
 const listeners = new Set<(snapshot: Snapshot) => void>()
 const frameListeners = new Set<(frame: SourceFrame) => void>()
+const audioListeners = new Set<(level: SourceAudioLevel) => void>()
 const latest = new Map<number, SourceFrame>()
+const latestAudio = new Map<number, SourceAudioLevel>()
 let timer: ReturnType<typeof setInterval> | undefined
 let channel: BroadcastChannel | undefined
 
 const publish = () => { const state = getSourceSnapshot(); listeners.forEach((listener) => listener(state)) }
-const connection = () => { if (!channel && typeof BroadcastChannel !== 'undefined') { channel = new BroadcastChannel('worship-presenter-live-sources'); channel.onmessage = (event) => { if (event.data?.type === 'frame' && validSourceFrame(event.data.frame)) receiveFrame(event.data.frame); if (event.data?.type === 'ready') { const frame = latest.get(Number(event.data.outputId)); if (frame) channel?.postMessage({ type: 'frame', frame }) } } } return channel }
+const connection = () => { if (!channel && typeof BroadcastChannel !== 'undefined') { channel = new BroadcastChannel('worship-presenter-live-sources'); channel.onmessage = (event) => { if (event.data?.type === 'frame' && validSourceFrame(event.data.frame)) receiveFrame(event.data.frame); if (event.data?.type === 'audio-level' && validSourceAudioLevel(event.data.level)) receiveAudioLevel(event.data.level); if (event.data?.type === 'ready') { const frame = latest.get(Number(event.data.outputId)); if (frame) channel?.postMessage({ type: 'frame', frame }); const level = latestAudio.get(Number(event.data.outputId)); if (level) channel?.postMessage({ type: 'audio-level', level }) } } } return channel }
 const receiveFrame = (frame: SourceFrame) => { latest.set(frame.outputId, frame); frameListeners.forEach((listener) => listener(frame)) }
+const receiveAudioLevel = (level: SourceAudioLevel) => { latestAudio.set(level.outputId, level); audioListeners.forEach((listener) => listener(level)) }
 export const getSourceSnapshot = (): Snapshot => ({ sources: Array.from(inputs.values()).map(({ stream, video, canvas, ...source }) => source), routes: Object.fromEntries(routes) })
 export function subscribeSources(listener: (snapshot: Snapshot) => void): () => void { listeners.add(listener); listener(getSourceSnapshot()); return () => listeners.delete(listener) }
 export function subscribeSourceFrames(outputId: number, listener: (frame: SourceFrame) => void): () => void { connection(); const next = (frame: SourceFrame) => { if (frame.outputId === outputId) listener(frame) }; frameListeners.add(next); const cached = latest.get(outputId); if (cached) listener(cached); connection()?.postMessage({ type: 'ready', outputId }); return () => frameListeners.delete(next) }
+export function subscribeSourceAudioLevels(outputId: number, listener: (level: SourceAudioLevel) => void): () => void { connection(); const next = (level: SourceAudioLevel) => { if (level.outputId === outputId) listener(level) }; audioListeners.add(next); const cached = latestAudio.get(outputId); if (cached) listener(cached); connection()?.postMessage({ type: 'ready', outputId }); return () => audioListeners.delete(next) }
+export function publishSourceAudioLevel(level: SourceAudioLevel): void {
+  if (!validSourceAudioLevel(level)) return
+  receiveAudioLevel(level)
+  const native = (globalThis as any).window?.worship?.sources?.publishAudioLevel
+  if (native) native(level); else connection()?.postMessage({ type: 'audio-level', level })
+}
+subscribeAudioReactive((status) => {
+  for (const [outputId, sourceId] of routes) {
+    const source = inputs.get(sourceId)
+    if (source?.kind === 'generated' && source.generator?.reactive) publishSourceAudioLevel({ outputId, sourceId, level: status.level, sentAt: Date.now() })
+  }
+})
 
 function stopTimerIfIdle(): void {
   if (timer && !Array.from(routes.values()).some((id) => inputs.get(id)?.video)) { clearInterval(timer); timer = undefined }
@@ -64,7 +81,8 @@ export function unregisterLiveSource(id: string): void {
   const input = inputs.get(id)
   if (input?.video) { input.video.pause(); input.video.srcObject = null }
   inputs.delete(id)
-  for (const [outputId, sourceId] of routes) if (sourceId === id) { routes.delete(outputId); layouts.delete(outputId); compositions.delete(outputId); latest.delete(outputId); sendRoute(outputId, null) }
+  for (const [outputId, sourceId] of routes) if (sourceId === id) { routes.delete(outputId); layouts.delete(outputId); compositions.delete(outputId); latest.delete(outputId); latestAudio.delete(outputId); sendRoute(outputId, null) }
+  if (input?.generator?.reactive && !Array.from(routes.values()).some((sourceId) => inputs.get(sourceId)?.generator?.reactive) && audioReactiveStatus().active) stopAudioReactive()
   stopTimerIfIdle(); publish()
 }
 
@@ -76,10 +94,12 @@ function sendRoute(outputId: number, source: RoutedSource | null): void {
 export function routeLiveSource(outputId: number, sourceId: string | null, layout: 'full' | 'pip' = 'full', composition?: SourceComposition): void {
   if (!Number.isSafeInteger(outputId) || outputId < 1 || outputId > 64) throw new Error('Output ID is invalid.')
   if (sourceId && !inputs.has(sourceId)) throw new Error('This source is no longer connected.')
-  if (sourceId) { if (routes.get(outputId) !== sourceId) latest.delete(outputId); routes.set(outputId, sourceId); layouts.set(outputId, layout); const normalized = normalizeSourceComposition(composition); if (normalized) compositions.set(outputId, normalized); else compositions.delete(outputId) } else { routes.delete(outputId); layouts.delete(outputId); compositions.delete(outputId); latest.delete(outputId) }
+  if (sourceId) { if (routes.get(outputId) !== sourceId) { latest.delete(outputId); latestAudio.delete(outputId) } routes.set(outputId, sourceId); layouts.set(outputId, layout); const normalized = normalizeSourceComposition(composition); if (normalized) compositions.set(outputId, normalized); else compositions.delete(outputId) } else { routes.delete(outputId); layouts.delete(outputId); compositions.delete(outputId); latest.delete(outputId); latestAudio.delete(outputId) }
   const input = sourceId ? inputs.get(sourceId) : undefined
   const source = input ? { id: input.id, kind: input.kind, label: input.label, layout, ...(compositions.has(outputId) ? { composition: compositions.get(outputId) } : {}), ...(input.url ? { url: input.url } : {}), ...(input.generator ? { generator: input.generator } : {}) } : null
   if (source && input?.video) startTimer(); stopTimerIfIdle(); sendRoute(outputId, source); publish()
+  if (source?.generator?.reactive && audioReactiveStatus().active) publishSourceAudioLevel({ outputId, sourceId: source.id, level: audioReactiveStatus().level, sentAt: Date.now() })
+  if (!source?.generator?.reactive && !Array.from(routes.values()).some((id) => inputs.get(id)?.generator?.reactive) && audioReactiveStatus().active) stopAudioReactive()
 }
 
 export function addNetworkSource(label: string, rawUrl: string): RoutedSource {
@@ -88,10 +108,10 @@ export function addNetworkSource(label: string, rawUrl: string): RoutedSource {
   registerLiveSource(source); return source
 }
 
-export function addGeneratedSource(preset: GeneratedSourcePreset, color = '#214f9a', secondaryColor = '#8b5cf6', animate = false, speed = 8): RoutedSource {
-  const generator = normalizeGeneratedSource({ preset, color, secondaryColor, animate, speed })
+export function addGeneratedSource(preset: GeneratedSourcePreset, color = '#214f9a', secondaryColor = '#8b5cf6', animate = false, speed = 8, options: { reactive?: boolean; sensitivity?: number; smoothing?: number } = {}): RoutedSource {
+  const generator = normalizeGeneratedSource({ preset, color, secondaryColor, animate, speed, ...options })
   if (!generator) throw new Error('Choose a supported generated visual.')
-  const id = `generated-${preset}-${generator.color}-${generator.secondaryColor}-${generator.animate ? generator.speed : 'static'}`
+  const id = `generated-${preset}-${generator.color}-${generator.secondaryColor}-${generator.animate ? generator.speed : 'static'}${generator.reactive ? `-audio-${generator.sensitivity ?? 1}-${generator.smoothing ?? 0.7}` : ''}`
   const label = ({ color: 'Solid color', gradient: 'Gradient', bars: 'Color bars', grid: 'Grid' } as const)[preset]
   const source: RoutedSource = { id, kind: 'generated', label, generator }
   registerLiveSource(source); return source

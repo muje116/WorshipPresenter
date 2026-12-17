@@ -1,4 +1,4 @@
-import { startSyncServer, broadcastState, broadcastSourceFrame, stopSyncServer } from '../src/main/sync'
+import { startSyncServer, broadcastState, broadcastSourceFrame, broadcastSourceAudioLevel, stopSyncServer } from '../src/main/sync'
 const WebSocket = require('ws')
 
 const waitMessage = (client: any, type: string): Promise<any> => new Promise((resolve, reject) => { const timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${type}`)), 3000); const listener = (data: Buffer) => { const message = JSON.parse(data.toString()); if (message.type === type) { clearTimeout(timeout); client.off('message', listener); resolve(message) } }; client.on('message', listener) })
@@ -42,6 +42,20 @@ test('source frames are sent only to the paired output and matching route', asyn
   await new Promise((resolve) => setTimeout(resolve, 20))
   expect(received.filter((item) => item.type === 'source-frame')).toHaveLength(1)
   monitor.close()
+})
+
+test('reactive audio amplitude is role-scoped, route-matched and replayed to a paired output', async () => {
+  const port = 9099, server = startSyncServer(port); await server.ready
+  const monitor = await connect(port), other = await connect(port)
+  await pair(monitor, 'monitor', server.status().roleTokens.monitor, 1); await pair(other, 'monitor', server.status().roleTokens.monitor, 2)
+  const received: any[] = []; other.on('message', (data: Buffer) => received.push(JSON.parse(data.toString())))
+  broadcastState({ outId: 1, state: { role: 'primary', routedSource: { id: 'reactive', kind: 'generated', generator: { reactive: true } } } })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const level = { outputId: 1, sourceId: 'reactive', level: .65, sentAt: Date.now() }
+  const next = waitMessage(monitor, 'source-audio-level'); broadcastSourceAudioLevel(level); expect((await next).payload).toEqual(level)
+  broadcastSourceAudioLevel({ ...level, sourceId: 'wrong' }); await new Promise((resolve) => setTimeout(resolve, 20)); expect(received.filter((item) => item.type === 'source-audio-level')).toEqual([])
+  const reconnect = await connect(port); const replay = waitMessage(reconnect, 'source-audio-level'); await pair(reconnect, 'monitor', server.status().roleTokens.monitor, 1); expect((await replay).payload).toEqual(level)
+  monitor.close(); other.close(); reconnect.close()
 })
 
 test('operator workspace and controls are isolated; monitor health excludes stage outputs', async () => {

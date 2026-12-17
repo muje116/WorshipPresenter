@@ -1,6 +1,6 @@
 import { ipcMain, BrowserWindow, app, clipboard, dialog, screen, desktopCapturer, type IpcMainInvokeEvent } from 'electron'
 import { db } from './db'
-import { broadcastMediaAction, broadcastState, broadcastSourceFrame, getSyncStatus, startSyncServer, stopSyncServer, SyncServer } from './sync'
+import { broadcastMediaAction, broadcastState, broadcastSourceFrame, broadcastSourceAudioLevel, getSyncStatus, startSyncServer, stopSyncServer, SyncServer } from './sync'
 import { importOsisBibleFromFile } from './osisLoader'
 import { importEasyWorshipBibleFromFile } from './easyWorshipBibleLoader'
 import { importBibleXmlFromFile } from './bibleXmlLoader'
@@ -19,23 +19,25 @@ import { readPdfAsset } from './pdfAssets'
 import { sendDmx } from './dmx'
 import { isApprovedMidiAction, readMidiInputConfig, readMidiOutputConfig, writeMidiInputConfig, writeMidiOutputConfig } from './midi'
 import path from 'path'
-import { mediaFileInfo } from './mediaPaths'
+import { isLocalMediaPath, localMediaPath, mediaFileInfo } from './mediaPaths'
 import { displayNativeSize } from '../shared/displays'
 import { normalizeOutputRole, isStageOutputRole } from '../shared/outputRoles'
 import { standbyOutputState } from '../shared/outputState'
-import { normalizeNetworkSource, normalizeSourceComposition, normalizeGeneratedSource, RoutedSource, validSourceFrame } from '../shared/liveSources'
+import { normalizeNetworkSource, normalizeSourceComposition, normalizeGeneratedSource, RoutedSource, SourceAudioLevel, validSourceFrame, validSourceAudioLevel } from '../shared/liveSources'
 import fs from 'fs'
 import { EMPTY_REMOTE_WORKSPACE, RemoteSelection, remoteWorkspace } from '../shared/remote'
 import https from 'https'
 
 let outputWindows: BrowserWindow[] = []
 let operatorWindow: BrowserWindow | null = null
+const printWindowContents = new Set<BrowserWindow['webContents']>()
 let ipcRegistered = false
 let activeRemoteProjectId: number | null = null
 let remoteSelection: RemoteSelection = {}
 const outputStateCache = new Map<number, any>()
 const lockedOutputIds = new Set<number>()
 const sourceFrames = new Map<number, { at: number; frame: unknown }>()
+const sourceAudioLevels = new Map<number, { at: number; level: SourceAudioLevel }>()
 let latestAudienceState: any = null
 const ndiUnavailableReason = 'Native NDI output is not available in this build because no NDI SDK adapter is installed.'
 let overrideAction: 'BLACK' | 'LOGO' | null = null
@@ -363,6 +365,8 @@ export function setupIPC() {
       autoHideMenuBar: true,
       webPreferences: { preload: operatorPreloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true },
     })
+    const printContents = printWindow.webContents
+    printWindowContents.add(printContents)
     try {
       await printWindow.loadFile(printEntryPath, { query: { project: String(id) } })
       const exportState = await printWindow.webContents.executeJavaScript(`new Promise((resolve) => {
@@ -387,6 +391,7 @@ export function setupIPC() {
       fs.renameSync(pdfTempPath, choice.filePath)
       return choice.filePath
     } finally {
+      printWindowContents.delete(printContents)
       if (!printWindow.isDestroyed()) printWindow.destroy()
       try { fs.rmSync(pdfTempPath, { force: true }) } catch { /* ignore temporary-file cleanup errors */ }
     }
@@ -517,6 +522,7 @@ export function setupIPC() {
     const result = destroyOutputWindow(outId)
     outputWindows = getOutputWindowsArray()
     outputStateCache.delete(outId)
+    sourceAudioLevels.delete(outId)
     return { success: result }
   })
 
@@ -990,6 +996,32 @@ export function setupIPC() {
     } catch { return { exists: false, size: 0, modifiedAt: null } }
   })
 
+  ipcMain.handle('media.readCanvasAsset', async (event, value: unknown) => {
+    const localWindow = (operatorWindow && !operatorWindow.isDestroyed() && event.sender === operatorWindow.webContents)
+      || Array.from(getOutputWindows().values()).some((window) => !window.isDestroyed() && event.sender === window.webContents)
+      || (printWindowContents.has(event.sender) && (!event.senderFrame || event.senderFrame === event.sender.mainFrame))
+    if (!localWindow) throw new Error('Canvas media access is available only from local presentation windows.')
+    if (typeof value !== 'string' || value.length > 4096 || !isLocalMediaPath(value)) throw new Error('Canvas media must be a local file path.')
+    const local = localMediaPath(value)
+    const extension = path.extname(local).toLowerCase()
+    const mime: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.ogv': 'video/ogg', '.ogg': 'video/ogg' }
+    if (!mime[extension]) throw new Error('The canvas reader supports image and video files only.')
+    const handle = await fs.promises.open(local, 'r')
+    try {
+      const stat = await handle.stat()
+      if (!stat.isFile() || stat.size > 100 * 1024 * 1024) throw new Error('Canvas media must be a regular file no larger than 100 MB.')
+      const buffer = Buffer.alloc(stat.size + 1)
+      let offset = 0
+      while (offset < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset)
+        if (!bytesRead) break
+        offset += bytesRead
+      }
+      if (offset !== stat.size) throw new Error('The media file changed while being read; retry the operation.')
+      return { data: buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + offset), mime: mime[extension] }
+    } finally { await handle.close() }
+  })
+
   ipcMain.handle('media.deleteAsset', async (_ev, args: { id: number }) => {
     trackSharedEdit('Delete media asset', () => db.prepare('DELETE FROM media_assets WHERE id = ?').run(args.id), ['media_assets'])
   })
@@ -1018,6 +1050,7 @@ export function setupIPC() {
     if (action === 'STANDBY') {
       latestAudienceState = null
       sourceFrames.clear()
+      sourceAudioLevels.clear()
       const outputIds = new Set([...outputStateCache.keys(), ...getOutputWindows().keys()])
       for (const outId of outputIds) {
         const previous = outputStateCache.get(outId) || {}
@@ -1188,6 +1221,8 @@ export function setupIPC() {
     emitOutputState(outId, target, state)
     const frame = sourceFrames.get(outId)?.frame
     if (frame && cached.routedSource?.id === (frame as any).sourceId && !lockedOutputIds.has(outId)) target.webContents.send('source-frame', frame)
+    const audio = sourceAudioLevels.get(outId)?.level
+    if (audio && cached.routedSource?.id === audio.sourceId && !lockedOutputIds.has(outId)) target.webContents.send('source-audio-level', audio)
   })
 
   // State updates to outputs (operator can push a new slide state)
@@ -1210,7 +1245,7 @@ export function setupIPC() {
     const previous = outputStateCache.get(outId)
     const state = { ...(previous || { slideTitle: 'Idle', role: normalizeOutputRole(config?.role, outId === 3 ? 'stage' : 'primary') }), routedSource: source }
     outputStateCache.set(outId, state)
-    if (previous?.routedSource?.id !== source?.id) sourceFrames.delete(outId)
+    if (previous?.routedSource?.id !== source?.id) { sourceFrames.delete(outId); sourceAudioLevels.delete(outId) }
     if (lockedOutputIds.has(outId)) return
     const target = getOutputWindows().get(outId)
     emitOutputState(outId, target, state)
@@ -1227,6 +1262,18 @@ export function setupIPC() {
     const target = getOutputWindows().get(frame.outputId)
     if (target && !target.isDestroyed()) target.webContents.send('source-frame', frame)
     try { broadcastSourceFrame(frame) } catch { /* remote not running */ }
+  })
+
+  ipcMain.on('sources.audioLevel', (event, level: unknown) => {
+    if (!operatorWindow || operatorWindow.isDestroyed() || event.sender !== operatorWindow.webContents || !validSourceAudioLevel(level)) return
+    const route = outputStateCache.get(level.outputId)?.routedSource
+    if (!route || route.id !== level.sourceId || route.kind !== 'generated' || !route.generator?.reactive || lockedOutputIds.has(level.outputId)) return
+    const previous = sourceAudioLevels.get(level.outputId)
+    if (previous && level.sentAt - previous.at < 70) return
+    sourceAudioLevels.set(level.outputId, { at: level.sentAt, level })
+    const target = getOutputWindows().get(level.outputId)
+    if (target && !target.isDestroyed()) target.webContents.send('source-audio-level', level)
+    try { broadcastSourceAudioLevel(level) } catch { /* remote not running */ }
   })
 
   ipcMain.on('output-set-state', (_ev, payload: { outId: number; state: any }) => {

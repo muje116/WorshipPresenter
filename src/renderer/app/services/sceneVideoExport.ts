@@ -1,5 +1,7 @@
-import { PresentationElement, PresentationScene, presentationAssetUrl, presentationGradientStops, presentationMediaType } from '../../../shared/presentation'
+import { PresentationElement, PresentationScene, presentationAssetUrl, presentationElementFilter, presentationGradientStops, presentationMediaType } from '../../../shared/presentation'
+import { applyCubeLut, CubeLut, normalizeCubeLut } from '../../../shared/effects'
 import { BROWSER_RECORDING_MAX_BYTES } from './browserRecording'
+import { acquireCanvasMediaSource } from './canvasMedia'
 
 export type SceneVideoExportOptions = { durationSeconds?: number; fps?: number; signal?: AbortSignal; onProgress?: (percent: number) => void }
 type MediaAsset = HTMLImageElement | HTMLVideoElement
@@ -58,14 +60,31 @@ function drawText(context: CanvasRenderingContext2D, element: PresentationElemen
   lines.forEach((line, index) => context.fillText(line, x, y + index * lineHeight))
 }
 
+const processedMedia = new WeakMap<MediaAsset, { canvas: HTMLCanvasElement; lut: unknown; normalized?: CubeLut; strength: number }>()
 function drawMedia(context: CanvasRenderingContext2D, asset: MediaAsset, element: PresentationElement): void {
-  const width = asset instanceof HTMLVideoElement ? asset.videoWidth : asset.naturalWidth
-  const height = asset instanceof HTMLVideoElement ? asset.videoHeight : asset.naturalHeight
+  const video = asset instanceof HTMLVideoElement
+  const width = video ? asset.videoWidth : asset.naturalWidth
+  const height = video ? asset.videoHeight : asset.naturalHeight
   if (!width || !height) return
-  const fit = element.content.fit === 'contain' ? 'contain' : 'cover'
-  const scale = fit === 'contain' ? Math.min(element.width / width, element.height / height) : Math.max(element.width / width, element.height / height)
-  const targetWidth = width * scale, targetHeight = height * scale
-  context.drawImage(asset, (element.width - targetWidth) / 2, (element.height - targetHeight) / 2, targetWidth, targetHeight)
+  let drawable: CanvasImageSource = asset
+  let processed = processedMedia.get(asset)
+  const lut = element.content.lut ? processed?.lut === element.content.lut && processed?.normalized ? processed.normalized : normalizeCubeLut(element.content.lut) : undefined
+  if (lut) {
+    const strength = number(element.content.lutStrength, 100)
+    if (!processed) { const canvas = document.createElement('canvas'); processed = { canvas, lut: undefined, strength: -1 }; processedMedia.set(asset, processed) }
+    if (video || processed.lut !== element.content.lut || processed.strength !== strength) {
+      const scale = Math.min((video ? 960 : 1280) / width, (video ? 540 : 720) / height, 1)
+      const canvas = processed.canvas; canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale))
+      const scratch = canvas.getContext('2d', { willReadFrequently: true }); if (!scratch) throw new Error('3D LUT processing is unavailable in this browser.')
+      try { scratch.drawImage(asset, 0, 0, canvas.width, canvas.height); const frame = scratch.getImageData(0, 0, canvas.width, canvas.height); applyCubeLut(frame.data, lut, strength); scratch.putImageData(frame, 0, 0) } catch { throw new Error('The 3D LUT could not read this media. Use a local asset or a CORS-enabled URL.') }
+      processed.lut = element.content.lut; processed.normalized = lut; processed.strength = strength
+    }
+    drawable = processed.canvas
+  }
+  const fit = element.content.fit
+  const scale = fit === 'contain' ? Math.min(element.width / width, element.height / height) : fit === 'none' ? 1 : Math.max(element.width / width, element.height / height)
+  const targetWidth = fit === 'fill' ? element.width : width * scale, targetHeight = fit === 'fill' ? element.height : height * scale
+  context.drawImage(drawable, (element.width - targetWidth) / 2, (element.height - targetHeight) / 2, targetWidth, targetHeight)
 }
 
 export function drawSceneVideoFrame(context: CanvasRenderingContext2D, scene: PresentationScene, assets: Map<string, MediaAsset> = new Map()): void {
@@ -78,6 +97,7 @@ export function drawSceneVideoFrame(context: CanvasRenderingContext2D, scene: Pr
     for (const element of layer.elements) {
       if (!element.visible || element.type === 'audio') continue
       context.save(); context.globalAlpha = layer.opacity * element.opacity
+      context.filter = presentationElementFilter(element.content) || 'none'
       if (layer.blendMode && layer.blendMode !== 'normal') context.globalCompositeOperation = layer.blendMode as GlobalCompositeOperation
       context.translate(element.x, element.y); context.rotate(element.rotation * Math.PI / 180)
       context.beginPath(); context.rect(0, 0, element.width, element.height); context.clip()
@@ -89,8 +109,8 @@ export function drawSceneVideoFrame(context: CanvasRenderingContext2D, scene: Pr
   }
 }
 
-async function loadAsset(source: string): Promise<MediaAsset> {
-  if (presentationMediaType(source) === 'video') {
+async function loadAsset(source: string, kind?: 'image' | 'video'): Promise<MediaAsset> {
+  if ((kind || presentationMediaType(source)) === 'video') {
     const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.preload = 'auto'; if (/^https?:/i.test(source)) video.crossOrigin = 'anonymous'
     await new Promise<void>((resolve, reject) => { const timer = setTimeout(() => reject(new Error('A video asset did not load in time.')), 15000); video.onloadeddata = () => { clearTimeout(timer); resolve() }; video.onerror = () => { clearTimeout(timer); reject(new Error('A video asset could not be decoded or is blocked by CORS.')) }; video.src = source; void video.play().catch(() => undefined) })
     return video
@@ -109,18 +129,21 @@ export async function renderSceneVideo(scene: PresentationScene, options: SceneV
   const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(scene.canvas.width * scale)); canvas.height = Math.max(1, Math.round(scene.canvas.height * scale))
   const context = canvas.getContext('2d'); if (!context) throw new Error('Canvas rendering is unavailable.')
   const assets = new Map<string, MediaAsset>()
+  const releases: Array<() => void> = []
   const sources = new Set<string>()
   const add = (value: unknown) => { const source = presentationAssetUrl(value); if (source) sources.add(source) }
   add(scene.theme?.backgroundImage)
   scene.layers.filter((layer) => layer.visible).forEach((layer) => layer.elements.filter((element) => element.visible && (element.type === 'image' || element.type === 'video')).forEach((element) => add(element.content.src)))
-  for (const source of sources) assets.set(source, await loadAsset(source))
-  if (options.signal?.aborted) throw new Error('Video export was canceled.')
+  try {
+    for (const source of sources) { const resolved = await acquireCanvasMediaSource(source); releases.push(resolved.release); assets.set(source, await loadAsset(resolved.url, presentationMediaType(source))) }
+  } catch (error) { releases.forEach((release) => release()); assets.forEach((asset) => { if (asset instanceof HTMLVideoElement) { asset.pause(); asset.removeAttribute('src'); asset.load() } }); throw error }
+  if (options.signal?.aborted) { releases.forEach((release) => release()); assets.forEach((asset) => { if (asset instanceof HTMLVideoElement) { asset.pause(); asset.removeAttribute('src'); asset.load() } }); throw new Error('Video export was canceled.') }
   const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((type) => MediaRecorder.isTypeSupported(type)) || ''
   const stream = canvas.captureStream(fps)
   const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: 4_000_000 })
   const chunks: BlobPart[] = []
   let bytes = 0
-  const cleanup = () => { stream.getTracks().forEach((track) => track.stop()); assets.forEach((asset) => { if (asset instanceof HTMLVideoElement) { asset.pause(); asset.removeAttribute('src'); asset.load() } }) }
+  const cleanup = () => { stream.getTracks().forEach((track) => track.stop()); assets.forEach((asset) => { if (asset instanceof HTMLVideoElement) { asset.pause(); asset.removeAttribute('src'); asset.load() } }); releases.forEach((release) => release()) }
   return new Promise<Blob>((resolve, reject) => {
     let timer: ReturnType<typeof setInterval> | undefined
     let failure: Error | undefined
@@ -130,7 +153,7 @@ export async function renderSceneVideo(scene: PresentationScene, options: SceneV
     recorder.onerror = (event) => { failure = event.error || new Error('Video export failed.'); finish() }
     options.signal?.addEventListener('abort', () => { failure = new Error('Video export was canceled.'); finish() }, { once: true })
     const started = Date.now(); let frame = 0
-    const draw = () => { if (options.signal?.aborted) { failure = new Error('Video export was canceled.'); finish(); return } context.save(); context.setTransform(scale, 0, 0, scale, 0, 0); drawSceneVideoFrame(context, scene, assets); context.restore(); const finished = ++frame * 1000 / fps >= duration * 1000; options.onProgress?.(finished ? 100 : Math.min(99, Math.round((Date.now() - started) / (duration * 1000) * 100))); if (finished) finish() }
+    const draw = () => { if (options.signal?.aborted) { failure = new Error('Video export was canceled.'); finish(); return } try { context.save(); context.setTransform(scale, 0, 0, scale, 0, 0); drawSceneVideoFrame(context, scene, assets); context.restore(); const finished = ++frame * 1000 / fps >= duration * 1000; options.onProgress?.(finished ? 100 : Math.min(99, Math.round((Date.now() - started) / (duration * 1000) * 100))); if (finished) finish() } catch (error) { failure = error instanceof Error ? error : new Error(String(error)); finish() } }
     try { recorder.start(250); draw(); timer = setInterval(draw, 1000 / fps) } catch (error) { cleanup(); reject(error) }
   })
 }

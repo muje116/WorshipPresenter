@@ -75,6 +75,7 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 - Preview and Live monitor cards.
 - Output preview matrix with quick status.
 - Start up to four camera previews; route camera, screen, HTTP(S) network or generated solid/gradient/color-bar/grid sources independently to outputs in full-frame or picture-in-picture mode. Adjust geometry, opacity, fit and above/behind-slide stacking; routed sources appear in output multiview tiles. HTTP network media may be blocked by mixed-content rules on HTTPS browser previews.
+- Generated sources can react to opt-in audio input. Start/stop it explicitly in Console; only normalized amplitude is shared with routed native/browser/paired outputs, never audio samples. Sensitivity and smoothing are configurable; reduced-motion preferences suppress reactive scaling.
 - Browser-only selected-output recording: choose the matching output tab in the sharing prompt, then stop/download a silent WebM/MP4. Recording is capped at 60 minutes/500 MB.
 
 ### 2. Library
@@ -122,7 +123,8 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 
 - Compose text, scripture, images, videos, shapes and overlays on visible layers.
 - Preview/send live through the same compositor; save project scenes or browser drafts. Grouped overlays, keyboard movement/selection and slide preview/live/end actions are supported.
-- Export a basic silent scene video (text, shapes, images and video) for 1–300 seconds; advanced effects, rich inline styling and audio-inclusive export are not supported.
+- Apply repeatable ordered visual effects (brightness, contrast, saturation, hue, blur, grayscale, sepia, invert and opacity). Image/video elements accept 3D `.cube` LUTs (2–33) with strength; native files are read through a bounded canvas-safe bridge (100 MB), and remote media must allow CORS. LUT processing is capped at 1280×720 for stills and 960×540 at 24 fps for video.
+- Export a silent scene video (text, shapes, images and video) for 1–300 seconds, including ordered filters and media LUTs; rich inline styling and audio-inclusive/advanced rendered export are not supported.
 - Import PDF pages as slide images or basic PowerPoint `.pptx` text and embedded images as editable scenes (up to 50 MB / 200 slides). Legacy `.ppt`, animations, transitions, charts and embedded media are not imported.
 
 ### 9. Automation

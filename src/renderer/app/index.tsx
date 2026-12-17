@@ -16,6 +16,7 @@ import { restoreMidiOutput, sendMidiOutput } from './services/midiOutput'
 import { subscribeMidiTimecode } from './services/midiInput'
 import { setAutomationProject, setAutomationRunner, setAutomationTimecode } from './services/automationScheduler'
 import { getRoutedSource } from './services/liveSources'
+import { audioReactiveStatus, subscribeAudioReactive } from './services/audioReactive'
 import { presentationService } from './services/presentations'
 import { useUpcomingVideoPreloads } from './services/videoPreloader'
 import { DEFAULT_PRODUCTION_OVERLAYS, DEFAULT_STAGE_LAYOUT, MediaPlaybackSettings, OutputLook, PresentationScene, ProductionOverlayState, ProjectWorkspace, ShowCue, ShowMacro, ShowProject, ShowTimer, StageDisplayLayout } from '../../shared/presentation'
@@ -428,6 +429,8 @@ const AppInner: React.FC = () => {
   const [isOnAir, setIsOnAir] = React.useState(false)
   const [presentationPaused, setPresentationPaused] = React.useState(false)
   const [speechState, setSpeechState] = React.useState<SpeechState>('idle')
+  const [reactiveAudioActive, setReactiveAudioActive] = React.useState(() => audioReactiveStatus().active)
+  React.useEffect(() => subscribeAudioReactive((status) => setReactiveAudioActive(status.active)), [])
   const [mediaType, setMediaType] = React.useState<'image' | 'video'>('image')
   const [mediaAssets, setMediaAssets] = React.useState<MediaAsset[]>([])
   const [mediaSearchQuery, setMediaSearchQuery] = React.useState('')
@@ -2362,6 +2365,7 @@ const AppInner: React.FC = () => {
     <header className="ribbon-compact">
       <strong>{PAGE_META[workspace].title}</strong>
       <span>{isOnAir ? 'ON AIR' : 'STANDBY'}</span>
+      {reactiveAudioActive && <button className="topbar-mic" onClick={() => setWorkspace('console')} title="Audio-reactive input is active; open Console to stop it"><AppIcon name="mic" size={13} /> AUDIO INPUT ON</button>}
       <button className="soft-button" onClick={() => setRibbonCollapsed(false)} aria-expanded={false}>Show workspace tools</button>
       <button className="live-button" onClick={goLive}>Send Live</button>
     </header>
@@ -2386,6 +2390,7 @@ const AppInner: React.FC = () => {
             {activeOutputWindows.length ? `${activeOutputWindows.length} output${activeOutputWindows.length === 1 ? '' : 's'} connected` : 'No output windows'}
           </span>
           {(speechState === 'listening' || speechState === 'reconnecting') && <button className="topbar-mic" onClick={() => setWorkspace('live-scripture')} title="Microphone is listening"><AppIcon name="mic" size={13} /> MIC ON</button>}
+          {reactiveAudioActive && <button className="topbar-mic" onClick={() => setWorkspace('console')} title="Audio-reactive input is active; open Console to stop it"><AppIcon name="mic" size={13} /> AUDIO INPUT ON</button>}
         </div>
         <div className="topbar-actions">
           <button className="palette-trigger" onClick={() => setShowPalette(true)} title="Command Palette (Ctrl+K)">

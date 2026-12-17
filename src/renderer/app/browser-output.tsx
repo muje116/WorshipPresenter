@@ -1,7 +1,7 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { OutputView } from './components/OutputView'
-import { SourceFrame, validSourceFrame } from '../../shared/liveSources'
+import { SourceFrame, SourceAudioLevel, validSourceFrame, validSourceAudioLevel } from '../../shared/liveSources'
 import './styles.css'
 
 type OutputPayload = { outputId: number; state: any; sentAt?: number }
@@ -10,6 +10,8 @@ type OutputListener = (payload: OutputPayload) => void
 const outputListeners = new Set<OutputListener>()
 const outputStateCache = new Map<number, OutputPayload>()
 const sourceFrameListeners = new Set<(frame: SourceFrame) => void>()
+const sourceAudioListeners = new Set<(level: SourceAudioLevel) => void>()
+const sourceAudioCache = new Map<number, SourceAudioLevel>()
 const mediaActionListeners = new Set<(payload: { action?: string; seconds?: number }) => void>()
 const mediaPathKeys = new Set([
   'src', 'mediaPath', 'backgroundImage', 'poster', 'fillImagePath',
@@ -21,6 +23,7 @@ function publishOutputState(payload: OutputPayload) {
   if (!Number.isSafeInteger(outputId) || outputId < 1 || !payload?.state) return
   const value = { ...payload, outputId, sentAt: payload.sentAt || Date.now() }
   outputStateCache.set(outputId, value)
+  const cachedAudio = sourceAudioCache.get(outputId); if (cachedAudio && cachedAudio.sourceId !== value.state?.routedSource?.id) sourceAudioCache.delete(outputId)
   outputListeners.forEach((listener) => listener(value))
 }
 
@@ -33,6 +36,7 @@ function publishOutputState(payload: OutputPayload) {
     },
     onOutputAction: () => () => undefined,
     onSourceFrame: (listener: (frame: SourceFrame) => void) => { sourceFrameListeners.add(listener); return () => sourceFrameListeners.delete(listener) },
+    onSourceAudioLevel: (listener: (level: SourceAudioLevel) => void) => { sourceAudioListeners.add(listener); sourceAudioCache.forEach((level) => listener(level)); return () => sourceAudioListeners.delete(listener) },
     onOutputMediaAction: (listener: (payload: { action?: string; seconds?: number }) => void) => {
       mediaActionListeners.add(listener)
       return () => mediaActionListeners.delete(listener)
@@ -108,6 +112,8 @@ const BrowserOutputApp: React.FC = () => {
         }
       } else if (message.type === 'source-frame' && validSourceFrame(message.payload)) {
         if (message.payload.outputId === outputId) sourceFrameListeners.forEach((listener) => listener(message.payload))
+      } else if (message.type === 'source-audio-level' && validSourceAudioLevel(message.payload)) {
+        if (message.payload.outputId === outputId) { sourceAudioCache.set(outputId, message.payload); sourceAudioListeners.forEach((listener) => listener(message.payload)) }
       } else if (message.type === 'media-action') {
         const actionOutputId = Number(message.payload?.outputId)
         if (actionOutputId === outputId) mediaActionListeners.forEach((listener) => listener(message.payload))

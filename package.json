@@ -105,7 +105,7 @@
       "entitlements": "config/entitlements.mac.plist",
       "entitlementsInherit": "config/entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "WorshipPresenter uses the microphone only when you start Live Scripture to transcribe speech and identify Bible passages.",
+        "NSMicrophoneUsageDescription": "WorshipPresenter uses the microphone only when you start Live Scripture to identify Bible passages or start audio input for reactive generated visuals. Reactive mode shares amplitude only, never audio.",
         "NSCameraUsageDescription": "WorshipPresenter uses cameras only when you start a local camera preview."
       }
     },

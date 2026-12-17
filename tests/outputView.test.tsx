@@ -127,3 +127,13 @@ test('generated sources render color bars and animated gradients without media p
   expect(screen.getByTestId('generated-source').style.backgroundImage).toContain('linear-gradient')
   expect(screen.getByTestId('generated-source').style.animation).toContain('4s')
 })
+
+test('reactive generated visuals respond only to matching output/source amplitude', () => {
+  const { RoutedSourcePreview } = require('../src/renderer/app/components/OutputView') as typeof import('../src/renderer/app/components/OutputView')
+  const source = { id: 'reactive', kind: 'generated' as const, label: 'Reactive', generator: { preset: 'grid' as const, color: '#123456', secondaryColor: '#abcdef', reactive: true, sensitivity: 2, smoothing: 0 } }
+  const { rerender } = render(<RoutedSourcePreview outputId={8} source={source} audioLevel={{ outputId: 8, sourceId: 'wrong', level: 1, sentAt: 1 }} />)
+  expect(screen.getByTestId('generated-source').getAttribute('data-audio-level')).toBe('0')
+  rerender(<RoutedSourcePreview outputId={8} source={source} audioLevel={{ outputId: 8, sourceId: 'reactive', level: .5, sentAt: 2 }} />)
+  expect(screen.getByTestId('generated-source').getAttribute('data-audio-level')).toBe('100')
+  expect(screen.getByTestId('generated-source').style.filter).toBe('brightness(165%)')
+})

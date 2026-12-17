@@ -1,6 +1,6 @@
 import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { isStageOutputRole } from '../shared/outputRoles'
-import { SourceFrame, validSourceFrame } from '../shared/liveSources'
+import { SourceAudioLevel, SourceFrame, validSourceFrame, validSourceAudioLevel } from '../shared/liveSources'
 import { networkInterfaces } from 'os'
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { EventEmitter } from 'events'
@@ -40,6 +40,7 @@ export class SyncServer extends EventEmitter {
   private lanEnabled: boolean
   private port: number
   private currentStates = new Map<number, any>()
+  private sourceAudioLevels = new Map<number, SourceAudioLevel>()
   ready: Promise<void> = Promise.resolve()
   private pairedRoles = new Map<WebSocket, 'operator' | 'stage' | 'monitor'>()
   private browserOutputSubscriptions = new Map<WebSocket, number>()
@@ -82,7 +83,7 @@ export class SyncServer extends EventEmitter {
           for (const [outId, state] of this.currentStates) {
             const subscribedOutputId = this.browserOutputSubscriptions.get(ws)
             if (subscribedOutputId !== undefined && outId !== subscribedOutputId) continue
-            if (this.canReceive(role, state)) ws.send(JSON.stringify({ type: 'state', payload: { outId, state } }))
+            if (this.canReceive(role, state)) { ws.send(JSON.stringify({ type: 'state', payload: { outId, state } })); const level = this.sourceAudioLevels.get(outId); if (level && level.sourceId === state?.routedSource?.id) ws.send(JSON.stringify({ type: 'source-audio-level', payload: level })) }
           }
           return
         }
@@ -397,7 +398,7 @@ export class SyncServer extends EventEmitter {
 
   broadcast(type: string, payload: any) {
     const outputId = Number(payload?.outId)
-    if (type === 'state' && Number.isSafeInteger(outputId)) this.currentStates.set(outputId, payload.state)
+    if (type === 'state' && Number.isSafeInteger(outputId)) { this.currentStates.set(outputId, payload.state); const level = this.sourceAudioLevels.get(outputId); if (level && level.sourceId !== payload.state?.routedSource?.id) this.sourceAudioLevels.delete(outputId) }
     const message = JSON.stringify({ type, payload })
     this.wss.clients.forEach((client: WebSocket) => {
       if (client.readyState !== WebSocket.OPEN) return
@@ -417,6 +418,17 @@ export class SyncServer extends EventEmitter {
       if (!this.canReceive(this.pairedRoles.get(client), state)) continue
       if (client.bufferedAmount > 2 * 1024 * 1024) continue
       client.send(JSON.stringify({ type: 'source-frame', payload: frame }))
+    }
+  }
+
+  broadcastSourceAudioLevel(level: SourceAudioLevel): void {
+    if (!validSourceAudioLevel(level)) return
+    const state = this.currentStates.get(level.outputId)
+    if (state?.routedSource?.id !== level.sourceId || state.routedSource?.kind !== 'generated' || !state.routedSource.generator?.reactive) return
+    this.sourceAudioLevels.set(level.outputId, level)
+    for (const [client, outputId] of this.browserOutputSubscriptions) {
+      if (outputId !== level.outputId || client.readyState !== WebSocket.OPEN || !this.canReceive(this.pairedRoles.get(client), state) || client.bufferedAmount > 2 * 1024 * 1024) continue
+      client.send(JSON.stringify({ type: 'source-audio-level', payload: level }))
     }
   }
 
@@ -449,3 +461,4 @@ export function broadcastState(state: any) { SyncServer.instance?.broadcast('sta
 export function broadcastMediaAction(payload: { action: string; seconds?: number }) { return SyncServer.instance?.broadcastMediaAction(payload) || 0 }
 
 export function broadcastSourceFrame(frame: SourceFrame) { SyncServer.instance?.broadcastSourceFrame(frame) }
+export function broadcastSourceAudioLevel(level: SourceAudioLevel) { SyncServer.instance?.broadcastSourceAudioLevel(level) }

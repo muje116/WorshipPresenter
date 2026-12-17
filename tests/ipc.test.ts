@@ -13,14 +13,14 @@ jest.mock('../src/main/db', () => ({
   db: { prepare: jest.fn(() => ({ all: jest.fn(() => []), run: jest.fn(() => ({ changes: 0, lastInsertRowid: 1 })) })) }
 }))
 
-jest.mock('../src/main/sync', () => ({ broadcastState: jest.fn() }))
+jest.mock('../src/main/sync', () => ({ broadcastState: jest.fn(), broadcastSourceAudioLevel: jest.fn() }))
 jest.mock('../src/main/osisLoader', () => ({
   importOsisBibleFromFile: jest.fn(async () => 1),
   loadOsisTranslations: jest.fn(async () => [])
 }))
 
 import { ipcMain } from 'electron'
-import { setupIPC } from '../src/main/ipc'
+import { registerOperatorWindow, setupIPC } from '../src/main/ipc'
 
 describe('IPC surface', () => {
   test('registers core handlers and listeners once', () => {
@@ -72,4 +72,60 @@ test('global panic overrides are broadcast to remote outputs even without a nati
   expect(broadcastState).toHaveBeenCalledWith({ outId: 6, state: { ...base, mode: 'logo', slideTitle: 'Church Logo' } })
   action({ sender: { id: 101 } }, { action: 'CLEAR' })
   expect(broadcastState).toHaveBeenCalledWith({ outId: 6, state: { ...base, mode: undefined } })
+})
+
+test('native reactive amplitude requires an operator, matching reactive route and unlocked output', () => {
+  const { broadcastSourceAudioLevel } = require('../src/main/sync') as typeof import('../src/main/sync')
+  setupIPC(); const sender = { id: 202 }; registerOperatorWindow({ isDestroyed: () => false, webContents: sender } as any)
+  const setState = (ipcMain.on as jest.Mock).mock.calls.find(([name]) => name === 'output-set-state')?.[1]
+  const audio = (ipcMain.on as jest.Mock).mock.calls.find(([name]) => name === 'sources.audioLevel')?.[1]
+  const lock = (ipcMain.on as jest.Mock).mock.calls.find(([name]) => name === 'output-set-locked')?.[1]
+  const level = { outputId: 7, sourceId: 'reactive', level: .6, sentAt: 1000 }
+  setState({ sender }, { outId: 7, state: { role: 'primary', routedSource: { id: 'reactive', kind: 'generated', generator: { reactive: true } } } })
+  ;(broadcastSourceAudioLevel as jest.Mock).mockClear()
+  audio({ sender: { id: 999 } }, level); audio({ sender }, { ...level, sourceId: 'wrong' }); expect(broadcastSourceAudioLevel).not.toHaveBeenCalled()
+  audio({ sender }, level); expect(broadcastSourceAudioLevel).toHaveBeenCalledWith(level)
+  lock({ sender }, { outId: 7, locked: true }); audio({ sender }, { ...level, sentAt: 1200 }); expect(broadcastSourceAudioLevel).toHaveBeenCalledTimes(1)
+  lock({ sender }, { outId: 7, locked: false }); registerOperatorWindow(null)
+})
+
+test('canvas media bridge reads bounded local media as a same-origin blob payload', async () => {
+  const fs = require('fs') as typeof import('fs'), os = require('os') as typeof import('os'), path = require('path') as typeof import('path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worship-canvas-')), file = path.join(dir, 'photo #1.png')
+  fs.writeFileSync(file, Buffer.from([137,80,78,71,1,2,3]))
+  setupIPC(); const handler = (ipcMain.handle as jest.Mock).mock.calls.find(([name]) => name === 'media.readCanvasAsset')?.[1]
+  const sender = { id: 204 }; registerOperatorWindow({ isDestroyed: () => false, webContents: sender } as any)
+  try { const asset = await handler({ sender }, `file://${encodeURI(file).replace(/#/g, '%23')}`); expect(asset.mime).toBe('image/png'); expect(Buffer.from(asset.data)).toEqual(Buffer.from([137,80,78,71,1,2,3])) } finally { registerOperatorWindow(null); fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('canvas media bridge rejects untrusted senders, remote URLs and unsupported files', async () => {
+  setupIPC(); const handler = (ipcMain.handle as jest.Mock).mock.calls.find(([name]) => name === 'media.readCanvasAsset')?.[1]
+  await expect(handler({ sender: { id: 999 } }, '/tmp/photo.png')).rejects.toThrow('local presentation windows')
+  await expect(handler({ sender: { id: 999 }, senderFrame: { url: 'file:///untrusted/renderer/app/print.html' } }, '/tmp/photo.png')).rejects.toThrow('local presentation windows')
+  const sender = { id: 203 }; registerOperatorWindow({ isDestroyed: () => false, webContents: sender } as any)
+  await expect(handler({ sender }, 'https://example.test/image.png')).rejects.toThrow('local file path')
+  await expect(handler({ sender }, '/tmp/private.txt')).rejects.toThrow('image and video')
+  registerOperatorWindow(null)
+})
+
+test('canvas media bridge handles short reads and rejects a file that shrinks', async () => {
+  const fs = require('fs') as typeof import('fs'), os = require('os') as typeof import('os'), path = require('path') as typeof import('path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worship-canvas-')), file = path.join(dir, 'short.png')
+  fs.writeFileSync(file, Buffer.from([1, 2, 3, 4, 5]))
+  setupIPC(); const handler = (ipcMain.handle as jest.Mock).mock.calls.find(([name]) => name === 'media.readCanvasAsset')?.[1]
+  const sender = { id: 205 }; registerOperatorWindow({ isDestroyed: () => false, webContents: sender } as any)
+  const open = fs.promises.open.bind(fs.promises)
+  let truncate = false
+  const spy = jest.spyOn(fs.promises, 'open').mockImplementation(async (...args: Parameters<typeof fs.promises.open>) => {
+    const handle = await open(...args), read = handle.read.bind(handle)
+    handle.read = (async (buffer: Buffer, offset: number, length: number, position: number) => {
+      if (truncate && position === 2) return { bytesRead: 0, buffer }
+      return read(buffer, offset, Math.min(length, 2), position)
+    }) as typeof handle.read
+    return handle
+  })
+  try {
+    const asset = await handler({ sender }, file); expect(Buffer.from(asset.data)).toEqual(Buffer.from([1, 2, 3, 4, 5]))
+    truncate = true; await expect(handler({ sender }, file)).rejects.toThrow('changed while being read')
+  } finally { spy.mockRestore(); registerOperatorWindow(null); fs.rmSync(dir, { recursive: true, force: true }) }
 })

@@ -66,4 +66,6 @@ For each row, record: tester, date, OS/version, app build/commit, device/driver/
 
 ## Advanced P2 backlog
 
-These are not P0 release gates, but remain visible in the roadmap: 3D LUTs/ordered effect chains/audio-reactive sources, localization, mesh/LED/10-bit output, native LTC/SMPTE, Ableton Link/failover, OBS/RTMP/Resi, physical/multichannel audio, third-party show formats, cloud revisions/conflict resolution and licensed adapters. Do not mark a feature supported without an implementation and, where applicable, vendor/format/credential approval.
+These are not P0 release gates, but remain visible in the roadmap: localization, mesh/LED/10-bit output, native LTC/SMPTE, Ableton Link/failover, OBS/RTMP/Resi, physical/multichannel audio, third-party show formats, cloud revisions/conflict resolution and licensed adapters. Do not mark a feature supported without an implementation and, where applicable, vendor/format/credential approval.
+
+3D LUTs, ordered effects and opt-in audio-reactive generated sources are implemented. Optional visual acceptance: import a known 3D `.cube` file on an image/video, compare a known pixel, verify CORS fallback and native file handling, and check reactive amplitude routing/reduced motion. The automated Chromium smoke uses a fake audio input and verifies nonzero amplitude; physical microphone and OS permissions remain separate.

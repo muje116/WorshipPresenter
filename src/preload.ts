@@ -4,7 +4,7 @@ import { MidiInputConfig } from './shared/midi'
 import { DmxConfig } from './shared/dmx'
 import { MidiOutputConfig } from './shared/midiOutput'
 import { AutomationSchedule } from './shared/automationSchedule'
-import { RoutedSource, SourceFrame } from './shared/liveSources'
+import { RoutedSource, SourceFrame, SourceAudioLevel } from './shared/liveSources'
 import type { RemoteSelection } from './shared/remote'
 import type { VerseMatch } from './shared/scriptureMatching'
 import type { LiveNotesSession, LiveNotesSummary, SpeechEngineStatus, SpeechTranscription } from './shared/liveScripture'
@@ -107,6 +107,7 @@ type API = {
     createAssets: (args: { assets: Array<{ path: string; type: string; name: string; duration?: number | null; folderId?: number | null; thumbnail?: string; tags?: string[] }> }) => Promise<any[]>
     updateAsset: (args: { id: number; name?: string; path?: string; tags?: string[]; folderId?: number | null }) => Promise<any>
     getAssetInfo: (filePath: string) => Promise<{ exists: boolean; size: number; modifiedAt: number | null }>
+    readCanvasAsset: (filePath: string) => Promise<{ data: ArrayBuffer; mime: string }>
     deleteAsset: (args: { id: number }) => Promise<void>
   }
   outputs: OutputAPI
@@ -126,7 +127,7 @@ type API = {
     configureMidiOutput: (config: MidiOutputConfig) => Promise<MidiOutputConfig>
     triggerMidiAction: (action: string) => Promise<{ accepted: true }>
   }
-  sources: { listScreens: () => Promise<Array<{ id: string; name: string }>>; route: (outId: number, source: RoutedSource | null) => void; publishFrame: (frame: SourceFrame) => void }
+  sources: { listScreens: () => Promise<Array<{ id: string; name: string }>>; route: (outId: number, source: RoutedSource | null) => void; publishFrame: (frame: SourceFrame) => void; publishAudioLevel: (level: SourceAudioLevel) => void }
   looks: {
     getAll: (projectId?: number) => Promise<Record<number, OutputLook>>
     save: (outputId: number, look: OutputLook, projectId?: number) => Promise<void>
@@ -288,6 +289,7 @@ const api: API = {
     createAssets: (args) => ipcRenderer.invoke('media.createAssets', args),
     updateAsset: (args) => ipcRenderer.invoke('media.updateAsset', args),
     getAssetInfo: (filePath) => ipcRenderer.invoke('media.getAssetInfo', filePath),
+    readCanvasAsset: (filePath) => ipcRenderer.invoke('media.readCanvasAsset', filePath),
     deleteAsset: (args) => ipcRenderer.invoke('media.deleteAsset', args),
   },
   outputs: {
@@ -330,7 +332,7 @@ const api: API = {
     configureMidiOutput: (config) => ipcRenderer.invoke('devices.midi.output.configure', config),
     triggerMidiAction: (action) => ipcRenderer.invoke('devices.midi.triggerAction', action),
   },
-  sources: { listScreens: () => ipcRenderer.invoke('sources.listScreens'), route: (outId, source) => ipcRenderer.send('sources.route', { outId, source }), publishFrame: (frame) => ipcRenderer.send('sources.frame', frame) },
+  sources: { listScreens: () => ipcRenderer.invoke('sources.listScreens'), route: (outId, source) => ipcRenderer.send('sources.route', { outId, source }), publishFrame: (frame) => ipcRenderer.send('sources.frame', frame), publishAudioLevel: (level) => ipcRenderer.send('sources.audioLevel', level) },
   looks: {
     getAll: (projectId) => ipcRenderer.invoke('looks.getAll', projectId),
     save: (outputId, look, projectId) => ipcRenderer.invoke('looks.save', { outputId, look, projectId }),

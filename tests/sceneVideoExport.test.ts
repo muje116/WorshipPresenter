@@ -16,6 +16,17 @@ test('renders visible scene text to a canvas and sanitizes export filenames', ()
   expect(sceneVideoFilename('  Sunday: service?. ', 'video/webm')).toBe('Sunday_ service_.webm')
 })
 
+test('scene video applies media LUTs and the ordered effect filter to the canvas', () => {
+  const ctx = context(); const scratch = { drawImage: jest.fn(), getImageData: jest.fn(() => ({ data: new Uint8ClampedArray([64, 128, 192, 255]) })), putImageData: jest.fn() }
+  jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => scratch as any)
+  const asset = new Image(); Object.defineProperties(asset, { naturalWidth: { value: 100 }, naturalHeight: { value: 100 } })
+  const input = scene(); input.layers[0].elements = [{ id: 1, type: 'image', x: 0, y: 0, width: 100, height: 100, rotation: 0, visible: true, locked: false, opacity: 1, content: { src: 'data:image/png;base64,YQ==', lut: { size: 2, data: [1,1,1, 0,1,1, 1,0,1, 0,0,1, 1,1,0, 0,1,0, 1,0,0, 0,0,0], domainMin: [0,0,0], domainMax: [1,1,1] }, effectChain: [{ type: 'grayscale', value: 50 }] } }]
+  ;(ctx as any).drawImage = jest.fn()
+  drawSceneVideoFrame(ctx as any, input, new Map([['data:image/png;base64,YQ==', asset]]))
+  expect(scratch.putImageData).toHaveBeenCalledWith(expect.objectContaining({ data: new Uint8ClampedArray([191,127,63,255]) }), 0, 0)
+  expect((ctx as any).filter).toBe('grayscale(50%)'); expect((ctx as any).drawImage).toHaveBeenCalled()
+})
+
 test('exports a bounded silent scene video and reports progress', async () => {
   jest.useFakeTimers()
   const ctx = context(); jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ctx as any)

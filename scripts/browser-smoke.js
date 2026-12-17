@@ -2,12 +2,20 @@ const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const path = require('node:path')
 const fs = require('node:fs')
-const { pathToFileURL } = require('node:url')
+const os = require('node:os')
+const { fileURLToPath, pathToFileURL } = require('node:url')
 const { chromium } = require('@playwright/test')
 
 const url = process.env.PREVIEW_URL || 'http://127.0.0.1:4173'
-let server
+let server, audioDir
 const reachable = async () => { try { return (await fetch(url)).ok } catch { return false } }
+function fakeAudioFile() {
+  audioDir = fs.mkdtempSync(path.join(os.tmpdir(), 'worship-smoke-audio-'))
+  const file = path.join(audioDir, 'input.wav'), rate = 48000, samples = rate, data = Buffer.alloc(44 + samples * 2)
+  data.write('RIFF', 0); data.writeUInt32LE(data.length - 8, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22); data.writeUInt32LE(rate, 24); data.writeUInt32LE(rate * 2, 28); data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(samples * 2, 40)
+  for (let index = 0; index < samples; index++) data.writeInt16LE(Math.round(Math.sin(index * 2 * Math.PI * 440 / rate) * 12000), 44 + index * 2)
+  fs.writeFileSync(file, data); return file
+}
 
 async function nativePdfSmoke(browser) {
   const { readPdfAsset } = require('../dist/src/main/pdfAssets.js')
@@ -60,6 +68,36 @@ async function nativePdfSmoke(browser) {
     assert.deepEqual(saved, [[{ projectId: 1, order: 1, type: 'image' }], [{ projectId: 1, order: 1, type: 'image' }], [{ projectId: 1, order: 1, type: 'text' }]])
     assert.deepEqual(errors, [])
   } finally { await page.close() }
+}
+
+async function nativeCanvasSmoke(browser, imageData) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worship-native-canvas-'))
+  const file = path.join(dir, 'native #1.png'), source = pathToFileURL(file).href
+  fs.writeFileSync(file, Buffer.from(imageData.split(',')[1], 'base64'))
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+  const errors = [], requests = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
+  await page.exposeFunction('__nativeCanvasAsset', (value) => { requests.push(value); if (fileURLToPath(value) !== file) throw new Error('Native canvas bridge received the wrong file.'); return fs.readFileSync(file).toString('base64') })
+  await page.addInitScript(({ source }) => {
+    const project = { id: 1, name: 'Native canvas smoke', createdAt: '2026-01-01', updatedAt: '2026-01-01' }
+    const data = []; for (let b = 0; b < 2; b++) for (let g = 0; g < 2; g++) for (let r = 0; r < 2; r++) data.push(1 - r, 1 - g, 1 - b)
+    const scene = { version: 1, id: 7, projectId: 1, title: 'Native canvas', canvas: { width: 1920, height: 1080 }, layers: [{ name: 'Main', visible: true, locked: false, opacity: 1, blendMode: 'normal', elements: [{ id: 1, type: 'image', x: 0, y: 0, width: 100, height: 100, rotation: 0, visible: true, locked: false, opacity: 1, content: { src: source, lut: { size: 2, data, domainMin: [0, 0, 0], domainMax: [1, 1, 1] } } }] }] }
+    window.worship = {
+      media: { readCanvasAsset: async (value) => { await new Promise((resolve) => setTimeout(resolve, 700)); return { data: Uint8Array.from(atob(await window.__nativeCanvasAsset(value)), (char) => char.charCodeAt(0)).buffer, mime: 'image/png' } } },
+      presentations: { getWorkspace: async () => ({ project, playlists: [] }), listScenes: async () => [{ id: 7, projectId: 1, cueId: null, title: scene.title, order: 0 }], getScene: async () => scene },
+    }
+  }, { source })
+  try {
+    await page.goto(`${pathToFileURL(path.join(__dirname, '..', 'dist', 'renderer', 'app', 'print.html')).href}?project=1`, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('[data-lut-status="idle"]') && document.body.dataset.exportStatus === 'loading')
+    await page.locator('[data-lut-status="ready"]').waitFor({ timeout: 15000 })
+    await page.waitForFunction(() => document.body.dataset.exportStatus === 'ready')
+    assert.deepEqual(requests, [source])
+    assert.match(await page.locator('[data-lut-status="ready"] img').getAttribute('src'), /^blob:/)
+    assert.deepEqual(await page.locator('[data-lut-status="ready"] canvas').evaluate((canvas) => Array.from(canvas.getContext('2d').getImageData(0, 0, 1, 1).data)), [222, 176, 101, 255])
+    assert.deepEqual(errors, [])
+  } finally { await page.close(); fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
 async function nativeActionsSmoke(browser) {
@@ -156,7 +194,7 @@ async function main() {
     for (let attempt = 0; attempt < 40 && !await reachable(); attempt++) await new Promise((resolve) => setTimeout(resolve, 250))
     assert(await reachable(), `Preview did not start at ${url}. Run npm run preview and retry.`)
   }
-  const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
+  const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${fakeAudioFile()}`] })
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
     const errors = []
@@ -269,6 +307,19 @@ async function main() {
     await designer.getByRole('button', { name: '+ Layer' }).click()
     await designer.getByRole('button', { name: 'Image', exact: true }).click()
     await designer.getByPlaceholder('Choose or paste media path').fill(fixtures.image)
+    const lutRows = []; for (let b = 0; b < 2; b++) for (let g = 0; g < 2; g++) for (let r = 0; r < 2; r++) lutRows.push(`${1 - r} ${1 - g} ${1 - b}`)
+    const lutChooser = page.waitForEvent('filechooser')
+    await designer.getByRole('button', { name: 'Import 3D LUT', exact: true }).click()
+    await (await lutChooser).setFiles({ name: 'invert.cube', mimeType: 'text/plain', buffer: Buffer.from(`TITLE "Smoke inversion"\nLUT_3D_SIZE 2\n${lutRows.join('\n')}`) })
+    await designer.getByText('Imported 3D LUT Smoke inversion (2³).', { exact: true }).waitFor()
+    await designer.locator('[data-element-type="image"] [data-lut-status="ready"]').waitFor()
+    const lutPixel = await designer.locator('[data-element-type="image"] canvas').evaluate((canvas) => Array.from(canvas.getContext('2d').getImageData(0, 0, 1, 1).data))
+    assert.deepEqual(lutPixel, [222, 176, 101, 255])
+    await designer.getByRole('button', { name: 'Add effect', exact: true }).click()
+    await designer.getByRole('combobox', { name: 'Effect 1 type' }).selectOption('grayscale')
+    await designer.getByRole('slider', { name: 'Effect 1 value' }).fill('50')
+    assert.match(await designer.locator('[data-element-type="image"]').evaluate((element) => element.style.filter), /grayscale\(50%\)/)
+    await designer.getByRole('button', { name: 'Reset render effects', exact: true }).click()
     await designer.getByRole('button', { name: 'Video', exact: true }).click()
     await designer.getByPlaceholder('Choose or paste media path').fill(fixtures.video)
     await designer.getByRole('button', { name: 'Shape', exact: true }).click()
@@ -448,6 +499,16 @@ async function main() {
     await page.getByRole('button', { name: 'Route source', exact: true }).click()
     await page.locator('.output-tile').filter({ hasText: 'Output 2' }).getByTestId('generated-source').waitFor()
     assert.equal(await page.locator('.output-tile').filter({ hasText: 'Output 2' }).getByTestId('generated-source').locator('span').count(), 7)
+    await page.getByRole('combobox', { name: 'Generated visual' }).selectOption('gradient')
+    await page.getByRole('checkbox', { name: 'Audio-reactive generated source' }).check()
+    await page.getByRole('button', { name: 'Add generated visual', exact: true }).click()
+    await page.getByRole('button', { name: 'Route source', exact: true }).click()
+    await page.getByRole('button', { name: 'Start audio input', exact: true }).click()
+    await page.getByRole('button', { name: 'Stop audio input', exact: true }).waitFor()
+    await page.waitForFunction(() => { const meter = document.querySelector('meter[aria-label="Audio reactive input level"]'); return meter && meter.value > 0 }, undefined, { timeout: 15000 })
+    await page.waitForFunction(() => { const visual = [...document.querySelectorAll('.output-tile')].find((tile) => tile.textContent.includes('Output 2'))?.querySelector('[data-testid="generated-source"]'); return visual && Number(visual.getAttribute('data-audio-level')) > 0 }, undefined, { timeout: 15000 })
+    await page.getByRole('button', { name: 'Stop audio input', exact: true }).click()
+    await page.getByRole('button', { name: 'Start audio input', exact: true }).waitFor()
     assert.equal(await page.getByRole('combobox', { name: 'Output to record' }).isVisible(), true)
     await page.evaluate(() => { Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { configurable: true, value: () => navigator.mediaDevices.getUserMedia({ video: true, audio: false }) }) })
     await page.getByRole('button', { name: 'Record output', exact: true }).click()
@@ -460,10 +521,11 @@ async function main() {
     assert(fs.statSync(await recording.path()).size > 0)
     assert.deepEqual(errors, [])
     await nativePdfSmoke(browser)
+    await nativeCanvasSmoke(browser, fixtures.image)
     await nativeActionsSmoke(browser)
     await remoteSmoke(browser)
-    console.log('Browser smoke passed: KJV reference/quotation, preview/live, notes/history, mobile layout, instant verse/song filtering, multi-selection, browser routing, real image/video decoding and playback, scene compositing, grouped settings, custom-theme reload, duplicate-free media relinking, HTTP and file-origin PDF/PPTX import, diagnostics privacy, and fake-camera PiP/full routed multiview and composition, generated visuals, browser recording and rendered scene video, slide actions, cue navigation/media/layer macros, and paired operator/stage/monitor remote workflows.')
+    console.log('Browser smoke passed: KJV reference/quotation, preview/live, notes/history, mobile layout, instant verse/song filtering, multi-selection, browser routing, real image/video decoding and playback, scene compositing, grouped settings, custom-theme reload, duplicate-free media relinking, HTTP and file-origin PDF/PPTX import, diagnostics privacy, and fake-camera PiP/full routed multiview and composition, generated and audio-reactive visuals, 3D LUTs and ordered effects (including file-origin print with a mocked native canvas bridge), browser recording and rendered scene video, slide actions, cue navigation/media/layer macros, and paired operator/stage/monitor remote workflows.')
   } finally { await browser.close() }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1 }).finally(() => { if (server) server.kill() })
+main().catch((error) => { console.error(error); process.exitCode = 1 }).finally(() => { if (server) server.kill(); if (audioDir) fs.rmSync(audioDir, { recursive: true, force: true }) })

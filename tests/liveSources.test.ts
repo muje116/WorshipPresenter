@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { addNetworkSource, getRoutedSource, getSourceSnapshot, registerLiveSource, routeLiveSource, stopLiveSource, subscribeSourceFrames, unregisterLiveSource } from '../src/renderer/app/services/liveSources'
+import { addGeneratedSource, addNetworkSource, getRoutedSource, getSourceSnapshot, publishSourceAudioLevel, registerLiveSource, routeLiveSource, stopLiveSource, subscribeSourceAudioLevels, subscribeSourceFrames, unregisterLiveSource } from '../src/renderer/app/services/liveSources'
 import { browserOutputs } from '../src/renderer/app/services/browserOutput'
 
 beforeEach(() => { jest.useFakeTimers(); localStorage.clear(); delete (window as any).worship })
@@ -57,4 +57,17 @@ test('generated sources normalize presets, colors and speed and route without a 
   routeLiveSource(2, source.id, 'pip')
   expect(getRoutedSource(2)).toMatchObject({ kind: 'generated', generator: { preset: 'bars', animate: false } })
   expect(browserOutputs.getState(2)?.state.routedSource.generator.preset).toBe('bars')
+})
+
+test('reactive generated sources publish amplitude only to routed outputs and replay to subscribers', () => {
+  const publishAudioLevel = jest.fn(); (window as any).worship = { sources: { route: jest.fn(), publishAudioLevel } }
+  const source = addGeneratedSource('gradient', '#214f9a', '#8b5cf6', false, 8, { reactive: true, sensitivity: 2, smoothing: 0.5 })
+  routeLiveSource(2, source.id)
+  expect(getRoutedSource(2)?.generator).toMatchObject({ reactive: true, sensitivity: 2, smoothing: 0.5 })
+  const listener = jest.fn(), other = jest.fn(); const unsubscribe = subscribeSourceAudioLevels(2, listener), unsubscribeOther = subscribeSourceAudioLevels(3, other)
+  publishSourceAudioLevel({ outputId: 2, sourceId: source.id, level: .75, sentAt: 100 })
+  expect(publishAudioLevel).toHaveBeenCalledWith({ outputId: 2, sourceId: source.id, level: .75, sentAt: 100 })
+  expect(listener).toHaveBeenCalledWith(expect.objectContaining({ level: .75 })); expect(other).not.toHaveBeenCalled()
+  const replay = jest.fn(); const unsubscribeReplay = subscribeSourceAudioLevels(2, replay); expect(replay).toHaveBeenCalledWith(expect.objectContaining({ level: .75 }))
+  unsubscribe(); unsubscribeOther(); unsubscribeReplay()
 })
