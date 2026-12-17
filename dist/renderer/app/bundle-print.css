@@ -8863,6 +8863,122 @@ textarea:focus-visible,
     white-space: normal;
   }
 }
+.automation-midi-fields {
+  display: grid;
+  grid-template-columns: minmax(130px, 1.3fr) repeat(3, minmax(62px, .65fr));
+  gap: 8px;
+  align-items: end;
+  margin: 12px 0;
+}
+.automation-midi-fields label {
+  display: grid;
+  gap: 4px;
+  color: #a9b8d5;
+  font-size: 12px;
+}
+.automation-midi-fields select,
+.automation-midi-fields input,
+.automation-schedule-form select,
+.automation-schedule-form input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #30415e;
+  background: #0d1728;
+  color: #e8eeff;
+  border-radius: 7px;
+  padding: 8px;
+  min-height: 34px;
+}
+.automation-action-row:has(.automation-midi-fields) {
+  grid-template-columns: 24px minmax(125px, 1fr) minmax(280px, 2fr) auto auto auto;
+}
+.automation-action-row .automation-midi-fields {
+  margin: 0;
+}
+.automation-scheduling {
+  margin-top: 16px;
+  padding: 18px;
+}
+.automation-scheduling-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+.automation-scheduling-grid h4 {
+  margin: 4px 0 12px;
+}
+.automation-schedule-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 10px;
+}
+.automation-schedule-form .scene-field {
+  margin: 0;
+}
+.automation-schedule-list {
+  display: grid;
+  gap: 6px;
+}
+.automation-schedule-list > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  border: 1px solid #263754;
+  border-radius: 8px;
+  padding: 7px;
+}
+.automation-schedule-list small {
+  color: #a9b8d5;
+  flex: 1;
+}
+.automation-timeline-controls {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+@media (max-width: 850px) {
+  .automation-scheduling-grid {
+    grid-template-columns: 1fr;
+  }
+  .automation-action-row:has(.automation-midi-fields) {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+  .automation-action-row .automation-midi-fields {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 480px) {
+  .automation-midi-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.source-routing-controls {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+.source-routing-controls > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.source-routing-controls input,
+.source-routing-controls select {
+  min-width: 0;
+  flex: 1;
+  background: #0d1728;
+  color: #e8eeff;
+  border: 1px solid #30415e;
+  border-radius: 7px;
+  padding: 6px;
+}
+.source-routing-controls small {
+  color: #a9b8d5;
+}
 
 /* src/renderer/app/print.css */
 @page {

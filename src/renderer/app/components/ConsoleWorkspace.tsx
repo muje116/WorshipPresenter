@@ -1,5 +1,8 @@
 import React from 'react'
 import { AppIcon, Panel, SectionHeader, StatusBadge } from './ui'
+import { isStageOutputRole } from '../../../shared/outputRoles'
+import { sceneQuickEditTargets, defaultQuickEditTarget } from '../../../shared/sceneQuickEdit'
+import { addNetworkSource, getCameraInputs, getSourceSnapshot, listScreenSources, openScreenSource, registerLiveSource, routeLiveSource, stopLiveSource, subscribeSources } from '../services/liveSources'
 import { FitText, richTextToPlainText } from './RichText'
 import { PresentationBackground, SceneRenderer } from './OutputView'
 import { browserOutputs } from '../services/browserOutput'
@@ -111,25 +114,6 @@ const CONSOLE_TABS = [
 
 const formatType = (type: string) => type.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 
-type QuickEditTarget = { key: string; label: string; text: string; name: string }
-
-const sceneQuickEditTargets = (scene: PresentationScene | null): QuickEditTarget[] => scene
-  ? scene.layers.flatMap((layer, layerIndex) => layer.elements.flatMap((element, elementIndex) => {
-    if (element.type !== 'text' && element.type !== 'scripture' && element.type !== 'overlay') return []
-    const name = element.name?.trim() || (element.type === 'scripture' ? 'Scripture' : element.type === 'overlay' ? 'Overlay' : 'Text')
-    return [{
-      key: `${layerIndex}:${elementIndex}`,
-      label: `${name} · ${layer.name || `Layer ${layerIndex + 1}`}`,
-      name,
-      text: richTextToPlainText(String(element.content.text ?? '')),
-    }]
-  }))
-  : []
-
-const defaultQuickEditTarget = (targets: QuickEditTarget[]) => targets.find((target) => /lyrics|passage|body|content|text/i.test(target.name) && !/reference/i.test(target.name))
-  || targets.find((target) => !/reference/i.test(target.name))
-  || targets[0]
-
 const StageOutputTile: React.FC<{ state: OutputMonitorState }> = ({ state }) => {
   const [now, setNow] = React.useState(Date.now())
   React.useEffect(() => {
@@ -175,14 +159,22 @@ const CameraPreviewFeed: React.FC<{ input: ActiveCameraPreview; onStop: (id: str
   </div>
 }
 
-const CameraInputTile: React.FC = () => {
+const CameraInputTile: React.FC<{ outputIds: number[] }> = ({ outputIds }) => {
   const streamsRef = React.useRef(new Map<string, MediaStream>())
-  const [activeInputs, setActiveInputs] = React.useState<ActiveCameraPreview[]>([])
+  const [activeInputs, setActiveInputs] = React.useState<ActiveCameraPreview[]>(getCameraInputs)
   const [devices, setDevices] = React.useState<Array<{ id: string; label: string }>>([])
   const [selectedDeviceId, setSelectedDeviceId] = React.useState('')
   const [defaultDeviceId, setDefaultDeviceId] = React.useState('')
   const [starting, setStarting] = React.useState(false)
   const [error, setError] = React.useState('')
+  const [sources, setSources] = React.useState(getSourceSnapshot)
+  const [sourceId, setSourceId] = React.useState('')
+  const [routeOutput, setRouteOutput] = React.useState(String(outputIds[0] || 1))
+  const [routeLayout, setRouteLayout] = React.useState<'full' | 'pip'>('full')
+  const [networkUrl, setNetworkUrl] = React.useState('')
+  const [screenId, setScreenId] = React.useState('')
+  const [screens, setScreens] = React.useState<Array<{ id: string; name: string }>>([])
+  React.useEffect(() => subscribeSources((next) => { setSources(next); setActiveInputs(getCameraInputs()) }), [])
 
   const refreshDevices = async (): Promise<Array<{ id: string; label: string }>> => {
     if (!navigator.mediaDevices?.enumerateDevices) {
@@ -203,9 +195,8 @@ const CameraInputTile: React.FC = () => {
 
   const stopInput = (inputId: string, disconnected = false) => {
     const stream = streamsRef.current.get(inputId)
-    if (!stream) return
-    streamsRef.current.delete(inputId)
-    stream.getTracks().forEach((track) => track.stop())
+    if (stream) streamsRef.current.delete(inputId)
+    stopLiveSource(inputId)
     setActiveInputs((current) => current.filter((input) => input.id !== inputId))
     if (disconnected) setError('A camera input stopped or disconnected.')
   }
@@ -240,7 +231,9 @@ const CameraInputTile: React.FC = () => {
       }
       const input: ActiveCameraPreview = { id: inputId, deviceId: resolvedDeviceId || inputId, label: cameraName, stream }
       streamsRef.current.set(input.id, stream)
-      setActiveInputs((current) => [...current, input])
+      registerLiveSource({ id: input.id, kind: 'camera', label: cameraName, deviceId: input.deviceId }, stream)
+      setActiveInputs((current) => current.some((item) => item.id === input.id) ? current : [...current, input])
+      setSourceId(input.id)
       track?.addEventListener('ended', () => stopInput(input.id, true), { once: true })
       setError('')
       const refreshedDevices = await refreshDevices()
@@ -261,13 +254,7 @@ const CameraInputTile: React.FC = () => {
     }
   }
 
-  React.useEffect(() => {
-    void refreshDevices()
-    return () => {
-      streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop()))
-      streamsRef.current.clear()
-    }
-  }, [])
+  React.useEffect(() => { void refreshDevices(); void listScreenSources().then(setScreens).catch(() => undefined) }, [])
 
   const activeDeviceIds = new Set(activeInputs.map((input) => input.deviceId))
   const defaultAlreadyActive = Boolean(defaultDeviceId && activeDeviceIds.has(defaultDeviceId))
@@ -280,7 +267,7 @@ const CameraInputTile: React.FC = () => {
       {activeInputs.map((input) => <CameraPreviewFeed key={input.id} input={input} onStop={stopInput} />)}
       {!activeInputs.length && <span>{starting ? 'Starting camera…' : 'Camera previews are stopped'}</span>}
     </div>
-    <small className="output-tile-meta">Up to four local previews · feeds are not routed to audience outputs</small>
+    <small className="output-tile-meta">Up to four camera previews · explicitly route a source to each output</small>
     {error && <small className="camera-input-error" role="status">{error}</small>}
     <div className="toolbar-inline output-tile-actions camera-input-actions">
       <select className="input camera-input-select" value={selectedDeviceId} disabled={starting || devices.length === 0 || activeInputs.length >= 4} aria-label="Camera device to add" onChange={(event) => setSelectedDeviceId(event.target.value)}>
@@ -289,6 +276,12 @@ const CameraInputTile: React.FC = () => {
       </select>
       <button className="soft-button" onClick={() => { void refreshDevices() }} disabled={starting}>Refresh</button>
       <button className="soft-button" onClick={() => { void startPreview() }} disabled={starting || activeInputs.length >= 4 || selectionAlreadyActive}>{starting ? 'Starting…' : activeInputs.length ? 'Add input' : 'Start preview'}</button>
+    </div>
+    <div className="source-routing-controls">
+      <div><button className="soft-button" disabled={starting || !navigator.mediaDevices?.getDisplayMedia && !(window.worship?.sources?.listScreens)} onClick={async () => { try { const source = await openScreenSource(screenId || undefined); setSourceId(source.id); setError('') } catch (error) { setError(String(error)) } }}>Share screen / window</button>{screens.length > 0 && <select aria-label="Screen to share" value={screenId} onChange={(event) => setScreenId(event.target.value)}><option value="">First available</option>{screens.map((screen) => <option key={screen.id} value={screen.id}>{screen.name}</option>)}</select>}</div>
+      <div><input aria-label="Network media URL" placeholder="https://example.com/live.mp4" value={networkUrl} onChange={(event) => setNetworkUrl(event.target.value)} /><button className="soft-button" disabled={!networkUrl.trim()} onClick={() => { try { const source = addNetworkSource('Network media', networkUrl); setSourceId(source.id); setNetworkUrl(''); setError('') } catch (error) { setError(String(error)) } }}>Add network source</button></div>
+      <div><select aria-label="Source to route" value={sourceId} onChange={(event) => setSourceId(event.target.value)}><option value="">Select source</option>{sources.sources.map((source) => <option key={source.id} value={source.id}>{source.label} · {source.kind}</option>)}</select><select aria-label="Route to output" value={routeOutput} onChange={(event) => setRouteOutput(event.target.value)}>{outputIds.map((id) => <option key={id} value={id}>Output {id}</option>)}</select><select aria-label="Source layout" value={routeLayout} onChange={(event) => setRouteLayout(event.target.value as 'full' | 'pip')}><option value="full">Full frame</option><option value="pip">Picture in picture</option></select><button className="soft-button" disabled={!sourceId} onClick={() => { try { routeLiveSource(Number(routeOutput), sourceId, routeLayout); setError('') } catch (error) { setError(String(error)) } }}>Route source</button><button className="text-button danger" disabled={!sources.routes[Number(routeOutput)]} onClick={() => routeLiveSource(Number(routeOutput), null)}>Clear route</button></div>
+      <small>{Object.entries(sources.routes).map(([id, source]) => `Output ${id}: ${sources.sources.find((item) => item.id === source)?.label || source}`).join(' · ') || 'No sources routed.'}</small>
     </div>
   </div>
 }
@@ -351,7 +344,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
   const defaultTarget = defaultQuickEditTarget(quickEditTargets)
   const [quickEditTargetKey, setQuickEditTargetKey] = React.useState(defaultTarget?.key || '')
   const selectedQuickEditTarget = quickEditTargets.find((target) => target.key === quickEditTargetKey) || defaultTarget
-  const quickEditSource = activePreviewScene ? selectedQuickEditTarget?.text || '' : richTextToPlainText(currentSlide)
+  const quickEditSource = activePreviewScene ? (selectedQuickEditTarget?.kind === 'text' ? richTextToPlainText(selectedQuickEditTarget.text) : selectedQuickEditTarget?.text || '') : richTextToPlainText(currentSlide)
   const [quickEditDraft, setQuickEditDraft] = React.useState(quickEditSource)
   React.useEffect(() => setQuickEditTargetKey(defaultTarget?.key || ''), [activePreviewScene?.id, currentSlide])
   React.useEffect(() => setQuickEditDraft(quickEditSource), [quickEditSource, activePreviewScene?.id, currentSlide])
@@ -580,11 +573,11 @@ export const ConsoleWorkspace: React.FC<Props> = ({
               })
             })}</div>}
             <details className="quick-edit-panel">
-              <summary><strong>Quick edit preview</strong><span>{quickEditAvailable ? 'Edit this slide’s text without opening the designer' : 'This media slide has no editable text element'}</span></summary>
+              <summary><strong>Quick edit preview</strong><span>{quickEditAvailable ? 'Edit text, media sources, timer labels or the slide title' : 'This slide has no editable elements'}</span></summary>
               <div className="quick-edit-content">
-                {activePreviewScene && <label className="scene-field quick-edit-target"><span>Text element</span><select aria-label="Quick edit text element" value={selectedQuickEditTarget?.key || ''} onChange={(event) => { const target = quickEditTargets.find((item) => item.key === event.target.value); setQuickEditTargetKey(event.target.value); setQuickEditDraft(target?.text || '') }}>{quickEditTargets.map((target) => <option key={target.key} value={target.key}>{target.label}</option>)}</select></label>}
+                {activePreviewScene && <label className="scene-field quick-edit-target"><span>Editable field</span><select aria-label="Quick edit text element" value={selectedQuickEditTarget?.key || ''} onChange={(event) => { const target = quickEditTargets.find((item) => item.key === event.target.value); setQuickEditTargetKey(event.target.value); setQuickEditDraft(target?.kind === 'text' ? richTextToPlainText(target.text) : target?.text || '') }}>{quickEditTargets.map((target) => <option key={target.key} value={target.key}>{target.label}</option>)}</select></label>}
                 <textarea aria-label="Quick edit preview text" rows={3} maxLength={5000} value={quickEditDraft} disabled={!quickEditAvailable} onChange={(event) => setQuickEditDraft(event.target.value)} />
-                <div><small>Plain text edit · existing element styling is retained</small><button className="soft-button" disabled={!quickEditAvailable || (!activePreviewScene && !quickEditDraft.trim()) || quickEditDraft === quickEditSource} onClick={() => onQuickEdit(quickEditDraft, activePreviewScene ? selectedQuickEditTarget?.key : undefined)}>Apply to Preview</button></div>
+                <div><small>Plain text edit · existing styling is retained; sources accept a file path or URL</small><button className="soft-button" disabled={!quickEditAvailable || (!activePreviewScene && !quickEditDraft.trim()) || quickEditDraft === quickEditSource} onClick={() => onQuickEdit(quickEditDraft, activePreviewScene ? selectedQuickEditTarget?.key : undefined)}>Apply to Preview</button></div>
               </div>
             </details>
           </Panel>
@@ -712,7 +705,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
         <Panel id="console-output-matrix" className="output-preview-panel" style={{ minHeight: paneSizes.consoleBottom }}>
           <SectionHeader title="Output Preview Matrix" meta="Secondary windows" />
           <div className="output-preview-grid">
-            {OUTPUT_IDS.map((id) => {
+            {[...new Set([...OUTPUT_IDS, ...outputConfigs.map((item) => item.id), ...activeOutputWindows.map((item) => item.id)])].sort((a, b) => a - b).map((id) => {
               const state = outputStates[id] || {}
               const outputConfig = outputConfigs.find((output) => output.id === id)
               const outputWindow = outputWindowList.find((output) => output.id === id)
@@ -727,7 +720,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
               const performanceLabel = performance
                 ? `Render ${performance.framesPerSecond ?? '—'} FPS${performance.renderLatencyMs == null ? '' : ` · ${Math.round(performance.renderLatencyMs)} ms latency`}`
                 : 'Measuring output performance…'
-              const isStageOutput = outputConfig?.role === 'stage'
+              const isStageOutput = isStageOutputRole(outputConfig?.role)
               const isLocked = lockedOutputIds.includes(id)
               const label = state.mode === 'black'
                 ? 'BLACK'
@@ -752,7 +745,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
                 </div>
               )
             })}
-            <CameraInputTile />
+            <CameraInputTile outputIds={[...new Set([...OUTPUT_IDS, ...outputConfigs.map((item) => item.id), ...activeOutputWindows.map((item) => item.id)])].sort((a, b) => a - b)} />
           </div>
         </Panel>
       </section>

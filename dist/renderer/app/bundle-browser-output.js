@@ -636,8 +636,8 @@
           localSetImmediate(performWorkUntilDeadline);
         };
       else if ("undefined" !== typeof MessageChannel) {
-        channel2 = new MessageChannel(), port = channel2.port2;
-        channel2.port1.onmessage = performWorkUntilDeadline;
+        channel3 = new MessageChannel(), port = channel3.port2;
+        channel3.port1.onmessage = performWorkUntilDeadline;
         schedulePerformWorkUntilDeadline = function() {
           port.postMessage(null);
         };
@@ -645,7 +645,7 @@
         schedulePerformWorkUntilDeadline = function() {
           localSetTimeout(performWorkUntilDeadline, 0);
         };
-      var channel2;
+      var channel3;
       var port;
       function requestHostTimeout(callback, ms) {
         taskTimeoutID = localSetTimeout(function() {
@@ -13621,6 +13621,15 @@
     }
   }));
 
+  // src/shared/outputRoles.ts
+  var isStageOutputRole = (value) => value === "stage" || value === "confidence";
+
+  // src/shared/liveSources.ts
+  function validSourceFrame(value) {
+    const frame = value && typeof value === "object" ? value : {};
+    return Number.isSafeInteger(frame.outputId) && Number(frame.outputId) >= 1 && Number(frame.outputId) <= 64 && typeof frame.sourceId === "string" && frame.sourceId.length > 0 && frame.sourceId.length <= 200 && typeof frame.data === "string" && frame.data.length <= 75e4 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(frame.data) && typeof frame.sentAt === "number" && Number.isFinite(frame.sentAt);
+  }
+
   // src/renderer/app/services/browserOutput.ts
   var CHANNEL = "worship-presenter-local-outputs";
   var PREFIX = "worship-preview-output-";
@@ -13784,6 +13793,39 @@
       }
     }
   };
+
+  // src/renderer/app/services/liveSources.ts
+  var frameListeners = /* @__PURE__ */ new Set();
+  var latest = /* @__PURE__ */ new Map();
+  var channel2;
+  var connection2 = () => {
+    if (!channel2 && typeof BroadcastChannel !== "undefined") {
+      channel2 = new BroadcastChannel("worship-presenter-live-sources");
+      channel2.onmessage = (event) => {
+        if (event.data?.type === "frame" && validSourceFrame(event.data.frame)) receiveFrame(event.data.frame);
+        if (event.data?.type === "ready") {
+          const frame = latest.get(Number(event.data.outputId));
+          if (frame) channel2?.postMessage({ type: "frame", frame });
+        }
+      };
+    }
+    return channel2;
+  };
+  var receiveFrame = (frame) => {
+    latest.set(frame.outputId, frame);
+    frameListeners.forEach((listener) => listener(frame));
+  };
+  function subscribeSourceFrames(outputId, listener) {
+    connection2();
+    const next = (frame) => {
+      if (frame.outputId === outputId) listener(frame);
+    };
+    frameListeners.add(next);
+    const cached = latest.get(outputId);
+    if (cached) listener(cached);
+    connection2()?.postMessage({ type: "ready", outputId });
+    return () => frameListeners.delete(next);
+  }
 
   // src/renderer/app/components/RichText.tsx
   var import_react2 = __toESM(require_react());
@@ -14579,6 +14621,7 @@
     const storedLook = useStore2((state2) => state2.looks?.[outId]) || {};
     const [state, setState] = import_react3.default.useState({ slideTitle: "Idle" });
     const [mediaActionVersion, setMediaActionVersion] = import_react3.default.useState(0);
+    const [sourceFrame, setSourceFrame] = import_react3.default.useState(null);
     const pendingMediaActions = import_react3.default.useRef([]);
     const videoRef = import_react3.default.useRef(null);
     const stateSentAtRef = import_react3.default.useRef(null);
@@ -14631,6 +14674,10 @@
         const cleanup = api.onOutputMediaAction(onMedia);
         if (typeof cleanup === "function") unsubscribe.push(cleanup);
       }
+      if (typeof api?.onSourceFrame === "function") unsubscribe.push(api.onSourceFrame((frame) => {
+        if (frame.outputId === outId) setSourceFrame(frame);
+      }));
+      else if (local) unsubscribe.push(subscribeSourceFrames(outId, setSourceFrame));
       if (local) {
         unsubscribe.push(browserOutputs.onState(applyState), browserOutputs.onAction(onAction));
         const cached = browserOutputs.getState(outId);
@@ -14727,13 +14774,15 @@
     const mediaPlayback = state?.mediaPlayback || {};
     const fallbackAudioGain = outputAudioGain(perOutLook.audio, mediaPlayback.audioBus) * normalizeAudioGain(mediaPlayback.volume);
     const liveVideoLabel = state?.liveVideoLabel || "Live Camera";
+    const routedSource = state.routedSource;
+    const sourceFrameMatches = sourceFrame?.outputId === outId && sourceFrame.sourceId === routedSource?.id;
     import_react3.default.useEffect(() => {
       if (videoRef.current) {
         videoRef.current.playbackRate = mediaPlayback.playbackRate || 1;
         videoRef.current.volume = fallbackAudioGain;
       }
     }, [mediaPlayback.playbackRate, state?.mediaPath, fallbackAudioGain]);
-    if (state.role === "stage") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(StageOutput, { state, outId, logoImage });
+    if (isStageOutputRole(state.role)) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(StageOutput, { state, outId, logoImage });
     const inferredType = presentationMediaType(bgImage, state?.mediaPath ? state?.mediaType : theme?.backgroundType) || "image";
     const isVideo = inferredType === "video";
     const bgImageUrl = toFileUrl(bgImage);
@@ -14885,6 +14934,13 @@
               )
             ] })
           ] }),
+          routedSource && mode !== "black" && mode !== "logo" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: `routed-source ${routedSource.layout === "pip" ? "pip" : "full"}`, "aria-label": `${routedSource.label} routed source`, style: { position: "absolute", inset: routedSource.layout === "pip" ? "auto 2% 3% auto" : 0, width: routedSource.layout === "pip" ? "28%" : "100%", height: routedSource.layout === "pip" ? "28%" : "100%", zIndex: 4, overflow: "hidden", borderRadius: routedSource.layout === "pip" ? 12 : 0, background: "#0b1220" }, children: routedSource.kind === "network" && routedSource.url ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("video", { src: routedSource.url, autoPlay: true, muted: true, playsInline: true, style: { width: "100%", height: "100%", objectFit: "contain" }, onError: (event) => {
+            event.currentTarget.dataset.failed = "true";
+          } }) : sourceFrameMatches ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: sourceFrame.data, alt: routedSource.label, style: { width: "100%", height: "100%", objectFit: "contain" } }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { style: { color: "#c6d4ef", position: "absolute", inset: 0, display: "grid", placeItems: "center" }, children: [
+            "Waiting for ",
+            routedSource.label,
+            "\u2026"
+          ] }) }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(ProductionOverlayLayers, { state, look: perOutLook }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
             "div",
@@ -14916,6 +14972,7 @@
   var import_jsx_runtime3 = __toESM(require_jsx_runtime());
   var outputListeners = /* @__PURE__ */ new Set();
   var outputStateCache = /* @__PURE__ */ new Map();
+  var sourceFrameListeners = /* @__PURE__ */ new Set();
   var mediaActionListeners = /* @__PURE__ */ new Set();
   var mediaPathKeys = /* @__PURE__ */ new Set([
     "src",
@@ -14943,6 +15000,10 @@
         return () => outputListeners.delete(listener);
       },
       onOutputAction: () => () => void 0,
+      onSourceFrame: (listener) => {
+        sourceFrameListeners.add(listener);
+        return () => sourceFrameListeners.delete(listener);
+      },
       onOutputMediaAction: (listener) => {
         mediaActionListeners.add(listener);
         return () => mediaActionListeners.delete(listener);
@@ -15018,6 +15079,8 @@
             const state = rewriteMediaPaths(message.payload.state, pairingToken, outId);
             publishOutputState({ outputId: outId, state, sentAt: Date.now() });
           }
+        } else if (message.type === "source-frame" && validSourceFrame(message.payload)) {
+          if (message.payload.outputId === outputId) sourceFrameListeners.forEach((listener) => listener(message.payload));
         } else if (message.type === "media-action") {
           const actionOutputId = Number(message.payload?.outputId);
           if (actionOutputId === outputId) mediaActionListeners.forEach((listener) => listener(message.payload));

@@ -9,6 +9,12 @@ import { browserScenes } from './services/browserScenes'
 import { createGeneratedTextScene, createMediaScene } from '../../shared/presentationScenes'
 import { presentationAssetName, presentationMediaType } from '../../shared/presentation'
 import { displayNativeSize } from '../../shared/displays'
+import { normalizeOutputRole, isStageOutputRole } from '../../shared/outputRoles'
+import { applySceneQuickEdit } from '../../shared/sceneQuickEdit'
+import { restoreMidiOutput, sendMidiOutput } from './services/midiOutput'
+import { subscribeMidiTimecode } from './services/midiInput'
+import { setAutomationProject, setAutomationRunner, setAutomationTimecode } from './services/automationScheduler'
+import { getRoutedSource } from './services/liveSources'
 import { presentationService } from './services/presentations'
 import { useUpcomingVideoPreloads } from './services/videoPreloader'
 import { DEFAULT_PRODUCTION_OVERLAYS, DEFAULT_STAGE_LAYOUT, MediaPlaybackSettings, OutputLook, PresentationScene, ProductionOverlayState, ProjectWorkspace, ShowCue, ShowMacro, ShowProject, ShowTimer, StageDisplayLayout } from '../../shared/presentation'
@@ -749,6 +755,14 @@ const AppInner: React.FC = () => {
     if (!window.worship) return browserOutputs.onState(onState)
   }, [isOutput])
 
+  React.useEffect(() => { if (!isOutput) void setAutomationProject(activeProjectId) }, [isOutput, activeProjectId])
+  React.useEffect(() => { if (!isOutput) return subscribeMidiTimecode(setAutomationTimecode) }, [isOutput])
+
+  React.useEffect(() => {
+    if (isOutput) return
+    void restoreMidiOutput().catch((error) => console.warn('Saved MIDI output could not reconnect:', error))
+  }, [isOutput])
+
   React.useEffect(() => {
     if (isOutput) return
     window?.worship?.ndi?.status?.()
@@ -764,13 +778,6 @@ const AppInner: React.FC = () => {
     if (isOutput) return
     let cancelled = false
     const loadPersistentOutputSettings = async () => {
-      const normalizeRole = (role: string): 'primary' | 'extended' | 'stage' | 'key-fill' => {
-        if (role === 'stage') return 'stage'
-        if (role === 'key-fill') return 'key-fill'
-        if (role === 'stream' || role === 'extended') return 'extended'
-        return 'primary'
-      }
-
       try {
         let legacyConfigs: any[] = []
         try {
@@ -784,7 +791,7 @@ const AppInner: React.FC = () => {
         if (legacyConfigs.length) {
           await Promise.all(legacyConfigs.map((config) => dbService.outputs.saveConfig({
             id: Number(config.id),
-            role: normalizeRole(String(config.role || 'primary')),
+            role: normalizeOutputRole(config.role),
             resolution: String(config.resolution || '1920x1080'),
             active: Boolean(config.active),
           })))
@@ -799,7 +806,7 @@ const AppInner: React.FC = () => {
         ])
         if (cancelled) return
         if (storedConfigs.length) {
-          const configs = storedConfigs.map((config: any) => ({ ...config, role: normalizeRole(config.role) }))
+          const configs = storedConfigs.map((config: any) => ({ ...config, role: normalizeOutputRole(config.role) }))
           useStore.setState({ outputConfigs: configs })
           const selected = configs.find((config: any) => config.id === activeOutputId)
           if (selected?.resolution) setOutputResolution(selected.resolution)
@@ -1044,10 +1051,11 @@ const AppInner: React.FC = () => {
     }
     targetOutputIds.forEach((id) => {
       const config = outputConfigs.find((item) => item.id === id)
-      const role = config?.role === 'stage' ? 'stage' : config?.role === 'key-fill' ? 'key-fill' : 'audience'
+      const role = normalizeOutputRole(config?.role, id === 3 ? 'stage' : 'primary')
       const outputState: Record<string, unknown> = {
         ...state,
         role,
+        ...(!window.worship ? { routedSource: getRoutedSource(id) } : {}),
         look: looks[id],
         geometry: {
           aspectRatio: config?.aspectRatio || '16:9',
@@ -1055,7 +1063,7 @@ const AppInner: React.FC = () => {
           resolution: config?.resolution || '1920x1080',
         },
       }
-      if (role === 'stage') {
+      if (isStageOutputRole(role)) {
         outputState.stageLayout = stageLayouts[id] || stageLayouts[3] || DEFAULT_STAGE_LAYOUT
         delete outputState.announcementText
         delete outputState.propsText
@@ -1078,7 +1086,7 @@ const AppInner: React.FC = () => {
       ? activeOutputWindows.map((item: any) => Number(item.id)).filter(Boolean)
       : outputConfigs.filter((item) => item.active).map((item) => item.id).length ? outputConfigs.filter((item) => item.active).map((item) => item.id) : OUTPUT_IDS
     targetOutputIds.forEach((id) => {
-      const role = outputConfigs.find((item) => item.id === id)?.role || 'audience'
+      const role = normalizeOutputRole(outputConfigs.find((item) => item.id === id)?.role, id === 3 ? 'stage' : 'primary')
       if (window?.worship?.outputs?.setOverlayState) window.worship.outputs.setOverlayState(id, { role, look: looks[id], overlays })
       else if (!window.worship) { const current = browserOutputs.getState(id)?.state || {}; browserOutputs.setState(id, { ...current, role, look: looks[id], ...overlays }) }
     })
@@ -1099,11 +1107,11 @@ const AppInner: React.FC = () => {
     if (isOutput || activeProjectId == null || !activeOutputWindows.length) return
     const activeWindowIds = new Set(activeOutputWindows.map((item: any) => Number(item.id)))
     for (const config of outputConfigs) {
-      if (config.role !== 'stage' || !activeWindowIds.has(config.id)) continue
+      if (!isStageOutputRole(config.role) || !activeWindowIds.has(config.id)) continue
       const previous = (outputStates[config.id] || {}) as any
       window?.worship?.outputs?.setState?.(config.id, {
         ...previous,
-        role: 'stage',
+        role: config.role,
         theme: previous.theme || theme,
         look: looks[config.id],
         stageLayout: stageLayouts[config.id] || stageLayouts[3] || DEFAULT_STAGE_LAYOUT,
@@ -1171,36 +1179,15 @@ const AppInner: React.FC = () => {
       return
     }
 
-    const textTargets = scene.layers.flatMap((layer, layerIndex) => layer.elements.flatMap((element, elementIndex) =>
-      element.type === 'text' || element.type === 'scripture' || element.type === 'overlay'
-        ? [{ key: `${layerIndex}:${elementIndex}`, layerIndex, elementIndex, element }]
-        : []))
-    const target = textTargets.find((item) => item.key === targetKey)
-      || textTargets.find((item) => /lyrics|passage|body|content|text/i.test(item.element.name || '') && !/reference/i.test(item.element.name || ''))
-      || textTargets.find((item) => !/reference/i.test(item.element.name || ''))
-      || textTargets[0]
-    if (!target) {
-      notify('This slide cannot be quick edited', 'Open it in Slide Designer to add a text element', 'warn')
-      return
-    }
-
-    const updatedScene: PresentationScene = {
-      ...scene,
-      layers: scene.layers.map((layer, layerIndex) => ({
-        ...layer,
-        elements: layer.elements.map((element, elementIndex) => {
-          if (layerIndex === target.layerIndex && elementIndex === target.elementIndex) {
-            return { ...element, content: { ...element.content, text } }
-          }
-          return element
-        }),
-      })),
-    }
+    const updatedScene = applySceneQuickEdit(scene, text, targetKey)
+    if (!updatedScene) { notify('This slide cannot be quick edited', 'Open it in Slide Designer to add an editable element', 'warn'); return }
     setPreviewScene(updatedScene)
+    if (updatedScene.title !== scene.title) setCurrentSlide(updatedScene.title)
     try {
       if (!window.worship) { if (scene.projectId === 0 && scene.id) await browserScenes.save(updatedScene); notify('Preview text updated', scene.projectId === 0 && scene.id ? 'Browser slide saved. Send it live when ready' : 'Send it live when ready; this is a browser preview draft', 'success'); return }
       const savedScene = await presentationService.saveScene(updatedScene)
-      setPreviewScene((current) => current?.title === savedScene.title && current?.cueId === savedScene.cueId ? savedScene : current)
+      setPreviewScene((current) => current?.title === updatedScene.title && current?.cueId === savedScene.cueId ? savedScene : current)
+      if (updatedScene.title !== scene.title) setCurrentSlide(savedScene.title)
       notify('Preview text updated', 'Scene saved. Send it live when ready', 'success')
     } catch (error) {
       notify('Preview updated but not saved', String(error), 'warn')
@@ -1732,12 +1719,14 @@ const AppInner: React.FC = () => {
 
   const runMacro = async (macro: ShowMacro, depth = 0, silent = false, expectedLiveCueId?: number): Promise<void> => {
     if (depth >= 8) {
-      if (!silent) notify('Macro stopped', 'Nested macros exceeded the 8-level safety limit', 'warn')
-      return
+      const error = new Error('Nested macros exceeded the 8-level safety limit')
+      if (!silent) { notify('Macro stopped', error.message, 'warn'); return }
+      throw error
     }
     const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId)
     try {
       for (const action of macro.actions) {
+        if (macro.id > 0 && activeProjectIdRef.current !== macro.projectId) throw new Error('Macro stopped because the project changed.')
         const [type, ...embeddedValue] = String(action.type || '').split(':')
         const value = action.value ?? (embeddedValue.length ? embeddedValue.join(':') : undefined)
         if (type === 'delay') {
@@ -1752,7 +1741,7 @@ const AppInner: React.FC = () => {
           const macros = await presentationService.listMacros(activeProjectId || macro.projectId)
           const nested = macros.find((item) => item.id === Number(value))
           if (!nested) throw new Error(`Macro ${String(value)} is unavailable in this project.`)
-          await runMacro(nested, depth + 1, silent, expectedLiveCueId)
+          await runMacro(nested, depth + 1, true, expectedLiveCueId)
         } else if (type === 'osc.send') {
           const result = await window?.worship?.devices?.sendOsc?.({
             host: String(action.host || ''),
@@ -1762,6 +1751,11 @@ const AppInner: React.FC = () => {
             value: action.value as string | number | boolean | null | undefined,
           })
           if (!result?.sent) throw new Error('OSC message could not be sent.')
+        } else if (type === 'dmx.send') {
+          const result = await window?.worship?.devices?.sendDmx?.(action)
+          if (!result?.sent) throw new Error('DMX requires the desktop app and an Art-Net receiver.')
+        } else if (type === 'midi.send') {
+          await sendMidiOutput({ messageType: action.messageType, channel: action.channel, number: action.number, value: action.value })
         } else if (type === 'cue.next' || type === 'cue.previous') {
           if (!playlist?.cues.length) continue
           const currentIndex = playlist.cues.findIndex((cue) => cue.id === liveCueId)
@@ -1819,10 +1813,20 @@ const AppInner: React.FC = () => {
       if (!silent) notify('Macro completed', macro.name, 'success')
     } catch (error) {
       if (!silent) notify('Macro stopped', String(error), 'warn')
+      else throw error
     }
   }
 
   runMacroRef.current = runMacro
+
+  setAutomationRunner(async (macroId) => {
+    const projectId = activeProjectId
+    if (projectId == null) throw new Error('Open a desktop project to run scheduled macros.')
+    const macro = (await presentationService.listMacros(projectId)).find((item) => item.id === macroId)
+    if (!macro) throw new Error(`Macro ${macroId} is unavailable in this project.`)
+    if (activeProjectIdRef.current !== projectId) throw new Error('The project changed before the macro could run.')
+    await runMacroRef.current(macro, 0, true)
+  })
 
   const liveCue = activePlaylist?.cues.find((cue) => cue.id === liveCueId)
   const liveCueIndex = activePlaylist?.cues.findIndex((cue) => cue.id === liveCueId) ?? -1
@@ -2642,7 +2646,7 @@ const AppInner: React.FC = () => {
                   songs,
                   outputConfigs: configs.map((config) => ({
                     ...config,
-                    role: config.role === 'stage' ? 'stage' : config.role === 'key-fill' ? 'key-fill' : config.role === 'stream' || config.role === 'extended' ? 'extended' : 'primary',
+                    role: normalizeOutputRole(config.role),
                   })),
                 })
                 setSelectedSongId((current) => songs.some((song) => song.id === current) ? current : songs[0]?.id || 0)

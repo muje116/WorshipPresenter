@@ -32,7 +32,15 @@ async function build() {
       console.log('esbuild: watching renderer files for changes...')
     } else {
       await esbuild.build(buildOpts)
+      // Dependency license banners may contain trailing spaces; preserve the comments without introducing whitespace errors.
+      for (const name of Object.keys(buildOpts.entryPoints)) {
+        const file = path.join(outDir, `${name}.js`)
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/[ \t]+$/gm, ''))
+      }
     }
+
+    fs.copyFileSync(path.resolve(__dirname, '../node_modules/pdfjs-dist/build/pdf.worker.min.mjs'), path.join(outDir, 'pdf.worker.min.mjs'))
+    for (const folder of ['standard_fonts', 'cmaps']) fs.cpSync(path.resolve(__dirname, '../node_modules/pdfjs-dist', folder), path.join(outDir, 'pdf-assets', folder), { recursive: true })
 
     // Process index.html
     const sourceHtmlPath = path.resolve(__dirname, '../src/renderer/app/index.html')

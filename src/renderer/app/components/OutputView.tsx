@@ -1,5 +1,8 @@
 import React from 'react'
 import { useStore } from '../store'
+import { isStageOutputRole } from '../../../shared/outputRoles'
+import { RoutedSource, SourceFrame } from '../../../shared/liveSources'
+import { subscribeSourceFrames } from '../services/liveSources'
 import { browserOutputs } from '../services/browserOutput'
 import { FitText, RichText, hasRichTextMarkup } from './RichText'
 import { AUDIO_BUSES, AudioBus, DEFAULT_STAGE_LAYOUT, OutputAudioMix, OutputLook, OutputSlice, OutputSliceRect, PresentationElement, PresentationScene, formatPlaybackTime, presentationAssetUrl, presentationMediaType, presentationElementFillStyle, presentationElementFilter, presentationFillAnimation, presentationFillAnimationDuration, presentationFillLayerBackground, presentationFillLayers, presentationMaskClipPath, StageDisplayLayout } from '../../../shared/presentation'
@@ -25,6 +28,7 @@ type State = {
   lowerThirdText?: string
   lowerThirdImagePath?: string
   liveVideoLabel?: string
+  routedSource?: RoutedSource | null
   role?: string
   stageLayout?: StageDisplayLayout
   look?: OutputLook
@@ -633,6 +637,7 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
   const storedLook = useStore((state) => state.looks?.[outId]) || {}
   const [state, setState] = React.useState<State>({ slideTitle: 'Idle' })
   const [mediaActionVersion, setMediaActionVersion] = React.useState(0)
+  const [sourceFrame, setSourceFrame] = React.useState<SourceFrame | null>(null)
   const pendingMediaActions = React.useRef<Array<{ action?: string; seconds?: number }>>([])
   const videoRef = React.useRef<HTMLVideoElement | null>(null)
   const stateSentAtRef = React.useRef<number | null>(null)
@@ -671,6 +676,8 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
     if (typeof api?.onOutputState === 'function') { const cleanup = api.onOutputState(applyState); if (typeof cleanup === 'function') unsubscribe.push(cleanup) }
     if (typeof api?.onOutputAction === 'function') { const cleanup = api.onOutputAction(onAction); if (typeof cleanup === 'function') unsubscribe.push(cleanup) }
     if (typeof api?.onOutputMediaAction === 'function') { const cleanup = api.onOutputMediaAction(onMedia); if (typeof cleanup === 'function') unsubscribe.push(cleanup) }
+    if (typeof api?.onSourceFrame === 'function') unsubscribe.push(api.onSourceFrame((frame: SourceFrame) => { if (frame.outputId === outId) setSourceFrame(frame) }))
+    else if (local) unsubscribe.push(subscribeSourceFrames(outId, setSourceFrame))
     if (local) { unsubscribe.push(browserOutputs.onState(applyState), browserOutputs.onAction(onAction)); const cached = browserOutputs.getState(outId); if (cached) applyState(cached); browserOutputs.ready(outId) }
     if (typeof api?.ready === 'function') api.ready(outId)
     return () => unsubscribe.forEach((cleanup) => cleanup())
@@ -759,6 +766,8 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
   const mediaPlayback = state?.mediaPlayback || {}
   const fallbackAudioGain = outputAudioGain(perOutLook.audio, mediaPlayback.audioBus) * normalizeAudioGain(mediaPlayback.volume)
   const liveVideoLabel = state?.liveVideoLabel || 'Live Camera'
+  const routedSource = state.routedSource
+  const sourceFrameMatches = sourceFrame?.outputId === outId && sourceFrame.sourceId === routedSource?.id
 
   React.useEffect(() => {
     if (videoRef.current) {
@@ -767,7 +776,7 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
     }
   }, [mediaPlayback.playbackRate, state?.mediaPath, fallbackAudioGain])
 
-  if (state.role === 'stage') return <StageOutput state={state} outId={outId} logoImage={logoImage} />
+  if (isStageOutputRole(state.role)) return <StageOutput state={state} outId={outId} logoImage={logoImage} />
 
   // Check if background is a video
   const inferredType = presentationMediaType(bgImage, state?.mediaPath ? state?.mediaType : theme?.backgroundType) || 'image'
@@ -948,6 +957,10 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
       )}
 
       </>}
+
+      {routedSource && mode !== 'black' && mode !== 'logo' && <div className={`routed-source ${routedSource.layout === 'pip' ? 'pip' : 'full'}`} aria-label={`${routedSource.label} routed source`} style={{ position: 'absolute', inset: routedSource.layout === 'pip' ? 'auto 2% 3% auto' : 0, width: routedSource.layout === 'pip' ? '28%' : '100%', height: routedSource.layout === 'pip' ? '28%' : '100%', zIndex: 4, overflow: 'hidden', borderRadius: routedSource.layout === 'pip' ? 12 : 0, background: '#0b1220' }}>
+        {routedSource.kind === 'network' && routedSource.url ? <video src={routedSource.url} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'contain' }} onError={(event) => { event.currentTarget.dataset.failed = 'true' }} /> : sourceFrameMatches ? <img src={sourceFrame.data} alt={routedSource.label} style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : <span style={{ color: '#c6d4ef', position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>Waiting for {routedSource.label}…</span>}
+      </div>}
 
       <ProductionOverlayLayers state={state} look={perOutLook} />
 

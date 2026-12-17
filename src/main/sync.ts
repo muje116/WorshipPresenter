@@ -1,4 +1,6 @@
 import { createServer, IncomingMessage, ServerResponse } from 'http'
+import { isStageOutputRole } from '../shared/outputRoles'
+import { SourceFrame, validSourceFrame } from '../shared/liveSources'
 import { networkInterfaces } from 'os'
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { EventEmitter } from 'events'
@@ -82,7 +84,7 @@ export class SyncServer extends EventEmitter {
           for (const [outId, state] of this.currentStates) {
             const subscribedOutputId = this.browserOutputSubscriptions.get(ws)
             if (subscribedOutputId !== undefined && outId !== subscribedOutputId) continue
-            if (role !== 'stage' || state?.role === 'stage') ws.send(JSON.stringify({ type: 'state', payload: { outId, state } }))
+            if (this.canReceive(role, state)) ws.send(JSON.stringify({ type: 'state', payload: { outId, state } }))
           }
           return
         }
@@ -109,6 +111,13 @@ export class SyncServer extends EventEmitter {
       this.httpServer.once('listening', onListening)
       this.httpServer.listen(this.port, this.lanEnabled ? '0.0.0.0' : '127.0.0.1')
     })
+  }
+
+  private canReceive(role: RemoteRole | null | undefined, state: any): boolean {
+    if (role === 'operator') return true
+    if (role === 'stage') return isStageOutputRole(state?.role)
+    if (role === 'monitor') return !isStageOutputRole(state?.role)
+    return false
   }
 
   private tokenMatches(candidate: unknown, expected: string): boolean {
@@ -140,7 +149,7 @@ export class SyncServer extends EventEmitter {
     }
     for (const [outId, state] of this.currentStates) {
       if (outId !== outputId) continue
-      if (role === 'stage' && state?.role !== 'stage') continue
+      if (!this.canReceive(role, state)) continue
       visit(state)
     }
     return paths
@@ -374,16 +383,28 @@ export class SyncServer extends EventEmitter {
       if (client.readyState !== WebSocket.OPEN) return
       const subscribedOutputId = this.browserOutputSubscriptions.get(client)
       if (type === 'state' && subscribedOutputId !== undefined && subscribedOutputId !== outputId) return
-      if (type === 'state' && this.pairedRoles.get(client) === 'stage' && payload?.state?.role !== 'stage') return
+      if (type === 'state' && !this.canReceive(this.pairedRoles.get(client), payload?.state)) return
       client.send(message)
     })
+  }
+
+  broadcastSourceFrame(frame: SourceFrame): void {
+    if (!validSourceFrame(frame)) return
+    const state = this.currentStates.get(frame.outputId)
+    if (state?.routedSource?.id !== frame.sourceId) return
+    for (const [client, outputId] of this.browserOutputSubscriptions) {
+      if (outputId !== frame.outputId || client.readyState !== WebSocket.OPEN) continue
+      if (!this.canReceive(this.pairedRoles.get(client), state)) continue
+      if (client.bufferedAmount > 2 * 1024 * 1024) continue
+      client.send(JSON.stringify({ type: 'source-frame', payload: frame }))
+    }
   }
 
   broadcastMediaAction(payload: { action: string; seconds?: number }): number {
     let outputCount = 0
     for (const [client, outputId] of this.browserOutputSubscriptions) {
       if (client.readyState !== WebSocket.OPEN) continue
-      if (this.pairedRoles.get(client) === 'stage' && this.currentStates.get(outputId)?.role !== 'stage') continue
+      if (!this.canReceive(this.pairedRoles.get(client), this.currentStates.get(outputId))) continue
       client.send(JSON.stringify({ type: 'media-action', payload: { ...payload, outputId } }))
       outputCount += 1
     }
@@ -406,3 +427,5 @@ export function getSyncStatus(): RemoteStatus {
 }
 export function broadcastState(state: any) { SyncServer.instance?.broadcast('state', state) }
 export function broadcastMediaAction(payload: { action: string; seconds?: number }) { return SyncServer.instance?.broadcastMediaAction(payload) || 0 }
+
+export function broadcastSourceFrame(frame: SourceFrame) { SyncServer.instance?.broadcastSourceFrame(frame) }

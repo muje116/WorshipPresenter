@@ -79,3 +79,21 @@ test('scene background wins over the default Look while explicit output override
   rerender(<SceneRenderer scene={scene} look={{ background: '#abcdef', backgroundOverride: false }} />)
   expect(screen.getByTestId('scene-output').style.background).toBe('rgb(18, 52, 86)')
 })
+
+test('routed-source full frame and PiP accept only matching frames and clear with source changes', () => {
+  let stateListener: ((payload: any) => void) | undefined
+  let frameListener: ((payload: any) => void) | undefined
+  ;(window as any).worship = { outputs: { onOutputState: (cb: any) => { stateListener = cb; return () => {} }, onSourceFrame: (cb: any) => { frameListener = cb; return () => {} }, ready: () => {} } }
+  const { container } = render(<OutputView outId={1} />)
+  const source = { id: 'camera', kind: 'camera', label: 'Camera', layout: 'full' }
+  act(() => { stateListener?.({ outputId: 1, state: { slideTitle: 'Slide', role: 'primary', routedSource: source } }) })
+  expect(screen.getByText('Waiting for Camera…')).toBeTruthy()
+  act(() => { frameListener?.({ outputId: 2, sourceId: 'camera', data: 'data:image/jpeg;base64,YQ==', sentAt: 1 }); frameListener?.({ outputId: 1, sourceId: 'other', data: 'data:image/jpeg;base64,YQ==', sentAt: 1 }) })
+  expect(screen.getByText('Waiting for Camera…')).toBeTruthy()
+  act(() => { frameListener?.({ outputId: 1, sourceId: 'camera', data: 'data:image/jpeg;base64,YQ==', sentAt: 2 }) })
+  expect(container.querySelector('.routed-source.full img')?.getAttribute('src')).toBe('data:image/jpeg;base64,YQ==')
+  act(() => { stateListener?.({ outputId: 1, state: { slideTitle: 'Slide', role: 'primary', routedSource: { ...source, layout: 'pip' } } }) })
+  expect(container.querySelector('.routed-source.pip img')).toBeTruthy()
+  act(() => { stateListener?.({ outputId: 1, state: { slideTitle: 'Slide', role: 'primary', routedSource: null } }) })
+  expect(container.querySelector('.routed-source')).toBeNull()
+})

@@ -31,6 +31,16 @@ exports.presentationService = {
             throw new Error('Project storage is only available in the desktop app.');
         return api().getWorkspace(projectId);
     },
+    async getAutomation(projectId) {
+        if (!api()?.getAutomation)
+            throw new Error('Automation storage is only available in the desktop app.');
+        return api().getAutomation(projectId);
+    },
+    async saveAutomation(projectId, config) {
+        if (!api()?.saveAutomation)
+            throw new Error('Automation storage is only available in the desktop app.');
+        return api().saveAutomation(projectId, config);
+    },
     async getProjectTheme(projectId) {
         if (!api()?.getProjectTheme)
             throw new Error('Project theme storage is only available in the desktop app.');

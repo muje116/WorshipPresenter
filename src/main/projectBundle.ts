@@ -4,6 +4,7 @@ import { localMediaPath } from './mediaPaths'
 import { randomUUID } from 'crypto'
 import { db } from './db'
 import { assertPresentationScene } from '../shared/presentation'
+import { AutomationSchedule, normalizeAutomationSchedule } from '../shared/automationSchedule'
 import {
   createCue,
   createPlaylist,
@@ -11,6 +12,8 @@ import {
   getPresentationScene,
   getProjectLooks,
   getProjectTheme,
+  getProjectAutomation,
+  saveProjectAutomation,
   getProjectWorkspace,
   getStageLayouts,
   listProjectTimers,
@@ -42,6 +45,7 @@ type BundlePayload = {
   macros: ReturnType<typeof listProjectMacros>
   looks: ReturnType<typeof getProjectLooks>
   stageLayouts: ReturnType<typeof getStageLayouts>
+  automation?: AutomationSchedule
   mediaFolders?: Array<{ id: number; name: string; parentId: number | null }>
   timers?: Array<{ name: string; mode: 'countdown' | 'elapsed'; durationSeconds: number }>
   mediaAssets: Array<{ path: string; type: string; name: string; thumbnail?: string; duration?: number | null; folderId?: number | null; tags?: string[] }>
@@ -150,6 +154,11 @@ function validateBundlePayload(value: unknown): BundlePayload {
   if (!isRecord(looks) || Object.values(looks).some((look) => !isRecord(look))) throw new Error('Project bundle output Looks are invalid.')
   if (!isRecord(stageLayouts) || Object.values(stageLayouts).some((layout) => !isRecord(layout))) throw new Error('Project bundle stage layouts are invalid.')
 
+  const automation = value.automation === undefined ? undefined : normalizeAutomationSchedule(value.automation)
+  if (automation) {
+    const macroIds = new Set(value.macros.map((macro) => isRecord(macro) ? macro.id : null))
+    for (const event of [...automation.calendar, ...automation.timelines.flatMap((timeline) => timeline.events)]) if (!macroIds.has(event.macroId)) throw new Error(`Project bundle automation references missing macro ${event.macroId}.`)
+  }
   const timers = value.timers === undefined ? [] : value.timers
   assertArray(timers, 'timers', 1000)
   for (const timer of timers) {
@@ -246,6 +255,7 @@ function validateBundlePayload(value: unknown): BundlePayload {
     ...value,
     looks,
     stageLayouts,
+    automation,
     timers,
     mediaFolders,
     mediaAssets,
@@ -262,6 +272,7 @@ function loadBundlePayload(projectId: number): BundlePayload {
   const looks = getProjectLooks(projectId)
   const theme = getProjectTheme(projectId)
   const stageLayouts = getStageLayouts(projectId)
+  const automation = getProjectAutomation(projectId)
   const timers = listProjectTimers(projectId).map(({ name, mode, durationSeconds }) => ({ name, mode, durationSeconds }))
   const mediaAssets = db.prepare('SELECT path, type, name, thumbnail, duration, folder_id, tags FROM media_assets ORDER BY id').all() as Array<{ path: string; type: string; name: string; thumbnail?: string; duration?: number | null; folder_id?: number | null; tags?: string }>
   const mediaFolders = db.prepare('SELECT id, name, parent_id FROM media_folders ORDER BY id').all() as Array<{ id: number; name: string; parent_id: number | null }>
@@ -280,7 +291,7 @@ function loadBundlePayload(projectId: number): BundlePayload {
   }
   return {
     format: 'worship-presenter-project', version: BUNDLE_VERSION, exportedAt: new Date().toISOString(),
-    project: { name: workspace.project.name, theme }, playlists: workspace.playlists, scenes, templates, macros, looks, stageLayouts, timers,
+    project: { name: workspace.project.name, theme }, playlists: workspace.playlists, scenes, templates, macros, looks, stageLayouts, timers, automation,
     mediaFolders: mediaFolders.map((folder) => ({ id: folder.id, name: folder.name, parentId: folder.parent_id })),
     mediaAssets: mediaAssets.map((asset) => ({ path: asset.path, type: asset.type, name: asset.name, thumbnail: asset.thumbnail, duration: asset.duration, folderId: asset.folder_id, tags: parseJsonArray(asset.tags) })),
     songs: [...songsById.values()],
@@ -500,6 +511,10 @@ export function importProjectBundle(bundleDirectory: string): { id: number; name
   }
   for (const item of importedCueActions) {
     updateCue({ id: item.newId, actions: item.actions.map(remapControlAction) })
+  }
+  if (payload.automation) {
+    const remap = (id: number) => { const mapped = macroIds.get(id); if (mapped == null) throw new Error(`Project bundle automation references missing macro ${id}.`); return mapped }
+    saveProjectAutomation(created.id, { calendar: payload.automation.calendar.map((event) => ({ ...event, macroId: remap(event.macroId), status: 'pending', firedAt: undefined })), timelines: payload.automation.timelines.map((timeline) => ({ ...timeline, events: timeline.events.map((event) => ({ ...event, macroId: remap(event.macroId) })) })) })
   }
   for (const timer of payload.timers || []) saveProjectTimer({ projectId: created.id, name: timer.name, mode: timer.mode, durationSeconds: timer.durationSeconds })
   for (const [outputId, look] of Object.entries(payload.looks || {})) saveProjectLook(Number(outputId), look, created.id)

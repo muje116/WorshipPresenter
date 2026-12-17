@@ -7,6 +7,8 @@ import { browserScenes } from '../services/browserScenes'
 import { browserOutputs } from '../services/browserOutput'
 import { richTextToPlainText } from './RichText'
 import { AppIcon } from './ui'
+import { importSlides } from '../services/slideImports'
+import { repairTemplateLink } from '../../../shared/templateRepair'
 
 declare const window: any
 
@@ -102,6 +104,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
   const [status, setStatus] = React.useState('')
   const [templateUpdateReview, setTemplateUpdateReview] = React.useState<TemplateUpdateReview | null>(null)
   const canvasRef = React.useRef<HTMLDivElement | null>(null)
+  const importRef = React.useRef<HTMLInputElement | null>(null)
   const sceneRef = React.useRef<PresentationScene | null>(null)
   const persistedSceneJson = React.useRef<string | null>(null)
 
@@ -226,6 +229,22 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
     } finally {
       setBusy(false)
     }
+  }
+
+  const importSlideFile = async (file?: File) => {
+    if (!file || (!projectId && !browserDrafts)) return
+    setBusy(true)
+    try {
+      const result = await importSlides(file, projectId || 0)
+      if (!result.scenes.length) throw new Error(result.warnings.join(" ") || "No slides could be imported.")
+      let saved: PresentationScene[] = []
+      const existingOrder = selectedCueId == null ? 0 : scenes.filter((item) => item.cueId === selectedCueId).reduce((maximum, item) => Math.max(maximum, item.order || 0), 0)
+      if (browserDrafts) { for (const imported of result.scenes) saved.push(await browserScenes.save(imported)) }
+      else saved = await presentationService.saveSceneSet(result.scenes.map((imported, index) => ({ ...imported, cueId: selectedCueId, metadata: { ...imported.metadata, generatedSlideOrder: existingOrder + index + 1 } })))
+      await refreshScenes()
+      if (saved[0]) { replaceScene(saved[0]); persistedSceneJson.current = JSON.stringify(saved[0]); setSelectedSceneId(saved[0].id || null); setSelectedLayerIndex(0); setSelectedElementId(null); setSelectedElementIds([]) }
+      setStatus(`Imported ${saved.length} slide${saved.length === 1 ? '' : 's'}.${result.warnings.length ? ` ${result.warnings.join(' ')}` : ''}`)
+    } catch (error) { setStatus(`Slide import failed: ${String(error)}`) } finally { setBusy(false); if (importRef.current) importRef.current.value = '' }
   }
 
   const finishElementGesture = () => {
@@ -701,19 +720,12 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
   const applyTemplate = (templateId: number) => {
     const template = templates.find((item) => item.id === templateId)
     if (!template || !scene) return
-    const keyedTemplate = withTemplateElementKeys(template.scene)
-    updateScene((current) => ({
-      ...keyedTemplate,
-      id: current.id,
-      projectId: current.projectId,
-      cueId: selectedCueId,
-      title: current.title,
-      metadata: { ...current.metadata, templateId },
-      layers: keyedTemplate.layers.map((layer) => ({ ...layer, id: undefined, elements: layer.elements.map((element) => ({ ...element, id: undefined })) })),
-    }))
+    const result = repairTemplateLink(scene, template)
+    updateScene(() => ({ ...result.scene, cueId: selectedCueId }))
     setSelectedElementId(null)
     setSelectedElementIds([])
-    setStatus(`Applied template: ${template.name}`)
+    setSelectedLayerIndex(0)
+    setStatus(`Linked “${template.name}”: ${result.matched} matched, ${result.added} added, ${result.preserved} existing elements preserved. Save to keep the repair.`)
   }
 
   const chooseMedia = async () => {
@@ -848,6 +860,8 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
             {scenes.map((item) => <option key={item.id} value={item.id}>{item.title || `Slide ${item.id}`}</option>)}
           </select>
           <button className="soft-button" onClick={() => { void autoLabelCueSlides() }} disabled={selectedCueId == null || busy} title="Generate titles from visible text or media for untitled slides linked to the selected cue">Auto-label cue slides</button>
+          <button className="soft-button" onClick={() => importRef.current?.click()} disabled={busy || (!projectId && !browserDrafts)}>Import PDF / PowerPoint</button>
+          <input ref={importRef} type="file" accept=".pdf,.pptx" hidden onChange={(event) => { void importSlideFile(event.target.files?.[0]) }} />
           <button className="soft-button" onClick={startNewScene} disabled={!projectId && !browserDrafts}><AppIcon name="plus" size={14} /> New Slide</button>
           <button className="soft-button" onClick={undoScene} disabled={!scene || !undoStack.length || busy} title="Undo unsaved slide edit · Ctrl+Z">Undo scene</button>
           <button className="soft-button" onClick={redoScene} disabled={!scene || !redoStack.length || busy} title="Redo unsaved slide edit · Ctrl+Y">Redo scene</button>
@@ -877,11 +891,12 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
             <label className="scene-field"><span>Background color or CSS gradient</span><input value={String(scene.theme?.bg || '#101a2b')} onChange={(event) => updateScene((current) => ({ ...current, theme: { ...current.theme, bg: event.target.value } }))} placeholder="#101a2b or linear-gradient(...)" /></label>
             <label className="scene-field"><span>Background image or video</span><input aria-label="Slide background path" value={String(scene.theme?.backgroundImage || '').startsWith('data:') ? 'Imported browser media' : String(scene.theme?.backgroundImage || '')} readOnly={String(scene.theme?.backgroundImage || '').startsWith('data:')} onChange={(event) => updateScene((current) => ({ ...current, theme: { ...current.theme, backgroundImage: event.target.value, backgroundType: presentationMediaType(event.target.value) } }))} placeholder="File path or URL" /></label><button className="soft-button" onClick={() => { void chooseBackground() }}>Choose background…</button>
             <label className="scene-field"><span>Reusable template</span>
-              <select value="" disabled={!templates.length} title={!projectId ? 'Reusable scene templates require a desktop project' : undefined} onChange={(event) => event.target.value && applyTemplate(Number(event.target.value))}>
-                <option value="">Apply template…</option>
+              <select aria-label="Reusable template" value="" disabled={!templates.length} title={!projectId ? 'Reusable scene templates require a desktop project' : undefined} onChange={(event) => event.target.value && applyTemplate(Number(event.target.value))}>
+                <option value="">{scene.metadata?.templateId ? 'Repair / change template link…' : 'Link or repair template…'}</option>
                 {templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>
+            {projectId && (!scene.metadata?.templateId || !templates.some((item) => item.id === Number(scene.metadata?.templateId))) && <small className="scene-status">{scene.metadata?.templateId ? 'The linked template is missing. Choose a replacement to preserve slide content.' : 'This slide has no template link. Choose a template to repair it without losing slide text or media.'}</small>}
             <label className="scene-field"><span>Transition</span>
               <select value={scene.transition?.type || 'cut'} onChange={(event) => updateScene((current) => ({ ...current, transition: { ...current.transition, type: event.target.value, durationMs: current.transition?.durationMs ?? 350 } }))}>
                 <option value="cut">Cut</option><option value="fade">Fade</option><option value="dissolve">Dissolve</option><option value="slide">Slide</option>

@@ -30,6 +30,13 @@ describe('IPC surface', () => {
     expect((ipcMain.on as jest.Mock).mock.calls.length).toBeGreaterThan(1)
   })
 
+  test('restricts packaged PDF assets to the operator window', async () => {
+    setupIPC()
+    const handler = (ipcMain.handle as jest.Mock).mock.calls.find(([name]) => name === 'pdf.asset')?.[1]
+    expect(handler).toBeDefined()
+    await expect(handler({ sender: { id: 999 } }, { category: 'worker', name: 'pdf.worker.min.mjs' })).rejects.toThrow('operator window')
+  })
+
   test('rejects Bible downloads outside the approved catalog before touching the database', async () => {
     setupIPC()
     const handler = (ipcMain.handle as jest.Mock).mock.calls.find(([name]) => name === 'bibles.downloadFromUrl')?.[1]

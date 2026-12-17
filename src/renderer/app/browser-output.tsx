@@ -1,6 +1,7 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { OutputView } from './components/OutputView'
+import { SourceFrame, validSourceFrame } from '../../shared/liveSources'
 import './styles.css'
 
 type OutputPayload = { outputId: number; state: any; sentAt?: number }
@@ -8,6 +9,7 @@ type OutputListener = (payload: OutputPayload) => void
 
 const outputListeners = new Set<OutputListener>()
 const outputStateCache = new Map<number, OutputPayload>()
+const sourceFrameListeners = new Set<(frame: SourceFrame) => void>()
 const mediaActionListeners = new Set<(payload: { action?: string; seconds?: number }) => void>()
 const mediaPathKeys = new Set([
   'src', 'mediaPath', 'backgroundImage', 'poster', 'fillImagePath',
@@ -30,6 +32,7 @@ function publishOutputState(payload: OutputPayload) {
       return () => outputListeners.delete(listener)
     },
     onOutputAction: () => () => undefined,
+    onSourceFrame: (listener: (frame: SourceFrame) => void) => { sourceFrameListeners.add(listener); return () => sourceFrameListeners.delete(listener) },
     onOutputMediaAction: (listener: (payload: { action?: string; seconds?: number }) => void) => {
       mediaActionListeners.add(listener)
       return () => mediaActionListeners.delete(listener)
@@ -105,6 +108,8 @@ const BrowserOutputApp: React.FC = () => {
           const state = rewriteMediaPaths(message.payload.state, pairingToken, outId)
           publishOutputState({ outputId: outId, state, sentAt: Date.now() })
         }
+      } else if (message.type === 'source-frame' && validSourceFrame(message.payload)) {
+        if (message.payload.outputId === outputId) sourceFrameListeners.forEach((listener) => listener(message.payload))
       } else if (message.type === 'media-action') {
         const actionOutputId = Number(message.payload?.outputId)
         if (actionOutputId === outputId) mediaActionListeners.forEach((listener) => listener(message.payload))

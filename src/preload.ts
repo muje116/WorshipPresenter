@@ -1,6 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { OutputLook, PresentationScene, PresentationSceneSummary, PresentationTemplate, ProductionOverlayState, ProjectWorkspace, SceneTransition, ShowCue, ShowMacro, ShowPlaylist, ShowProject, ShowTimer, StageDisplayLayout } from './shared/presentation'
 import { MidiInputConfig } from './shared/midi'
+import { DmxConfig } from './shared/dmx'
+import { MidiOutputConfig } from './shared/midiOutput'
+import { AutomationSchedule } from './shared/automationSchedule'
+import { RoutedSource, SourceFrame } from './shared/liveSources'
 import type { VerseMatch } from './shared/scriptureMatching'
 import type { LiveNotesSession, LiveNotesSummary, SpeechEngineStatus, SpeechTranscription } from './shared/liveScripture'
 
@@ -37,6 +41,8 @@ type API = {
     createProject: (name: string) => Promise<ShowProject>
     getWorkspace: (projectId: number) => Promise<ProjectWorkspace>
     getProjectTheme: (projectId: number) => Promise<Record<string, unknown>>
+    getAutomation: (projectId: number) => Promise<AutomationSchedule>
+    saveAutomation: (projectId: number, config: AutomationSchedule) => Promise<AutomationSchedule>
     saveProjectTheme: (projectId: number, theme: Record<string, unknown>) => Promise<Record<string, unknown>>
     exportBundle: (projectId: number) => Promise<string | null>
     exportText: (projectId: number) => Promise<string | null>
@@ -103,6 +109,7 @@ type API = {
   }
   outputs: OutputAPI
   devices: {
+    sendDmx: (config: DmxConfig) => Promise<{ sent: true; host: string; port: number; universe: number; channels: number }>
     sendOsc: (args: { host: string; port: number; address: string; valueType?: 'none' | 'string' | 'integer' | 'float' | 'boolean'; value?: string | number | boolean | null }) => Promise<{ sent: true; host: string; port: number; address: string; bytes: number }>
     getOscInputConfig: () => Promise<{ enabled: boolean; port: number; allowLan: boolean; mappings: Array<{ id: string; address: string; action: string }>; feedback: { enabled: boolean; host: string; port: number; addressPrefix: string } }>
     getOscInputStatus: () => Promise<{ enabled: boolean; active: boolean; port: number; host: string; mappingCount: number; error?: string }>
@@ -113,8 +120,11 @@ type API = {
     testOscFeedback: () => Promise<{ sent: true; host: string; port: number; address: string; bytes: number }>
     getMidiInputConfig: () => Promise<MidiInputConfig>
     configureMidiInput: (config: MidiInputConfig) => Promise<MidiInputConfig>
+    getMidiOutputConfig: () => Promise<MidiOutputConfig>
+    configureMidiOutput: (config: MidiOutputConfig) => Promise<MidiOutputConfig>
     triggerMidiAction: (action: string) => Promise<{ accepted: true }>
   }
+  sources: { listScreens: () => Promise<Array<{ id: string; name: string }>>; route: (outId: number, source: RoutedSource | null) => void; publishFrame: (frame: SourceFrame) => void }
   looks: {
     getAll: (projectId?: number) => Promise<Record<number, OutputLook>>
     save: (outputId: number, look: OutputLook, projectId?: number) => Promise<void>
@@ -187,6 +197,8 @@ type API = {
     onChanged: (cb: (displays: any[]) => void) => () => void
   }
   app: {
+    exportDiagnostics: (input: Record<string, unknown>) => Promise<string | null>
+    getPdfAsset: (category: string, name: string) => Promise<ArrayBuffer>
     getVersion: () => Promise<string>
     getInfo: () => Promise<any>
   }
@@ -212,6 +224,8 @@ const api: API = {
     createProject: (name) => ipcRenderer.invoke('projects.create', { name }),
     getWorkspace: (projectId) => ipcRenderer.invoke('projects.getWorkspace', projectId),
     getProjectTheme: (projectId) => ipcRenderer.invoke('projects.getTheme', projectId),
+    getAutomation: (projectId) => ipcRenderer.invoke('projects.getAutomation', projectId),
+    saveAutomation: (projectId, config) => ipcRenderer.invoke('projects.saveAutomation', { projectId, config }),
     saveProjectTheme: (projectId, theme) => ipcRenderer.invoke('projects.saveTheme', { projectId, theme }),
     exportBundle: (projectId) => ipcRenderer.invoke('projects.exportBundle', projectId),
     exportText: (projectId) => ipcRenderer.invoke('projects.exportText', projectId),
@@ -288,7 +302,7 @@ const api: API = {
     },
     windowControl: (outId: number, action: string, bounds?: { width?: number; height?: number; x?: number; y?: number }) =>
       ipcRenderer.send('output-window-control', { outId, action, bounds }),
-    createWindow: (displayId?: number, fullScreen?: boolean, outId?: number) => ipcRenderer.invoke('outputs.createWindow', { displayId, fullScreen }),
+    createWindow: (displayId?: number, fullScreen?: boolean, outId?: number) => ipcRenderer.invoke('outputs.createWindow', { displayId, fullScreen, outId }),
     createForDisplays: (displayIds: number[], fullScreen?: boolean) => ipcRenderer.invoke('outputs.createForDisplays', { displayIds, fullScreen }),
     destroyWindow: (outId: number) => ipcRenderer.invoke('outputs.destroyWindow', outId),
     list: () => ipcRenderer.invoke('outputs.list'),
@@ -297,6 +311,7 @@ const api: API = {
     saveConfig: (config) => ipcRenderer.invoke('outputs.saveConfig', config),
   },
   devices: {
+    sendDmx: (config) => ipcRenderer.invoke('devices.dmx.send', config),
     sendOsc: (args) => ipcRenderer.invoke('devices.osc.send', args),
     getOscInputConfig: () => ipcRenderer.invoke('devices.osc.input.getConfig'),
     getOscInputStatus: () => ipcRenderer.invoke('devices.osc.input.getStatus'),
@@ -307,8 +322,11 @@ const api: API = {
     testOscFeedback: () => ipcRenderer.invoke('devices.osc.feedback.test'),
     getMidiInputConfig: () => ipcRenderer.invoke('devices.midi.getConfig'),
     configureMidiInput: (config) => ipcRenderer.invoke('devices.midi.configure', config),
+    getMidiOutputConfig: () => ipcRenderer.invoke('devices.midi.output.getConfig'),
+    configureMidiOutput: (config) => ipcRenderer.invoke('devices.midi.output.configure', config),
     triggerMidiAction: (action) => ipcRenderer.invoke('devices.midi.triggerAction', action),
   },
+  sources: { listScreens: () => ipcRenderer.invoke('sources.listScreens'), route: (outId, source) => ipcRenderer.send('sources.route', { outId, source }), publishFrame: (frame) => ipcRenderer.send('sources.frame', frame) },
   looks: {
     getAll: (projectId) => ipcRenderer.invoke('looks.getAll', projectId),
     save: (outputId, look, projectId) => ipcRenderer.invoke('looks.save', { outputId, look, projectId }),
@@ -397,6 +415,8 @@ const api: API = {
     },
   },
   app: {
+    exportDiagnostics: (input) => ipcRenderer.invoke('diagnostics.export', input),
+    getPdfAsset: (category, name) => ipcRenderer.invoke('pdf.asset', { category, name }),
     getVersion: () => ipcRenderer.invoke('app.getVersion'),
     getInfo: () => ipcRenderer.invoke('app.getInfo'),
   },

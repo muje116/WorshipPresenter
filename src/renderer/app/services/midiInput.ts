@@ -1,4 +1,6 @@
 import { MidiInputConfig, MidiInputDevice, MidiInputMapping, MidiInputStatus } from '../../../shared/midi'
+import { MidiTimecodeDecoder, TimecodeFrame } from '../../../shared/timecode'
+import { requestMidiAccess, subscribeMidiAccessState } from './midiAccess'
 
 type MidiInputPort = {
   id: string
@@ -13,16 +15,22 @@ type MidiInputPort = {
 type MidiAccess = {
   inputs: Map<string, MidiInputPort>
   onstatechange: ((event: { port?: MidiInputPort }) => void) | null
+  addEventListener?: (type: string, listener: (event: { port?: MidiInputPort }) => void) => void
 }
 
 let access: MidiAccess | null = null
 let activeInput: MidiInputPort | null = null
 let activeConfig: MidiInputConfig | null = null
+let attached = false
+let inputOpening = false
 let actionHandler: ((action: string) => void) | null = null
 let status: MidiInputStatus = { supported: false, active: false, deviceId: '', deviceName: '', inputCount: 0 }
 const statusSubscribers = new Set<(next: MidiInputStatus) => void>()
 const controlChangePressed = new Set<string>()
 const lastTriggeredAt = new Map<string, number>()
+const timecodeDecoder = new MidiTimecodeDecoder()
+const timecodeSubscribers = new Set<(frame: TimecodeFrame) => void>()
+let latestTimecode: TimecodeFrame | null = null
 
 function publishStatus(next: MidiInputStatus): void {
   status = next
@@ -41,7 +49,9 @@ function matches(mapping: MidiInputMapping, messageType: MidiInputMapping['messa
 }
 
 function dispatchMessage(data: Uint8Array): void {
-  if (!activeConfig || !actionHandler || data.length < 2) return
+  if (!activeConfig || data.length < 2) return
+  if (data[0] === 0xf1 || data[0] === 0xf0) { const frame = timecodeDecoder.decode(data); if (frame) { latestTimecode = frame; timecodeSubscribers.forEach((listener) => listener(frame)) }; return }
+  if (!actionHandler) return
   const statusByte = data[0] & 0xff
   if (statusByte >= 0xf0) return
   const command = statusByte & 0xf0
@@ -86,7 +96,7 @@ function dispatchMessage(data: Uint8Array): void {
 }
 
 async function attachConfiguredInput(): Promise<void> {
-  if (!access || !activeConfig?.enabled) return
+  if (!access || !activeConfig?.enabled || inputOpening) return
   const nextInput = access.inputs.get(activeConfig.deviceId)
   if (!nextInput || nextInput.state === 'disconnected') {
     if (activeInput) activeInput.onmidimessage = null
@@ -95,8 +105,10 @@ async function attachConfiguredInput(): Promise<void> {
     return
   }
   if (activeInput && activeInput.id !== nextInput.id) activeInput.onmidimessage = null
+  inputOpening = true
   try {
     await nextInput.open?.()
+    if (!activeConfig?.enabled || access.inputs.get(activeConfig.deviceId) !== nextInput) return
     nextInput.onmidimessage = (event) => dispatchMessage(event.data)
     activeInput = nextInput
     publishStatus({ supported: true, active: true, deviceId: nextInput.id, deviceName: nextInput.name || activeConfig.deviceName || 'MIDI input', inputCount: availableInputs().length })
@@ -104,7 +116,7 @@ async function attachConfiguredInput(): Promise<void> {
     activeInput = null
     publishStatus({ supported: true, active: false, deviceId: activeConfig.deviceId, deviceName: activeConfig.deviceName, inputCount: availableInputs().length, error: String(error) })
     throw error
-  }
+  } finally { inputOpening = false }
 }
 
 function handleAccessStateChange(): void {
@@ -125,15 +137,14 @@ function handleAccessStateChange(): void {
 }
 
 export async function requestMidiInputs(): Promise<MidiInputDevice[]> {
-  const navigatorObject = (globalThis as any).navigator
-  const request = navigatorObject?.requestMIDIAccess
-  if (typeof request !== 'function') {
-    publishStatus({ ...status, supported: false, active: false, error: 'Web MIDI is unavailable in this app or system.' })
-    throw new Error('Web MIDI is unavailable in this app or system.')
-  }
-  if (!access) {
-    access = await request.call(navigatorObject, { sysex: false }) as MidiAccess
-    access.onstatechange = handleAccessStateChange
+  try {
+    if (!access) {
+      access = await requestMidiAccess() as MidiAccess
+      if (!attached) { subscribeMidiAccessState(handleAccessStateChange); attached = true }
+    }
+  } catch (error) {
+    publishStatus({ ...status, supported: false, active: false, error: String(error) })
+    throw error
   }
   const inputs = availableInputs()
   publishStatus({ supported: true, active: status.active, deviceId: status.deviceId, deviceName: status.deviceName, inputCount: inputs.length })
@@ -143,7 +154,6 @@ export async function requestMidiInputs(): Promise<MidiInputDevice[]> {
 export async function startMidiInput(config: MidiInputConfig, onAction: (action: string) => void): Promise<MidiInputStatus> {
   if (!config.enabled) throw new Error('Save an enabled MIDI input configuration before starting.')
   if (!config.deviceId) throw new Error('Choose a MIDI input device before starting.')
-  if (!config.mappings.length) throw new Error('Add at least one MIDI mapping before starting.')
   if (activeInput) {
     activeInput.onmidimessage = null
     await activeInput.close?.().catch(() => undefined)
@@ -152,6 +162,7 @@ export async function startMidiInput(config: MidiInputConfig, onAction: (action:
   controlChangePressed.clear()
   lastTriggeredAt.clear()
   activeConfig = config
+  timecodeDecoder.reset(); latestTimecode = null
   actionHandler = onAction
   await requestMidiInputs()
   await attachConfiguredInput()
@@ -167,6 +178,7 @@ export async function stopMidiInput(): Promise<MidiInputStatus> {
     await input.close?.().catch(() => undefined)
   }
   activeConfig = null
+  timecodeDecoder.reset(); latestTimecode = null
   actionHandler = null
   controlChangePressed.clear()
   lastTriggeredAt.clear()
@@ -181,3 +193,5 @@ export function subscribeMidiInputStatus(subscriber: (next: MidiInputStatus) => 
   subscriber({ ...status })
   return () => statusSubscribers.delete(subscriber)
 }
+
+export function subscribeMidiTimecode(listener: (frame: TimecodeFrame) => void): () => void { timecodeSubscribers.add(listener); if (latestTimecode) listener(latestTimecode); return () => timecodeSubscribers.delete(listener) }

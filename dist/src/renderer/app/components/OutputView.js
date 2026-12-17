@@ -7,6 +7,8 @@ exports.OutputView = exports.SceneRenderer = exports.SceneShapeFill = exports.Sc
 const jsx_runtime_1 = require("react/jsx-runtime");
 const react_1 = __importDefault(require("react"));
 const store_1 = require("../store");
+const outputRoles_1 = require("../../../shared/outputRoles");
+const liveSources_1 = require("../services/liveSources");
 const browserOutput_1 = require("../services/browserOutput");
 const RichText_1 = require("./RichText");
 const presentation_1 = require("../../../shared/presentation");
@@ -482,6 +484,7 @@ const OutputView = ({ outId, logoImage }) => {
     const storedLook = (0, store_1.useStore)((state) => state.looks?.[outId]) || {};
     const [state, setState] = react_1.default.useState({ slideTitle: 'Idle' });
     const [mediaActionVersion, setMediaActionVersion] = react_1.default.useState(0);
+    const [sourceFrame, setSourceFrame] = react_1.default.useState(null);
     const pendingMediaActions = react_1.default.useRef([]);
     const videoRef = react_1.default.useRef(null);
     const stateSentAtRef = react_1.default.useRef(null);
@@ -541,6 +544,11 @@ const OutputView = ({ outId, logoImage }) => {
             if (typeof cleanup === 'function')
                 unsubscribe.push(cleanup);
         }
+        if (typeof api?.onSourceFrame === 'function')
+            unsubscribe.push(api.onSourceFrame((frame) => { if (frame.outputId === outId)
+                setSourceFrame(frame); }));
+        else if (local)
+            unsubscribe.push((0, liveSources_1.subscribeSourceFrames)(outId, setSourceFrame));
         if (local) {
             unsubscribe.push(browserOutput_1.browserOutputs.onState(applyState), browserOutput_1.browserOutputs.onAction(onAction));
             const cached = browserOutput_1.browserOutputs.getState(outId);
@@ -650,13 +658,15 @@ const OutputView = ({ outId, logoImage }) => {
     const mediaPlayback = state?.mediaPlayback || {};
     const fallbackAudioGain = outputAudioGain(perOutLook.audio, mediaPlayback.audioBus) * normalizeAudioGain(mediaPlayback.volume);
     const liveVideoLabel = state?.liveVideoLabel || 'Live Camera';
+    const routedSource = state.routedSource;
+    const sourceFrameMatches = sourceFrame?.outputId === outId && sourceFrame.sourceId === routedSource?.id;
     react_1.default.useEffect(() => {
         if (videoRef.current) {
             videoRef.current.playbackRate = mediaPlayback.playbackRate || 1;
             videoRef.current.volume = fallbackAudioGain;
         }
     }, [mediaPlayback.playbackRate, state?.mediaPath, fallbackAudioGain]);
-    if (state.role === 'stage')
+    if ((0, outputRoles_1.isStageOutputRole)(state.role))
         return (0, jsx_runtime_1.jsx)(StageOutput, { state: state, outId: outId, logoImage: logoImage });
     // Check if background is a video
     const inferredType = (0, presentation_1.presentationMediaType)(bgImage, state?.mediaPath ? state?.mediaType : theme?.backgroundType) || 'image';
@@ -734,7 +744,7 @@ const OutputView = ({ outId, logoImage }) => {
                             padding: 0,
                             maxWidth: '100%',
                             textShadow: '2px 2px 8px rgba(0,0,0,0.8)'
-                        }, children: mode === 'black' ? ((0, jsx_runtime_1.jsx)("div", { "data-testid": "black-mode", style: { fontSize: 72, fontWeight: 700 }, children: "BLACK" })) : mode === 'logo' ? (logoImage ? ((0, jsx_runtime_1.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: '60%', maxHeight: '60%', objectFit: 'contain', filter: 'drop-shadow(0 8px 24px rgba(0,0,0,0.35))' } })) : ((0, jsx_runtime_1.jsx)("div", { style: { fontSize: 72, fontWeight: 700 }, children: "Church Logo" }))) : ((0, jsx_runtime_1.jsx)(RichText_1.FitText, { value: slideContent, className: "output-fit", baseFontSize: fontSize, minFontSize: 12, lineHeight: 1.22, fontFamily: fontFamily, fontWeight: fontWeight, textAlign: textAlign, verticalAlign: verticalAlign, textBoxWidth: textBoxWidth, textBoxHeight: textBoxHeight, style: { color: textColor }, textBoxX: theme?.textBoxX, textBoxY: theme?.textBoxY, "aria-label": `Output ${outId} slide content` })) }), has('live_video') && ((0, jsx_runtime_1.jsxs)("div", { style: { position: 'absolute', right: 18, bottom: 18, zIndex: 5, width: 250, height: 140, borderRadius: 12, border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(5,8,15,0.72)', overflow: 'hidden', boxShadow: '0 10px 24px rgba(0,0,0,0.28)' }, children: [(0, jsx_runtime_1.jsx)("div", { style: { position: 'absolute', inset: 0, background: bgImageUrl && isVideo ? 'rgba(0,0,0,0.18)' : 'linear-gradient(135deg, rgba(63,81,181,0.22), rgba(0,0,0,0.45))' } }), (0, jsx_runtime_1.jsxs)("div", { style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 12, color: '#fff' }, children: [(0, jsx_runtime_1.jsxs)("div", { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#c8d0f0' }, children: [(0, jsx_runtime_1.jsx)("span", { children: "Live Feed" }), (0, jsx_runtime_1.jsx)("span", { style: { padding: '3px 7px', borderRadius: 999, background: 'rgba(255,255,255,0.12)' }, children: "On Air" })] }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: 18, fontWeight: 800, lineHeight: 1.1 }, children: liveVideoLabel }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: 11, color: '#c6cde8' }, children: bgImageUrl ? 'Media feed ready' : 'Camera input placeholder' })] }), bgImageUrl && isVideo && ((0, jsx_runtime_1.jsx)("video", { src: bgImageUrl, autoPlay: true, loop: mediaPlayback.loop !== false, muted: mediaPlayback.muted !== false, playsInline: true, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.35 } }))] }))] }), (0, jsx_runtime_1.jsx)(ProductionOverlayLayers, { state: state, look: perOutLook }), (0, jsx_runtime_1.jsxs)("div", { style: {
+                        }, children: mode === 'black' ? ((0, jsx_runtime_1.jsx)("div", { "data-testid": "black-mode", style: { fontSize: 72, fontWeight: 700 }, children: "BLACK" })) : mode === 'logo' ? (logoImage ? ((0, jsx_runtime_1.jsx)("img", { src: toFileUrl(logoImage) || logoImage, alt: "Church logo", style: { maxWidth: '60%', maxHeight: '60%', objectFit: 'contain', filter: 'drop-shadow(0 8px 24px rgba(0,0,0,0.35))' } })) : ((0, jsx_runtime_1.jsx)("div", { style: { fontSize: 72, fontWeight: 700 }, children: "Church Logo" }))) : ((0, jsx_runtime_1.jsx)(RichText_1.FitText, { value: slideContent, className: "output-fit", baseFontSize: fontSize, minFontSize: 12, lineHeight: 1.22, fontFamily: fontFamily, fontWeight: fontWeight, textAlign: textAlign, verticalAlign: verticalAlign, textBoxWidth: textBoxWidth, textBoxHeight: textBoxHeight, style: { color: textColor }, textBoxX: theme?.textBoxX, textBoxY: theme?.textBoxY, "aria-label": `Output ${outId} slide content` })) }), has('live_video') && ((0, jsx_runtime_1.jsxs)("div", { style: { position: 'absolute', right: 18, bottom: 18, zIndex: 5, width: 250, height: 140, borderRadius: 12, border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(5,8,15,0.72)', overflow: 'hidden', boxShadow: '0 10px 24px rgba(0,0,0,0.28)' }, children: [(0, jsx_runtime_1.jsx)("div", { style: { position: 'absolute', inset: 0, background: bgImageUrl && isVideo ? 'rgba(0,0,0,0.18)' : 'linear-gradient(135deg, rgba(63,81,181,0.22), rgba(0,0,0,0.45))' } }), (0, jsx_runtime_1.jsxs)("div", { style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 12, color: '#fff' }, children: [(0, jsx_runtime_1.jsxs)("div", { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#c8d0f0' }, children: [(0, jsx_runtime_1.jsx)("span", { children: "Live Feed" }), (0, jsx_runtime_1.jsx)("span", { style: { padding: '3px 7px', borderRadius: 999, background: 'rgba(255,255,255,0.12)' }, children: "On Air" })] }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: 18, fontWeight: 800, lineHeight: 1.1 }, children: liveVideoLabel }), (0, jsx_runtime_1.jsx)("div", { style: { fontSize: 11, color: '#c6cde8' }, children: bgImageUrl ? 'Media feed ready' : 'Camera input placeholder' })] }), bgImageUrl && isVideo && ((0, jsx_runtime_1.jsx)("video", { src: bgImageUrl, autoPlay: true, loop: mediaPlayback.loop !== false, muted: mediaPlayback.muted !== false, playsInline: true, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.35 } }))] }))] }), routedSource && mode !== 'black' && mode !== 'logo' && (0, jsx_runtime_1.jsx)("div", { className: `routed-source ${routedSource.layout === 'pip' ? 'pip' : 'full'}`, "aria-label": `${routedSource.label} routed source`, style: { position: 'absolute', inset: routedSource.layout === 'pip' ? 'auto 2% 3% auto' : 0, width: routedSource.layout === 'pip' ? '28%' : '100%', height: routedSource.layout === 'pip' ? '28%' : '100%', zIndex: 4, overflow: 'hidden', borderRadius: routedSource.layout === 'pip' ? 12 : 0, background: '#0b1220' }, children: routedSource.kind === 'network' && routedSource.url ? (0, jsx_runtime_1.jsx)("video", { src: routedSource.url, autoPlay: true, muted: true, playsInline: true, style: { width: '100%', height: '100%', objectFit: 'contain' }, onError: (event) => { event.currentTarget.dataset.failed = 'true'; } }) : sourceFrameMatches ? (0, jsx_runtime_1.jsx)("img", { src: sourceFrame.data, alt: routedSource.label, style: { width: '100%', height: '100%', objectFit: 'contain' } }) : (0, jsx_runtime_1.jsxs)("span", { style: { color: '#c6d4ef', position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }, children: ["Waiting for ", routedSource.label, "\u2026"] }) }), (0, jsx_runtime_1.jsx)(ProductionOverlayLayers, { state: state, look: perOutLook }), (0, jsx_runtime_1.jsxs)("div", { style: {
                     position: 'absolute',
                     top: 8,
                     left: 12,

@@ -11,6 +11,8 @@ import {
   ShowTimer,
 } from '../../../shared/presentation'
 
+import { AutomationSchedule } from '../../../shared/automationSchedule'
+
 declare const window: any
 
 const api = () => typeof window === 'undefined' ? undefined : window.worship?.presentations
@@ -43,6 +45,16 @@ export const presentationService = {
   async getWorkspace(projectId: number): Promise<ProjectWorkspace> {
     if (!api()?.getWorkspace) throw new Error('Project storage is only available in the desktop app.')
     return api().getWorkspace(projectId)
+  },
+
+  async getAutomation(projectId: number): Promise<AutomationSchedule> {
+    if (!api()?.getAutomation) throw new Error('Automation storage is only available in the desktop app.')
+    return api().getAutomation(projectId)
+  },
+
+  async saveAutomation(projectId: number, config: AutomationSchedule): Promise<AutomationSchedule> {
+    if (!api()?.saveAutomation) throw new Error('Automation storage is only available in the desktop app.')
+    return api().saveAutomation(projectId, config)
   },
 
   async getProjectTheme(projectId: number): Promise<Record<string, unknown>> {

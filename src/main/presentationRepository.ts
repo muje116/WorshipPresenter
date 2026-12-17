@@ -1,4 +1,7 @@
 import { db } from './db'
+import { AutomationSchedule, EMPTY_AUTOMATION_SCHEDULE, normalizeAutomationSchedule } from '../shared/automationSchedule'
+import { normalizeDmxConfig } from '../shared/dmx'
+import { normalizeMidiOutputMessage } from '../shared/midiOutput'
 import {
   assertPresentationScene,
   PresentationElement,
@@ -523,6 +526,23 @@ export function savePresentationTemplate(projectId: number, nameInput: string, s
   return { id: Number(result.lastInsertRowid), projectId, name, scene, createdAt: new Date().toISOString() }
 }
 
+export function getProjectAutomation(projectId: number): AutomationSchedule {
+  if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error('Project id is invalid.')
+  const row = db.prepare('SELECT config_json FROM show_project_automation WHERE project_id = ?').get(projectId) as { config_json: string } | undefined
+  return row ? normalizeAutomationSchedule(parseJson(row.config_json, {})) : { calendar: [], timelines: [] }
+}
+
+export function saveProjectAutomation(projectId: number, input: unknown): AutomationSchedule {
+  if (!db.prepare('SELECT id FROM show_projects WHERE id = ?').get(projectId)) throw new Error('Project not found.')
+  const config = normalizeAutomationSchedule(input || EMPTY_AUTOMATION_SCHEDULE)
+  const macroIds = new Set(listProjectMacros(projectId).map((macro) => macro.id))
+  for (const event of [...config.calendar, ...config.timelines.flatMap((timeline) => timeline.events)]) if (!macroIds.has(event.macroId)) throw new Error(`Automation references a macro that is not saved in this project (${event.macroId}).`)
+  const json = JSON.stringify(config)
+  if (Buffer.byteLength(json, 'utf8') > 250_000) throw new Error('Automation schedule exceeds the 250 KB limit.')
+  db.prepare('INSERT INTO show_project_automation (project_id, config_json) VALUES (?, ?) ON CONFLICT(project_id) DO UPDATE SET config_json = excluded.config_json').run(projectId, json)
+  return config
+}
+
 export function listProjectMacros(projectId: number): ShowMacro[] {
   const rows = db.prepare('SELECT id, project_id, name, actions_json, created_at, updated_at FROM show_macros WHERE project_id = ? ORDER BY name COLLATE NOCASE, id').all(projectId) as Array<{ id: number; project_id: number; name: string; actions_json: string; created_at: string; updated_at: string }>
   return rows.map((row) => ({ id: row.id, projectId: row.project_id, name: row.name, actions: parseJson(row.actions_json, []), createdAt: row.created_at, updatedAt: row.updated_at }))
@@ -533,6 +553,8 @@ function normalizeMacroActions(actionsInput: unknown): Array<Record<string, unkn
   const actions = actionsInput.map((action) => {
     if (!action || typeof action !== 'object' || Array.isArray(action) || typeof (action as Record<string, unknown>).type !== 'string') throw new Error('Macro action is invalid.')
     const record = action as Record<string, unknown>
+    if (record.type === 'midi.send') return { ...record, ...normalizeMidiOutputMessage(record) }
+    if (record.type === 'dmx.send') return { ...record, ...normalizeDmxConfig(record) }
     if (record.type !== 'osc.send') return record
     const host = String(record.host || '').trim()
     const port = Number(record.port)
@@ -569,6 +591,8 @@ export function saveProjectMacro(args: { projectId: number; id?: number; name: s
 }
 
 export function deleteProjectMacro(projectId: number, macroId: number): void {
+  const automation = getProjectAutomation(projectId)
+  if (automation.calendar.some((event) => event.macroId === macroId) || automation.timelines.some((timeline) => timeline.events.some((event) => event.macroId === macroId))) throw new Error('This macro is referenced by automation; remove its calendar or timeline actions first.')
   db.prepare('DELETE FROM show_macros WHERE id = ? AND project_id = ?').run(macroId, projectId)
 }
 
@@ -659,6 +683,7 @@ type ProjectSnapshot = {
   projectId: number
   project: Array<Record<string, unknown>>
   projectTheme: Array<Record<string, unknown>>
+  automation?: Array<Record<string, unknown>>
   playlists: Array<Record<string, unknown>>
   legacyScheduleItems: Array<Record<string, unknown>>
   cues: Array<Record<string, unknown>>
@@ -690,6 +715,7 @@ function captureProjectSnapshot(projectId: number): ProjectSnapshot {
     projectId,
     project: select('SELECT id, name, created_at, updated_at FROM show_projects WHERE id = ? ORDER BY id'),
     projectTheme: select('SELECT project_id, theme_json, updated_at FROM show_project_themes WHERE project_id = ? ORDER BY project_id'),
+    automation: select('SELECT project_id, config_json FROM show_project_automation WHERE project_id = ? ORDER BY project_id'),
     playlists: select('SELECT id, project_id, name, order_num, legacy_schedule_id FROM show_playlists WHERE project_id = ? ORDER BY id'),
     legacyScheduleItems: select('SELECT id, schedule_id, item_type, content, order_num FROM schedule_items WHERE schedule_id IN (SELECT legacy_schedule_id FROM show_playlists WHERE project_id = ? AND legacy_schedule_id IS NOT NULL) ORDER BY id'),
     cues: select('SELECT id, playlist_id, cue_type, title, source_id, content_json, order_num, notes, transition_json, actions_json, legacy_schedule_item_id FROM show_cues WHERE playlist_id IN (SELECT id FROM show_playlists WHERE project_id = ?) ORDER BY id'),
@@ -708,11 +734,16 @@ function restoreProjectSnapshot(projectId: number, input: unknown): void {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Project history snapshot is invalid.')
   const snapshot = input as Partial<ProjectSnapshot>
   const tableKeys: Array<keyof ProjectSnapshot> = ['project', 'projectTheme', 'playlists', 'legacyScheduleItems', 'cues', 'slides', 'layers', 'elements', 'looks', 'templates', 'macros', 'timers', 'stageLayouts']
+  if (snapshot.automation !== undefined && !Array.isArray(snapshot.automation)) throw new Error('Project history automation data is invalid.')
   if (snapshot.version !== 1 || snapshot.projectId !== projectId || tableKeys.some((key) => !Array.isArray(snapshot[key]))) {
     throw new Error('Project history snapshot does not match this project or version.')
   }
   const data = snapshot as ProjectSnapshot
   if (tableKeys.some((key) => (data[key] as unknown[]).length > 100_000)) throw new Error('Project history snapshot contains too many records.')
+  if (data.automation && data.automation.length > 1) throw new Error('Project history automation data is invalid.')
+  const automation = data.automation === undefined ? getProjectAutomation(projectId) : normalizeAutomationSchedule(parseJson(String(data.automation[0]?.config_json || '{}'), {}))
+  const macroIds = new Set(data.macros.map((row) => Number(row.id)))
+  for (const event of [...automation.calendar, ...automation.timelines.flatMap((timeline) => timeline.events)]) if (!macroIds.has(event.macroId)) throw new Error(`Project history would remove a macro referenced by automation (${event.macroId}).`)
   const project = data.project[0]
   if (!project || Number(project.id) !== projectId) throw new Error('Project history snapshot is missing its project row.')
   const currentLegacyScheduleIds = (db.prepare('SELECT legacy_schedule_id FROM show_playlists WHERE project_id = ? AND legacy_schedule_id IS NOT NULL').all(projectId) as Array<{ legacy_schedule_id: number }>).map((row) => row.legacy_schedule_id)
@@ -730,6 +761,7 @@ function restoreProjectSnapshot(projectId: number, input: unknown): void {
   db.prepare('DELETE FROM show_cues WHERE playlist_id IN (SELECT id FROM show_playlists WHERE project_id = ?)').run(projectId)
   db.prepare('DELETE FROM show_playlists WHERE project_id = ?').run(projectId)
   db.prepare('DELETE FROM show_project_themes WHERE project_id = ?').run(projectId)
+  if (data.automation !== undefined) db.prepare('DELETE FROM show_project_automation WHERE project_id = ?').run(projectId)
   db.prepare('DELETE FROM show_looks WHERE project_id = ?').run(projectId)
   db.prepare('DELETE FROM show_templates WHERE project_id = ?').run(projectId)
   db.prepare('DELETE FROM show_macros WHERE project_id = ?').run(projectId)
@@ -743,6 +775,7 @@ function restoreProjectSnapshot(projectId: number, input: unknown): void {
     for (const row of rows) statement.run(...columns.map((column) => row[column]))
   }
   insert('show_project_themes', ['project_id', 'theme_json', 'updated_at'], data.projectTheme)
+  if (data.automation !== undefined) insert('show_project_automation', ['project_id', 'config_json'], data.automation)
   insert('show_playlists', ['id', 'project_id', 'name', 'order_num', 'legacy_schedule_id'], data.playlists)
   insert('schedule_items', ['id', 'schedule_id', 'item_type', 'content', 'order_num'], data.legacyScheduleItems)
   insert('show_cues', ['id', 'playlist_id', 'cue_type', 'title', 'source_id', 'content_json', 'order_num', 'notes', 'transition_json', 'actions_json', 'legacy_schedule_item_id'], data.cues)

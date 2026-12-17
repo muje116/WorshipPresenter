@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { dbService } from './services/db'
 import { OutputLook } from '../../shared/presentation'
+import type { OutputRole } from '../../shared/outputRoles'
+export type { OutputRole } from '../../shared/outputRoles'
 
 export type Section = { id: number; type: string; text: string }
 export type Song = { id: number; title: string; artist?: string; sections: Section[] }
@@ -25,7 +27,6 @@ export type Theme = {
   textBoxX?: number
   textBoxY?: number
 }
-export type OutputRole = 'primary' | 'extended' | 'stage' | 'key-fill'
 export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean; aspectRatio?: '16:9' | '4:3' | '21:9' | 'FREE'; overscanPercent?: number; displayId?: number | null }
 
 export type DisplayInfo = {

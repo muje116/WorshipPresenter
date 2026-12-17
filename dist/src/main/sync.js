@@ -9,7 +9,10 @@ exports.stopSyncServer = stopSyncServer;
 exports.getSyncStatus = getSyncStatus;
 exports.broadcastState = broadcastState;
 exports.broadcastMediaAction = broadcastMediaAction;
+exports.broadcastSourceFrame = broadcastSourceFrame;
 const http_1 = require("http");
+const outputRoles_1 = require("../shared/outputRoles");
+const liveSources_1 = require("../shared/liveSources");
 const os_1 = require("os");
 const crypto_1 = require("crypto");
 const events_1 = require("events");
@@ -89,7 +92,7 @@ class SyncServer extends events_1.EventEmitter {
                         const subscribedOutputId = this.browserOutputSubscriptions.get(ws);
                         if (subscribedOutputId !== undefined && outId !== subscribedOutputId)
                             continue;
-                        if (role !== 'stage' || state?.role === 'stage')
+                        if (this.canReceive(role, state))
                             ws.send(JSON.stringify({ type: 'state', payload: { outId, state } }));
                     }
                     return;
@@ -121,6 +124,15 @@ class SyncServer extends events_1.EventEmitter {
             this.httpServer.listen(this.port, this.lanEnabled ? '0.0.0.0' : '127.0.0.1');
         });
     }
+    canReceive(role, state) {
+        if (role === 'operator')
+            return true;
+        if (role === 'stage')
+            return (0, outputRoles_1.isStageOutputRole)(state?.role);
+        if (role === 'monitor')
+            return !(0, outputRoles_1.isStageOutputRole)(state?.role);
+        return false;
+    }
     tokenMatches(candidate, expected) {
         const candidateHash = (0, crypto_1.createHash)('sha256').update(String(candidate ?? '')).digest();
         const expectedHash = (0, crypto_1.createHash)('sha256').update(expected).digest();
@@ -151,7 +163,7 @@ class SyncServer extends events_1.EventEmitter {
         for (const [outId, state] of this.currentStates) {
             if (outId !== outputId)
                 continue;
-            if (role === 'stage' && state?.role !== 'stage')
+            if (!this.canReceive(role, state))
                 continue;
             visit(state);
         }
@@ -390,17 +402,33 @@ class SyncServer extends events_1.EventEmitter {
             const subscribedOutputId = this.browserOutputSubscriptions.get(client);
             if (type === 'state' && subscribedOutputId !== undefined && subscribedOutputId !== outputId)
                 return;
-            if (type === 'state' && this.pairedRoles.get(client) === 'stage' && payload?.state?.role !== 'stage')
+            if (type === 'state' && !this.canReceive(this.pairedRoles.get(client), payload?.state))
                 return;
             client.send(message);
         });
+    }
+    broadcastSourceFrame(frame) {
+        if (!(0, liveSources_1.validSourceFrame)(frame))
+            return;
+        const state = this.currentStates.get(frame.outputId);
+        if (state?.routedSource?.id !== frame.sourceId)
+            return;
+        for (const [client, outputId] of this.browserOutputSubscriptions) {
+            if (outputId !== frame.outputId || client.readyState !== ws_1.WebSocket.OPEN)
+                continue;
+            if (!this.canReceive(this.pairedRoles.get(client), state))
+                continue;
+            if (client.bufferedAmount > 2 * 1024 * 1024)
+                continue;
+            client.send(JSON.stringify({ type: 'source-frame', payload: frame }));
+        }
     }
     broadcastMediaAction(payload) {
         let outputCount = 0;
         for (const [client, outputId] of this.browserOutputSubscriptions) {
             if (client.readyState !== ws_1.WebSocket.OPEN)
                 continue;
-            if (this.pairedRoles.get(client) === 'stage' && this.currentStates.get(outputId)?.role !== 'stage')
+            if (!this.canReceive(this.pairedRoles.get(client), this.currentStates.get(outputId)))
                 continue;
             client.send(JSON.stringify({ type: 'media-action', payload: { ...payload, outputId } }));
             outputCount += 1;
@@ -425,3 +453,4 @@ function getSyncStatus() {
 }
 function broadcastState(state) { SyncServer.instance?.broadcast('state', state); }
 function broadcastMediaAction(payload) { return SyncServer.instance?.broadcastMediaAction(payload) || 0; }
+function broadcastSourceFrame(frame) { SyncServer.instance?.broadcastSourceFrame(frame); }

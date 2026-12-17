@@ -65,7 +65,7 @@ npm audit --omit=dev
 npm run preview
 ```
 
-Open the printed URL. The preview opens Live Scripture and supports manual verse detection and notes, media import (25 MB per file), slide drafts and custom themes. Browser files, drafts and themes are stored locally when IndexedDB is available; this is separate from desktop SQLite. Desktop-only controls, local Whisper, and physical outputs require Electron; browser speech uses the system default microphone and may send audio to the browser speech provider. `npm run test:browser` runs the browser smoke test; install Playwright Chromium with `npx playwright install chromium` if it is not already available.
+Open the printed URL. The preview opens Live Scripture and supports manual verse detection and notes, media import (25 MB per file), slide drafts and custom themes. Browser files, drafts and themes are stored locally when IndexedDB is available; this is separate from desktop SQLite. Desktop-only controls, local Whisper, and physical outputs require Electron; browser speech uses the system default microphone and may send audio to the browser speech provider. `npm run test:browser` runs the HTTP and Electron-style `file://` renderer smoke tests; install Playwright Chromium with `npx playwright install chromium` if it is not already available. The file-mode test simulates the Electron asset bridge; actual Electron installation and hardware remain separate release gates.
 
 ## Core Workspaces
 
@@ -74,6 +74,7 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 - Service order list (drag reorder, current/next indicators).
 - Preview and Live monitor cards.
 - Output preview matrix with quick status.
+- Start up to four camera previews; route camera, screen or HTTP(S) network sources independently to outputs in full-frame or picture-in-picture mode. HTTP network media may be blocked by mixed-content rules on HTTPS browser previews.
 
 ### 2. Library
 
@@ -112,13 +113,21 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 ### 7. Settings
 
 - Grouped displays, routing/windows, canvas/geometry, stage display, branding and workspace controls.
-- Output role cards (Primary/Extended/Stage).
+- Output roles: Primary, Extended, Stage, Alpha/Key Fill, Stream, Lobby and Confidence. Confidence follows stage privacy.
+- **About → Export diagnostics** downloads a bounded report without raw errors, tokens, audio, transcripts, project names or media paths.
 - Custom theme presets, overscan, and NDI status (native adapter required).
 
 ### 8. Slide Designer
 
 - Compose text, scripture, images, videos, shapes and overlays on visible layers.
 - Preview/send live through the same compositor; save project scenes or browser drafts.
+- Import PDF pages as slide images or basic PowerPoint `.pptx` text and embedded images as editable scenes (up to 50 MB / 200 slides). Legacy `.ppt`, animations, transitions, charts and embedded media are not imported.
+
+### 9. Automation
+
+- Save macros and timers, and configure OSC, MIDI input/output and Art-Net UDP DMX actions. MIDI input is started manually in Automation; MIDI quarter-frame/full-frame timecode can auto-start or synchronize timelines at 24/25/29.97 drop-frame/30 fps.
+- Calendar events fire once with a 60-second grace period; events older than that are marked missed, not replayed. Timelines execute ordered macro offsets while the operator app remains open, even when switching workspaces.
+- Build the Stream Deck SDK 2 plugin with `npm run streamdeck:package`; see [the integration guide](integrations/streamdeck/README.md) for installation and token setup. Physical MIDI, DMX and Stream Deck acceptance remains separate.
 
 ## Notification System
 

@@ -1,0 +1,48 @@
+{
+  "SDKVersion": 2,
+  "Author": "WorshipPresenter",
+  "CodePath": "plugin.js",
+  "PropertyInspectorPath": "property-inspector.html",
+  "Description": "Control WorshipPresenter cues, output overrides and timers through its authenticated local API.",
+  "Name": "WorshipPresenter Control",
+  "Icon": "images/plugin",
+  "URL": "https://github.com/muje116/WorshipPresenter",
+  "Version": "1.0.0",
+  "Nodejs": {
+    "Version": "20"
+  },
+  "Software": {
+    "MinimumVersion": "6.4"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    },
+    {
+      "Platform": "mac",
+      "MinimumVersion": "10.15"
+    }
+  ],
+  "Category": "WorshipPresenter",
+  "CategoryIcon": "images/category",
+  "Actions": [
+    {
+      "UUID": "com.worshippresenter.control.action",
+      "Name": "WorshipPresenter Control",
+      "Tooltip": "Trigger an approved WorshipPresenter action",
+      "Icon": "images/action",
+      "States": [
+        {
+          "Image": "images/key",
+          "TitleAlignment": "middle"
+        }
+      ],
+      "SupportedInMultiActions": true,
+      "Controllers": [
+        "Keypad"
+      ]
+    }
+  ],
+  "UUID": "com.worshippresenter.control"
+}

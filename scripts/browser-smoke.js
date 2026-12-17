@@ -2,11 +2,65 @@ const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const path = require('node:path')
 const fs = require('node:fs')
+const { pathToFileURL } = require('node:url')
 const { chromium } = require('@playwright/test')
 
 const url = process.env.PREVIEW_URL || 'http://127.0.0.1:4173'
 let server
 const reachable = async () => { try { return (await fetch(url)).ok } catch { return false } }
+
+async function nativePdfSmoke(browser) {
+  const { readPdfAsset } = require('../dist/src/main/pdfAssets.js')
+  const renderer = path.join(__dirname, '..', 'dist', 'renderer', 'app')
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+  const requests = [], errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
+  await page.exposeFunction('__nativePdfAsset', (category, name) => {
+    requests.push(`${category}:${name}`)
+    return Buffer.from(readPdfAsset(renderer, category, name)).toString('base64')
+  })
+  await page.addInitScript(() => {
+    const project = { id: 1, name: 'Native PDF smoke', createdAt: '2026-01-01', updatedAt: '2026-01-01' }
+    const scenes = []
+    window.__savedSceneBatches = []
+    window.worship = {
+      app: { getPdfAsset: async (category, name) => Uint8Array.from(atob(await window.__nativePdfAsset(category, name)), (char) => char.charCodeAt(0)).buffer },
+      presentations: {
+        listProjects: async () => [project], getWorkspace: async () => ({ project, playlists: [] }), getProjectTheme: async () => ({}),
+        getHistoryStatus: async () => ({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null }), listTemplates: async () => [],
+        listScenes: async () => scenes.map(({ id, projectId, cueId, title, metadata }) => ({ id, projectId, cueId: cueId ?? null, title, order: metadata?.generatedSlideOrder || 0, updatedAt: project.updatedAt })),
+        getScene: async (id) => scenes.find((scene) => scene.id === id),
+        saveSceneSet: async (items) => { window.__savedSceneBatches.push(items); const saved = items.map((item, index) => ({ ...item, id: scenes.length + index + 1 })); scenes.push(...saved); return saved },
+      },
+    }
+  })
+  try {
+    await page.goto(pathToFileURL(path.join(renderer, 'index.html')).href, { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: 'Slide Designer', exact: true }).click()
+    const pdfChooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Import PDF / PowerPoint', exact: true }).click()
+    await (await pdfChooser).setFiles(path.join(__dirname, 'fixtures', 'import.pdf'))
+    await page.getByText(/Imported 1 slide/).waitFor({ timeout: 30000 })
+    await page.waitForFunction(() => { const image = document.querySelector('.scene-canvas img'); return image && image.getAttribute('src')?.startsWith('data:image/jpeg;base64,') && image.naturalWidth > 0 })
+    const dark = await page.locator('.scene-canvas img').evaluate((image) => { const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight; const context = canvas.getContext('2d'); context.drawImage(image, 0, 0); const data = context.getImageData(0, 0, canvas.width, canvas.height).data; let dark = 0; for (let i = 0; i < data.length; i += 4) if (data[i] < 80 && data[i + 1] < 80 && data[i + 2] < 80) dark++; return dark })
+    assert(dark > 100, `Native PDF fixture rendered without visible text: ${dark} dark pixels`)
+    assert(requests.includes('worker:pdf.worker.min.mjs'), `Native worker was not loaded through IPC: ${requests.join(', ')}`)
+    assert(requests.includes('standard_fonts:LiberationSans-Regular.ttf'), `Native font was not loaded through IPC: ${requests.join(', ')}`)
+    const cmapChooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Import PDF / PowerPoint', exact: true }).click()
+    await (await cmapChooser).setFiles(path.join(__dirname, 'fixtures', 'import-cmap.pdf'))
+    await page.waitForFunction(() => window.__savedSceneBatches.length === 2, undefined, { timeout: 30000 })
+    assert(requests.includes('cmaps:UniJIS-UTF16-H.bcmap'), `Native CMap was not loaded through IPC: ${requests.join(', ')}`)
+    const pptxChooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Import PDF / PowerPoint', exact: true }).click()
+    await (await pptxChooser).setFiles(path.join(__dirname, 'fixtures', 'import.pptx'))
+    await page.locator('.scene-canvas').getByText('Browser PowerPoint smoke', { exact: true }).waitFor()
+    const saved = await page.evaluate(() => window.__savedSceneBatches.map((batch) => batch.map((scene) => ({ projectId: scene.projectId, order: scene.metadata.generatedSlideOrder, type: scene.layers[0].elements[0].type }))))
+    assert.deepEqual(saved, [[{ projectId: 1, order: 1, type: 'image' }], [{ projectId: 1, order: 1, type: 'image' }], [{ projectId: 1, order: 1, type: 'text' }]])
+    assert.deepEqual(errors, [])
+  } finally { await page.close() }
+}
 
 async function main() {
   if (!await reachable()) {
@@ -14,7 +68,7 @@ async function main() {
     for (let attempt = 0; attempt < 40 && !await reachable(); attempt++) await new Promise((resolve) => setTimeout(resolve, 250))
     assert(await reachable(), `Preview did not start at ${url}. Run npm run preview and retry.`)
   }
-  const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--no-sandbox', '--disable-dev-shm-usage'] })
+  const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
     const errors = []
@@ -220,8 +274,54 @@ async function main() {
     assert.equal(relinked.thumbnail, undefined)
     assert.deepEqual(relinked.tags, ['keep', 'worship'])
     assert.equal(relinked.fileSize, imageFile.buffer.length)
+    await page.getByRole('button', { name: 'Slide Designer', exact: true }).click()
+    const pdfChooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Import PDF / PowerPoint', exact: true }).click()
+    await (await pdfChooser).setFiles(path.join(__dirname, 'fixtures', 'import.pdf'))
+    await page.getByText(/Imported 1 slide/).waitFor({ timeout: 30000 })
+    await page.waitForFunction(() => { const image = document.querySelector('.scene-canvas img'); return image && image.getAttribute('src')?.startsWith('data:image/jpeg;base64,') && image.naturalWidth > 0 })
+    const darkPdfPixels = await page.locator('.scene-canvas img').evaluate((image) => { const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight; const context = canvas.getContext('2d'); context.drawImage(image, 0, 0); const data = context.getImageData(0, 0, canvas.width, canvas.height).data; let dark = 0; for (let i = 0; i < data.length; i += 4) if (data[i] < 80 && data[i + 1] < 80 && data[i + 2] < 80) dark++; return dark })
+    assert(darkPdfPixels > 100, `PDF fixture rendered without visible text: ${darkPdfPixels} dark pixels`)
+    const pptxChooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Import PDF / PowerPoint', exact: true }).click()
+    await (await pptxChooser).setFiles(path.join(__dirname, 'fixtures', 'import.pptx'))
+    await page.locator('.scene-canvas').getByText('Browser PowerPoint smoke', { exact: true }).waitFor()
+    const importedProjects = await page.evaluate(() => new Promise((resolve, reject) => { const open = indexedDB.open('worship-presenter-scenes', 1); open.onerror = () => reject(open.error); open.onsuccess = () => { const request = open.result.transaction('scenes').objectStore('scenes').getAll(); request.onsuccess = () => resolve(request.result.map((item) => item.projectId)); request.onerror = () => reject(request.error) } }))
+    assert(importedProjects.every((id) => id === 0))
+
+    await page.getByRole('button', { name: 'Automation', exact: true }).click()
+    assert.equal(await page.getByRole('button', { name: '+ New Timer', exact: true }).isDisabled(), true)
+    assert.equal(await page.getByRole('button', { name: 'Add timeline', exact: true }).isDisabled(), true)
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('button', { name: 'About', exact: true }).click()
+    const diagnosticDownload = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export diagnostics', exact: true }).click()
+    const download = await diagnosticDownload
+    assert.equal(download.suggestedFilename(), 'worship-presenter-diagnostics.json')
+    const diagnostics = JSON.parse(fs.readFileSync(await download.path(), 'utf8'))
+    assert.equal(diagnostics.format, 'worship-presenter-diagnostics'); assert.equal(diagnostics.remote.token, undefined); assert.equal(diagnostics.transcript, undefined)
+
+    await page.getByRole('button', { name: 'Console', exact: true }).click()
+    await page.getByRole('button', { name: 'Start preview', exact: true }).click()
+    await page.getByText('1 / 4 previewing', { exact: true }).waitFor({ timeout: 15000 })
+    const sourceOptions = await page.getByRole('combobox', { name: 'Source to route' }).locator('option').allTextContents()
+    assert(sourceOptions.some((option) => option.includes('camera')))
+    const cameraValue = await page.getByRole('combobox', { name: 'Source to route' }).locator('option').nth(1).getAttribute('value')
+    await page.getByRole('combobox', { name: 'Source to route' }).selectOption(cameraValue)
+    await page.getByRole('combobox', { name: 'Route to output' }).selectOption('1')
+    await page.getByRole('combobox', { name: 'Source layout' }).selectOption('pip')
+    await page.getByRole('button', { name: 'Route source', exact: true }).click()
+    const cameraPopupPromise = page.waitForEvent('popup')
+    await page.evaluate(() => window.open(`${location.origin}/?out=1`, 'worship-output-1', 'popup=yes,width=1280,height=720'))
+    const cameraPopup = await cameraPopupPromise
+    await cameraPopup.waitForLoadState('domcontentloaded')
+    await cameraPopup.locator('.routed-source.pip img').waitFor({ timeout: 15000 })
+    await cameraPopup.waitForFunction(() => { const image = document.querySelector('.routed-source.pip img'); return image && image.naturalWidth > 0 })
+    await cameraPopup.close()
     assert.deepEqual(errors, [])
-    console.log('Browser smoke passed: KJV reference/quotation, preview/live, notes/history, mobile layout, instant verse/song filtering, multi-selection, browser routing, real image/video decoding and playback, scene compositing, grouped settings, custom-theme reload, and duplicate-free media relinking.')
+    await nativePdfSmoke(browser)
+    console.log('Browser smoke passed: KJV reference/quotation, preview/live, notes/history, mobile layout, instant verse/song filtering, multi-selection, browser routing, real image/video decoding and playback, scene compositing, grouped settings, custom-theme reload, duplicate-free media relinking, HTTP and file-origin PDF/PPTX import, diagnostics privacy, and fake-camera PiP frame routing.')
   } finally { await browser.close() }
 }
 

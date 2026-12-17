@@ -6,7 +6,7 @@ import { ensureBundledBible } from './bundledBible'
 
 export let db: Database.Database
 type CountRow = { c: number }
-const CURRENT_SCHEMA_VERSION = 7
+const CURRENT_SCHEMA_VERSION = 8
 
 function hasColumn(table: string, column: string): boolean {
   try {
@@ -139,6 +139,11 @@ export async function initDB(): Promise<void> {
       project_id INTEGER PRIMARY KEY,
       theme_json TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY(project_id) REFERENCES show_projects(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS show_project_automation (
+      project_id INTEGER PRIMARY KEY,
+      config_json TEXT NOT NULL DEFAULT '{}',
       FOREIGN KEY(project_id) REFERENCES show_projects(id) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS show_playlists (

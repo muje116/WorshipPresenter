@@ -1,5 +1,7 @@
 import React from 'react'
+import { buildDiagnostics } from '../../../shared/diagnostics'
 import { AppIcon } from './ui'
+import { OUTPUT_ROLES, outputRoleLabel, OutputRole } from '../../../shared/outputRoles'
 import { browserOutputs } from '../services/browserOutput'
 import { displayNativeSize, displayResolution } from '../../../shared/displays'
 import { AUDIO_BUSES, AudioBus, OutputAudioMix, presentationAssetUrl, OutputLook, OutputSlice, OutputSliceRect, StageDisplayLayout } from '../../../shared/presentation'
@@ -20,7 +22,7 @@ const LAYER_META: Record<string, { icon: string; label: string }> = {
   alerts: { icon: '!', label: 'alerts' }
 }
 
-export type OutputRole = 'primary' | 'extended' | 'stage' | 'key-fill'
+export type { OutputRole } from '../../../shared/outputRoles'
 export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean; displayId?: number | null; aspectRatio?: '16:9' | '4:3' | '21:9' | 'FREE'; overscanPercent?: number }
 
 type Look = OutputLook
@@ -240,6 +242,16 @@ export const SettingsWorkspace: React.FC<Props> = ({
     setShortcutError('')
   }
 
+  const exportDiagnostics = async () => {
+    try {
+      const input = { appVersion, platform: navigator.platform, workspace: 'settings', outputWindows: activeOutputWindows, outputConfigs, remote: remoteStatus, memory: (performance as any).memory }
+      const data = buildDiagnostics(input)
+      if (window.worship?.app?.exportDiagnostics) { const file = await window.worship.app.exportDiagnostics(input); if (file) onNotify('Diagnostics exported', 'The file excludes audio, transcripts, tokens and media paths.', 'success'); return }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = 'worship-presenter-diagnostics.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      onNotify('Diagnostics exported', 'The file excludes audio, transcripts, tokens and media paths.', 'success')
+    } catch (error) { onNotify('Diagnostics could not be exported', String(error), 'warn') }
+  }
+
   const handleCreateOutput = async (displayId?: number, fullScreen = false, requestedId?: number) => {
     const existing = requestedId ? activeOutputWindows.find((item) => Number(item.id) === requestedId) : activeOutputWindows.find((item) => displayId != null && Number(item.displayId) === displayId)
     if (existing) {
@@ -370,10 +382,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 onNotify('Output role changed', `Output ${output.id} is now ${role}`, 'info')
               }}
             >
-              <option value="primary">Primary</option>
-              <option value="extended">Extended</option>
-              <option value="stage">Stage</option>
-              <option value="key-fill">Alpha / Key Fill</option>
+              {OUTPUT_ROLES.map((role) => <option key={role} value={role}>{outputRoleLabel(role)}</option>)}
             </select>
             <label className="output-display-label"><span>Routing enabled <input type="checkbox" checked={output.active} onClick={(event) => event.stopPropagation()} onChange={(event) => onUpdateOutputConfig(output.id, { active: event.target.checked })} /></span></label><label className="output-display-label">Display<select className="input settings-select" value={output.displayId ?? ''} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); const value = event.target.value ? Number(event.target.value) : null; if (value != null && activeOutputWindows.some((item) => item.id === output.id)) void handleAssignOutput(output.id, value); else onUpdateOutputConfig(output.id, assignmentPatch(value)) }}><option value="">Automatic / current</option>{displays.map((display) => <option key={display.id} value={display.id}>{display.label}</option>)}</select></label>
             <div className="toolbar-inline settings-window-actions">
@@ -816,7 +825,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
 
       <section className="panel settings-stage-layout settings-card-group" id="settings-stage-layout" data-settings-section="stage-layout">
         <div className="panel-header"><h3>Stage Display Layout</h3><small>Output 3 · stage-only content</small></div>
-        <p className="settings-stage-description">Choose the information shown to musicians and operators. These fields are sent only to outputs assigned the Stage role.</p>
+        <p className="settings-stage-description">Choose the information shown to musicians and operators. These fields are sent only to Stage and Confidence outputs; audience, Stream and Lobby outputs never receive stage notes or messages.</p>
         <div className="settings-stage-toggles">
           {([
             ['showCurrent', 'Current lyrics / slide'], ['showChords', 'Song chords'], ['showNext', 'Next cue'], ['showNotes', 'Cue notes'],
@@ -1018,6 +1027,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
         <div className="panel-header">
           <h3>About WorshipPresenter</h3>
           <small>Application Information</small>
+          <button className="soft-button" onClick={() => { void exportDiagnostics() }}>Export diagnostics</button>
         </div>
         <div className="about-content">
           <div className="about-info-grid">
