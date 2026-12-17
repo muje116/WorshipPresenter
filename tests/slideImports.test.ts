@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import JSZip from 'jszip'
-import { importPowerPoint } from '../src/renderer/app/services/slideImports'
+import { importPdf, importPowerPoint, importSlides } from '../src/renderer/app/services/slideImports'
 
 const file = async (zip: JSZip, name = 'Service.pptx'): Promise<File> => {
   const data = await zip.generateAsync({ type: 'uint8array' })
@@ -46,4 +46,16 @@ test('still verifies CRCs after archive size validation', async () => {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
   for (let offset = 0; offset <= data.length - 46; offset++) if (view.getUint32(offset, true) === 0x02014b50) { const length = view.getUint16(offset + 28, true); const name = String.fromCharCode(...data.subarray(offset + 46, offset + 46 + length)); if (name === 'ppt/presentation.xml') { view.setUint32(offset + 16, view.getUint32(offset + 16, true) ^ 1, true); break } }
   await expect(importPowerPoint({ name: 'broken.pptx', size: data.byteLength, arrayBuffer: async () => data.buffer } as File)).rejects.toThrow('CRC32 mismatch')
+})
+
+
+test('enforces file and slide limits and reports legacy formats without reading them', async () => {
+  await expect(importPdf({ name: 'large.pdf', size: 50 * 1024 * 1024 + 1 } as File)).rejects.toThrow('50 MB')
+  await expect(importSlides({ name: 'legacy.ppt', size: 10 } as File)).rejects.toThrow('Legacy .ppt')
+  const zip = new JSZip()
+  const ids = Array.from({ length: 201 }, (_, index) => `<p:sldId id="${index + 1}" r:id="r1"/>`).join('')
+  zip.file('ppt/presentation.xml', `<p:presentation xmlns:p="urn:p" xmlns:r="urn:r"><p:sldIdLst>${ids}</p:sldIdLst></p:presentation>`)
+  zip.file('ppt/_rels/presentation.xml.rels', '<Relationships><Relationship Id="r1" Target="slides/slide1.xml"/></Relationships>')
+  zip.file('ppt/slides/slide1.xml', '<p:sld xmlns:p="urn:p"><p:cSld/></p:sld>')
+  await expect(importPowerPoint(await file(zip))).rejects.toThrow('200 slides')
 })

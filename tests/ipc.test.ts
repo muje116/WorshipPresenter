@@ -45,3 +45,31 @@ describe('IPC surface', () => {
     expect(await handler({ sender: { send: jest.fn() } }, { code: '../escape', url: 'https://example.invalid', format: 'thiago' })).toEqual({ error: 'Choose a Bible from the approved download catalog.' })
   })
 })
+
+test('standby clears cached native content and broadcasts a clean output state', () => {
+  const { broadcastState } = require('../src/main/sync') as typeof import('../src/main/sync')
+  setupIPC()
+  const setState = (ipcMain.on as jest.Mock).mock.calls.find(([name]) => name === 'output-set-state')?.[1]
+  const action = (ipcMain.on as jest.Mock).mock.calls.find(([name]) => name === 'output-action')?.[1]
+  expect(setState).toBeDefined(); expect(action).toBeDefined()
+  setState({ sender: { id: 101 } }, { outId: 5, state: { role: 'primary', slideTitle: 'Secret', scene: { title: 'Private' }, announcementText: 'Overlay', routedSource: { id: 'camera' } } })
+  ;(broadcastState as jest.Mock).mockClear()
+  action({ sender: { id: 101 } }, { action: 'STANDBY' })
+  expect(broadcastState).toHaveBeenCalledWith({ outId: 5, state: { slideTitle: 'Idle', mode: 'standby', role: 'primary' } })
+})
+
+test('global panic overrides are broadcast to remote outputs even without a native window', () => {
+  const { broadcastState } = require('../src/main/sync') as typeof import('../src/main/sync')
+  setupIPC()
+  const setState = (ipcMain.on as jest.Mock).mock.calls.find(([name]) => name === 'output-set-state')?.[1]
+  const action = (ipcMain.on as jest.Mock).mock.calls.find(([name]) => name === 'output-action')?.[1]
+  const base = { role: 'primary', slideTitle: 'Example', scene: { title: 'Example' } }
+  setState({ sender: { id: 101 } }, { outId: 6, state: base })
+  ;(broadcastState as jest.Mock).mockClear()
+  action({ sender: { id: 101 } }, { action: 'BLACK' })
+  expect(broadcastState).toHaveBeenCalledWith({ outId: 6, state: { ...base, mode: 'black' } })
+  action({ sender: { id: 101 } }, { action: 'LOGO' })
+  expect(broadcastState).toHaveBeenCalledWith({ outId: 6, state: { ...base, mode: 'logo', slideTitle: 'Church Logo' } })
+  action({ sender: { id: 101 } }, { action: 'CLEAR' })
+  expect(broadcastState).toHaveBeenCalledWith({ outId: 6, state: { ...base, mode: undefined } })
+})

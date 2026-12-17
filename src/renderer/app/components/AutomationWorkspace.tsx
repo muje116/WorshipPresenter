@@ -38,6 +38,7 @@ const ACTIONS = [
   { type: 'output.black', label: 'Black outputs' },
   { type: 'output.logo', label: 'Show logo' },
   { type: 'output.clear', label: 'Clear output override' },
+  { type: 'layer.visibility', label: 'Set scene layer visibility' },
   { type: 'media.play', label: 'Play output media' },
   { type: 'media.pause', label: 'Pause output media' },
   { type: 'media.stop', label: 'Stop output media' },
@@ -439,6 +440,7 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
                   </div>
               : action.type === 'dmx.send' ? <div className="automation-osc-fields"><input aria-label="DMX destination host" value={String(action.host ?? '127.0.0.1')} onChange={(event) => updateAction(index, { host: event.target.value })} /><input aria-label="DMX destination port" type="number" min={1} max={65535} value={String(action.port ?? 6454)} onChange={(event) => updateAction(index, { port: Number(event.target.value) })} /><input aria-label="DMX universe" type="number" min={0} max={32767} value={String(action.universe ?? 0)} onChange={(event) => updateAction(index, { universe: Number(event.target.value) })} /><input aria-label="DMX start channel" type="number" min={1} max={512} value={String(action.startChannel ?? 1)} onChange={(event) => updateAction(index, { startChannel: Number(event.target.value) })} /><input aria-label="DMX channel values" placeholder="255, 128, 0" value={Array.isArray(action.values) ? action.values.join(', ') : ''} onChange={(event) => updateAction(index, { values: event.target.value.split(',').filter((item) => item.trim()).map(Number) })} /></div>
               : action.type === 'midi.send' ? midiFields({ messageType: action.messageType as MidiOutputConfig['message']['messageType'] || 'note', channel: Number(action.channel ?? 1), number: Number(action.number ?? 60), value: Number(action.value ?? 127) }, (patch) => updateAction(index, patch), `Macro MIDI ${index + 1}`)
+              : action.type === 'layer.visibility' ? <div className="automation-osc-fields"><input aria-label="Macro layer name" placeholder="Layer name" value={String(action.layer || '')} onChange={(event) => updateAction(index, { layer: event.target.value })} /><select aria-label="Macro layer visibility" value={action.visible === false ? 'hide' : 'show'} onChange={(event) => updateAction(index, { visible: event.target.value === 'show' })}><option value="show">Show</option><option value="hide">Hide</option></select></div>
               : ['stage.message', 'timer.start', 'delay', 'media.seek'].includes(action.type)
                 ? <input value={String(action.value ?? (action.type === 'timer.start' ? 300 : action.type === 'delay' ? 250 : action.type === 'media.seek' ? 0 : ''))} placeholder={action.type === 'media.seek' ? 'Seconds' : 'Value'} onChange={(event) => setActions((current) => current.map((item, i) => i === index ? { ...item, value: event.target.value } : item))} />
                 : <span className="automation-action-summary">{describeAction(action, cues, macros)}</span>}

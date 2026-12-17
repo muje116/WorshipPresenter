@@ -5,6 +5,7 @@ import { DmxConfig } from './shared/dmx'
 import { MidiOutputConfig } from './shared/midiOutput'
 import { AutomationSchedule } from './shared/automationSchedule'
 import { RoutedSource, SourceFrame } from './shared/liveSources'
+import type { RemoteSelection } from './shared/remote'
 import type { VerseMatch } from './shared/scriptureMatching'
 import type { LiveNotesSession, LiveNotesSummary, SpeechEngineStatus, SpeechTranscription } from './shared/liveScripture'
 
@@ -18,6 +19,7 @@ type OutputAPI = {
     fadeToBlack: () => void
     logo: () => void
     clear: () => void
+    standby: () => void
     fullscreen: () => void
     media: (action: 'play' | 'pause' | 'stop' | 'seek' | 'mute' | 'unmute', seconds?: number) => Promise<{ outputCount: number }>
   }
@@ -145,6 +147,7 @@ type API = {
     enable: (args: { port?: number; lanEnabled?: boolean }) => Promise<any>
     disable: () => Promise<any>
     setProjectId: (projectId: number | null) => Promise<number | null>
+    setSelection: (selection: RemoteSelection) => Promise<void>
     onAction: (cb: (payload: { action: string; role: string }) => void) => () => void
   }
   speech: {
@@ -297,6 +300,7 @@ const api: API = {
       fadeToBlack: () => ipcRenderer.send('output-action', { action: 'FADE_TO_BLACK' }),
       logo: () => ipcRenderer.send('output-action', { action: 'LOGO' }),
       clear: () => ipcRenderer.send('output-action', { action: 'CLEAR' }),
+      standby: () => ipcRenderer.send('output-action', { action: 'STANDBY' }),
       fullscreen: () => ipcRenderer.send('output-action', { action: 'FULLSCREEN' }),
       media: (action, seconds) => ipcRenderer.invoke('outputs.mediaControl', { action, seconds })
     },
@@ -347,6 +351,7 @@ const api: API = {
     enable: (args) => ipcRenderer.invoke('remote.enable', args),
     disable: () => ipcRenderer.invoke('remote.disable'),
     setProjectId: (projectId) => ipcRenderer.invoke('remote.setProjectId', projectId),
+    setSelection: (selection) => ipcRenderer.invoke('remote.setSelection', selection),
     onAction: (cb) => {
       const listener = (_event: any, payload: any) => cb(payload)
       ipcRenderer.on('remote-action', listener)

@@ -43,3 +43,26 @@ test('source frames are sent only to the paired output and matching route', asyn
   expect(received.filter((item) => item.type === 'source-frame')).toHaveLength(1)
   monitor.close()
 })
+
+test('operator workspace and controls are isolated; monitor health excludes stage outputs', async () => {
+  const port = 9099, server = startSyncServer(port); await server.ready
+  const workspace = { projectId: 1, projectName: 'Service', activePlaylistId: 2, previewCueId: 3, liveCueId: 4, playlists: [{ id: 2, name: 'Main', cues: [{ id: 3, title: 'Song', type: 'song' }] }] }
+  server.setWorkspaceProvider(() => workspace)
+  server.setOutputHealthProvider(() => [{ id: 1, role: 'primary', health: { status: 'ready' } }, { id: 3, role: 'confidence', health: { status: 'ready' } }])
+  const operator = await connect(port), monitor = await connect(port), stage = await connect(port)
+  const operatorWorkspace = waitMessage(operator, 'workspace'), monitorHealth = waitMessage(monitor, 'health'), stageHealth = waitMessage(stage, 'health')
+  await pair(operator, 'operator', server.status().roleTokens.operator); await pair(monitor, 'monitor', server.status().roleTokens.monitor); await pair(stage, 'stage', server.status().roleTokens.stage)
+  expect((await operatorWorkspace).payload).toEqual(workspace)
+  expect((await monitorHealth).payload.map((item: any) => item.id)).toEqual([1])
+  expect((await stageHealth).payload.map((item: any) => item.id)).toEqual([3])
+  const monitorMessages: string[] = []; monitor.on('message', (data: Buffer) => monitorMessages.push(JSON.parse(data.toString()).type))
+  monitor.send(JSON.stringify({ type: 'workspace' })); await new Promise((resolve) => setTimeout(resolve, 20)); expect(monitorMessages).not.toContain('workspace')
+  const actions: string[] = []; server.on('remote-action', (payload) => actions.push(payload.action))
+  operator.send(JSON.stringify({ type: 'control', action: 'cue.select:3' })); operator.send(JSON.stringify({ type: 'control', action: 'playlist.select:2' }))
+  const denied = waitMessage(monitor, 'error'); monitor.send(JSON.stringify({ type: 'control', action: 'cue.live' })); expect((await denied).message).toMatch('read-only')
+  await new Promise((resolve) => setTimeout(resolve, 20)); expect(actions).toEqual(['cue.select:3', 'playlist.select:2'])
+  const response = await fetch(`http://127.0.0.1:${port}/api/v1/playlists`, { headers: { authorization: `Bearer ${server.status().roleTokens.operator}` } })
+  expect(response.status).toBe(200); expect((await response.json() as any).workspace).toEqual(workspace)
+  const deniedHttp = await fetch(`http://127.0.0.1:${port}/api/v1/playlists`, { headers: { authorization: `Bearer ${server.status().roleTokens.monitor}` } }); expect(deniedHttp.status).toBe(401)
+  operator.close(); monitor.close(); stage.close()
+})

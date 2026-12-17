@@ -1,13 +1,18 @@
 import React from 'react'
 import { AppIcon, Panel, SectionHeader, StatusBadge } from './ui'
 import { isStageOutputRole } from '../../../shared/outputRoles'
+import { ActionEditor } from './ActionEditor'
+import { ACTION_TRIGGERS, cueActionsForTrigger, normalizeCueActions } from '../../../shared/actions'
+import { ShowCue } from '../../../shared/presentation'
 import { sceneQuickEditTargets, defaultQuickEditTarget } from '../../../shared/sceneQuickEdit'
-import { addNetworkSource, getCameraInputs, getSourceSnapshot, listScreenSources, openScreenSource, registerLiveSource, routeLiveSource, stopLiveSource, subscribeSources } from '../services/liveSources'
+import { addGeneratedSource, addNetworkSource, getCameraInputs, getRoutedSource, getSourceSnapshot, listScreenSources, openScreenSource, registerLiveSource, routeLiveSource, stopLiveSource, subscribeSources } from '../services/liveSources'
 import { FitText, richTextToPlainText } from './RichText'
-import { PresentationBackground, SceneRenderer } from './OutputView'
+import { PresentationBackground, RoutedSourcePreview, SceneRenderer } from './OutputView'
 import { browserOutputs } from '../services/browserOutput'
+import { browserRecordingSupported, downloadBrowserRecording, startBrowserRecording, BrowserRecordingSession } from '../services/browserRecording'
 import { DEFAULT_PRODUCTION_OVERLAYS, DEFAULT_STAGE_LAYOUT, presentationAssetName, presentationMediaType, OutputLook, PresentationScene, ProductionOverlayState, StageDisplayLayout } from '../../../shared/presentation'
 import { VideoPreloadStatus } from '../services/videoPreloader'
+import { GeneratedSourcePreset, RoutedSource, SourceComposition } from '../../../shared/liveSources'
 
 declare const window: any
 
@@ -28,6 +33,7 @@ type StageTimer = { mode?: 'countdown' | 'elapsed'; label?: string; startedAt?: 
 type OutputMonitorState = {
   slideTitle?: string
   mode?: string
+  routedSource?: RoutedSource | null
   scene?: PresentationScene
   look?: OutputLook
   stageLayout?: StageDisplayLayout
@@ -102,6 +108,9 @@ type Props = {
   onPublishOverlay: (kind: keyof ProductionOverlayState, text: string) => void
   onClearProductionOverlays: () => void
   onQuickEdit: (text: string, targetKey?: string) => void
+  previewCue?: ShowCue | null
+  macros?: Array<{ id: number; name: string }>
+  onSaveCueActions?: (cueId: number, actions: Array<Record<string, unknown>>) => void
 }
 
 const OUTPUT_IDS = [1, 2, 3]
@@ -171,7 +180,13 @@ const CameraInputTile: React.FC<{ outputIds: number[] }> = ({ outputIds }) => {
   const [sourceId, setSourceId] = React.useState('')
   const [routeOutput, setRouteOutput] = React.useState(String(outputIds[0] || 1))
   const [routeLayout, setRouteLayout] = React.useState<'full' | 'pip'>('full')
+  const [composition, setComposition] = React.useState<SourceComposition>({ x: 70, y: 69, width: 28, height: 28, opacity: 100, z: 'above', fit: 'contain' })
   const [networkUrl, setNetworkUrl] = React.useState('')
+  const [generatorPreset, setGeneratorPreset] = React.useState<GeneratedSourcePreset>('gradient')
+  const [generatorColor, setGeneratorColor] = React.useState('#214f9a')
+  const [generatorSecondary, setGeneratorSecondary] = React.useState('#8b5cf6')
+  const [generatorAnimated, setGeneratorAnimated] = React.useState(false)
+  const [generatorSpeed, setGeneratorSpeed] = React.useState(8)
   const [screenId, setScreenId] = React.useState('')
   const [screens, setScreens] = React.useState<Array<{ id: string; name: string }>>([])
   React.useEffect(() => subscribeSources((next) => { setSources(next); setActiveInputs(getCameraInputs()) }), [])
@@ -280,10 +295,48 @@ const CameraInputTile: React.FC<{ outputIds: number[] }> = ({ outputIds }) => {
     <div className="source-routing-controls">
       <div><button className="soft-button" disabled={starting || !navigator.mediaDevices?.getDisplayMedia && !(window.worship?.sources?.listScreens)} onClick={async () => { try { const source = await openScreenSource(screenId || undefined); setSourceId(source.id); setError('') } catch (error) { setError(String(error)) } }}>Share screen / window</button>{screens.length > 0 && <select aria-label="Screen to share" value={screenId} onChange={(event) => setScreenId(event.target.value)}><option value="">First available</option>{screens.map((screen) => <option key={screen.id} value={screen.id}>{screen.name}</option>)}</select>}</div>
       <div><input aria-label="Network media URL" placeholder="https://example.com/live.mp4" value={networkUrl} onChange={(event) => setNetworkUrl(event.target.value)} /><button className="soft-button" disabled={!networkUrl.trim()} onClick={() => { try { const source = addNetworkSource('Network media', networkUrl); setSourceId(source.id); setNetworkUrl(''); setError('') } catch (error) { setError(String(error)) } }}>Add network source</button></div>
-      <div><select aria-label="Source to route" value={sourceId} onChange={(event) => setSourceId(event.target.value)}><option value="">Select source</option>{sources.sources.map((source) => <option key={source.id} value={source.id}>{source.label} · {source.kind}</option>)}</select><select aria-label="Route to output" value={routeOutput} onChange={(event) => setRouteOutput(event.target.value)}>{outputIds.map((id) => <option key={id} value={id}>Output {id}</option>)}</select><select aria-label="Source layout" value={routeLayout} onChange={(event) => setRouteLayout(event.target.value as 'full' | 'pip')}><option value="full">Full frame</option><option value="pip">Picture in picture</option></select><button className="soft-button" disabled={!sourceId} onClick={() => { try { routeLiveSource(Number(routeOutput), sourceId, routeLayout); setError('') } catch (error) { setError(String(error)) } }}>Route source</button><button className="text-button danger" disabled={!sources.routes[Number(routeOutput)]} onClick={() => routeLiveSource(Number(routeOutput), null)}>Clear route</button></div>
+      <div><select aria-label="Generated visual" value={generatorPreset} onChange={(event) => setGeneratorPreset(event.target.value as GeneratedSourcePreset)}><option value="color">Solid color</option><option value="gradient">Gradient</option><option value="bars">Color bars</option><option value="grid">Grid</option></select><input type="color" aria-label="Generated primary color" value={generatorColor} onChange={(event) => setGeneratorColor(event.target.value)} /><input type="color" aria-label="Generated secondary color" value={generatorSecondary} onChange={(event) => setGeneratorSecondary(event.target.value)} /><label><input type="checkbox" aria-label="Animate generated source" checked={generatorAnimated} onChange={(event) => setGeneratorAnimated(event.target.checked)} /> Animate</label>{generatorAnimated && <input type="number" min={1} max={60} aria-label="Generated animation seconds" value={generatorSpeed} onChange={(event) => setGeneratorSpeed(Number(event.target.value))} />}<button className="soft-button" onClick={() => { const source = addGeneratedSource(generatorPreset, generatorColor, generatorSecondary, generatorAnimated, generatorSpeed); setSourceId(source.id); setError('') }}>Add generated visual</button></div>
+      <div><select aria-label="Source to route" value={sourceId} onChange={(event) => setSourceId(event.target.value)}><option value="">Select source</option>{sources.sources.map((source) => <option key={source.id} value={source.id}>{source.label} · {source.kind}</option>)}</select><select aria-label="Route to output" value={routeOutput} onChange={(event) => setRouteOutput(event.target.value)}>{outputIds.map((id) => <option key={id} value={id}>Output {id}</option>)}</select><select aria-label="Source layout" value={routeLayout} onChange={(event) => setRouteLayout(event.target.value as 'full' | 'pip')}><option value="full">Full frame</option><option value="pip">Picture in picture</option></select><button className="soft-button" disabled={!sourceId} onClick={() => { try { routeLiveSource(Number(routeOutput), sourceId, routeLayout, composition); setError('') } catch (error) { setError(String(error)) } }}>Route source</button><button className="text-button danger" disabled={!sources.routes[Number(routeOutput)]} onClick={() => routeLiveSource(Number(routeOutput), null)}>Clear route</button></div>
+      <div><label>Layer <select aria-label="Source layer" value={composition.z || 'above'} onChange={(event) => setComposition((current) => ({ ...current, z: event.target.value as 'above' | 'behind' }))}><option value="above">Above slide</option><option value="behind">Behind slide graphics</option></select></label><label>Fit <select aria-label="Source fit" value={composition.fit || 'contain'} onChange={(event) => setComposition((current) => ({ ...current, fit: event.target.value as 'contain' | 'cover' }))}><option value="contain">Contain</option><option value="cover">Cover</option></select></label><label>Opacity <input aria-label="Source opacity" type="number" min={0} max={100} value={composition.opacity ?? 100} onChange={(event) => setComposition((current) => ({ ...current, opacity: Number(event.target.value) }))} /></label></div>
+      {routeLayout === 'pip' && <div><label>Position <select aria-label="Source position" onChange={(event) => { const width = composition.width ?? 28, height = composition.height ?? 28; const [x, y] = event.target.value === 'top-left' ? [2, 3] : event.target.value === 'top-right' ? [98 - width, 3] : event.target.value === 'bottom-left' ? [2, 97 - height] : [98 - width, 97 - height]; setComposition((current) => ({ ...current, x, y })) }} defaultValue="bottom-right"><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option><option value="top-right">Top right</option><option value="top-left">Top left</option></select></label><label>Width % <input aria-label="Source width" type="number" min={5} max={100} value={composition.width ?? 28} onChange={(event) => setComposition((current) => ({ ...current, width: Number(event.target.value) }))} /></label><label>Height % <input aria-label="Source height" type="number" min={5} max={100} value={composition.height ?? 28} onChange={(event) => setComposition((current) => ({ ...current, height: Number(event.target.value) }))} /></label></div>}
       <small>{Object.entries(sources.routes).map(([id, source]) => `Output ${id}: ${sources.sources.find((item) => item.id === source)?.label || source}`).join(' · ') || 'No sources routed.'}</small>
     </div>
   </div>
+}
+
+export const BrowserRecordingPanel: React.FC<{ outputIds: number[] }> = ({ outputIds }) => {
+  const [outputId, setOutputId] = React.useState(outputIds[0] || 1)
+  const [session, setSession] = React.useState<BrowserRecordingSession | null>(null)
+  const [status, setStatus] = React.useState('Silent WebM/MP4 recording; choose the matching output tab in the browser prompt.')
+  const [busy, setBusy] = React.useState(false)
+  const [elapsed, setElapsed] = React.useState(0)
+  const active = React.useRef<BrowserRecordingSession | null>(null)
+  const started = React.useRef(0)
+  const stopped = React.useRef(false)
+  React.useEffect(() => () => { active.current?.cancel() }, [])
+  React.useEffect(() => { if (!session) return; const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - started.current) / 1000)), 1000); return () => window.clearInterval(timer) }, [session])
+  const finish = (blob: Blob, reason: string) => {
+    if (stopped.current) return
+    stopped.current = true
+    if (blob.size) { try { downloadBrowserRecording(blob, active.current?.outputId || outputId); setStatus(`Recording saved · ${Math.round(blob.size / 1024)} KB${reason === 'stopped' ? '' : ` · ${reason}`}`) } catch (error) { setStatus(String(error)) } }
+    else setStatus('No recording data was captured.')
+    active.current = null; setSession(null)
+  }
+  const start = async () => {
+    setBusy(true); setStatus('Choose the matching output tab in the browser sharing prompt.')
+    try {
+      const estimate = await navigator.storage?.estimate?.().catch(() => undefined)
+      if (estimate && typeof estimate.quota === 'number' && typeof estimate.usage === 'number' && estimate.quota - estimate.usage < 500 * 1024 * 1024) setStatus('Low browser storage: recordings may be limited; select a short capture.')
+      const next = await startBrowserRecording(outputId)
+      stopped.current = false; started.current = Date.now(); active.current = next; setElapsed(0); setSession(next)
+      next.onEnded(finish)
+      next.onError((error) => setStatus(`Recording error: ${error.message}`))
+      setStatus(`Recording output ${outputId} · share the tab named WorshipPresenter · Output ${outputId}`)
+    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+  const stop = async () => { const current = active.current; if (!current) return; setBusy(true); try { finish(await current.stop(), 'stopped') } finally { setBusy(false) } }
+  return <div className="output-tile browser-recording-tile"><div className="output-tile-heading"><strong>Browser recording</strong><span className={`output-tile-status ${session ? 'warning' : 'offline'}`}><span className={`connected-dot ${session ? 'warning' : 'offline'}`} />{session ? `REC · ${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}` : 'Stopped'}</span></div><div className="browser-recording-content"><p>Choose the output tab named <strong>WorshipPresenter · Output {outputId}</strong>. Audio is not captured. Recordings stop at 60 minutes or 500 MB.</p><div className="toolbar-inline"><select aria-label="Output to record" value={outputId} disabled={Boolean(session) || busy} onChange={(event) => setOutputId(Number(event.target.value))}>{outputIds.map((id) => <option key={id} value={id}>Output {id}</option>)}</select><button className="soft-button" onClick={() => { void start() }} disabled={Boolean(session) || busy || !browserRecordingSupported()}>Record output</button><button className="soft-button danger" onClick={() => { void stop() }} disabled={!session || busy}>Stop &amp; download</button></div><small role="status" aria-live="polite">{status}</small></div></div>
 }
 
 export const ConsoleWorkspace: React.FC<Props> = ({
@@ -328,8 +381,13 @@ export const ConsoleWorkspace: React.FC<Props> = ({
   onPublishOverlay,
   onClearProductionOverlays,
   onQuickEdit,
+  previewCue,
+  macros = [],
+  onSaveCueActions,
 }) => {
   const [outputWindowList, setOutputWindowList] = React.useState(activeOutputWindows)
+  const [, setSourceRoutes] = React.useState(getSourceSnapshot)
+  React.useEffect(() => subscribeSources(setSourceRoutes), [])
   const [healthNow, setHealthNow] = React.useState(Date.now())
   const [consoleTab, setConsoleTab] = React.useState<'preview' | 'live' | 'stage'>('live')
   const liveStartedAtRef = React.useRef<number | null>(null)
@@ -461,6 +519,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
           </div>
           <span className="schedule-count">{schedule.length} items</span>
         </div>
+        {previewCue && onSaveCueActions && <details className="cue-actions-panel"><summary>Cue actions · {previewCue.title}</summary><p>Actions run when this cue is previewed, goes live, or is replaced. Select a cue in the service order to edit it.</p>{ACTION_TRIGGERS.map((trigger) => <ActionEditor key={trigger} label={trigger === 'live' ? 'Cue on live' : trigger === 'preview' ? 'Cue on preview' : 'Cue on end'} value={cueActionsForTrigger(previewCue.actions, trigger)} macros={macros} layers={previewScene?.layers.map((layer) => layer.name)} onChange={(actions) => onSaveCueActions(previewCue.id, [...normalizeCueActions(previewCue.actions).filter((action) => (action.trigger || 'live') !== trigger), ...actions.map((action) => ({ ...action, trigger }))])} />)}</details>}
         <div className="schedule-list">
           {schedule.length ? schedule.map((item, index) => (
             <div
@@ -707,6 +766,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
           <div className="output-preview-grid">
             {[...new Set([...OUTPUT_IDS, ...outputConfigs.map((item) => item.id), ...activeOutputWindows.map((item) => item.id)])].sort((a, b) => a - b).map((id) => {
               const state = outputStates[id] || {}
+              const routedSource = getRoutedSource(id) || state.routedSource
               const outputConfig = outputConfigs.find((output) => output.id === id)
               const outputWindow = outputWindowList.find((output) => output.id === id)
               const connected = Boolean(outputWindow)
@@ -733,9 +793,10 @@ export const ConsoleWorkspace: React.FC<Props> = ({
                   <div className="output-tile-scene">
                     {isStageOutput
                       ? <StageOutputTile state={state} />
-                      : state.scene ? <SceneRenderer scene={state.scene} mode={state.mode} look={state.look || looks[id]} /> : <span>{label}</span>}
+                      : state.scene ? <SceneRenderer scene={state.scene} mode={state.mode} look={state.look || looks[id]} sourceBehind={routedSource?.composition?.z === 'behind'} /> : <span style={routedSource?.composition?.z === 'behind' ? { zIndex: 2 } : undefined}>{label}</span>}
+                    {routedSource && !isStageOutput && state.mode !== 'black' && state.mode !== 'logo' && <RoutedSourcePreview source={routedSource} outputId={id} />}
                   </div>
-                  <small className="output-tile-meta">{outputConfig?.resolution || '1920x1080'} · {formatType(outputConfig?.role || 'extended')}</small>
+                  <small className="output-tile-meta">{outputConfig?.resolution || '1920x1080'} · {formatType(outputConfig?.role || 'extended')}{routedSource ? ` · ${routedSource.label}` : ''}</small>
                   <small className="output-tile-health-meta" title={outputWindow?.health?.lastError || undefined}>{connected ? `${stateSyncLabel} · ${performanceLabel}` : 'Output window is closed'}</small>
                   <div className="toolbar-inline output-tile-actions">
                     <button className={`soft-button output-lock-button ${isLocked ? 'locked' : ''}`} aria-pressed={isLocked} onClick={() => onToggleOutputLock(id)}>{isLocked ? 'Unlock' : 'Lock'}</button>
@@ -746,6 +807,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
               )
             })}
             <CameraInputTile outputIds={[...new Set([...OUTPUT_IDS, ...outputConfigs.map((item) => item.id), ...activeOutputWindows.map((item) => item.id)])].sort((a, b) => a - b)} />
+            {!window.worship && <BrowserRecordingPanel outputIds={[...new Set([...OUTPUT_IDS, ...outputConfigs.map((item) => item.id), ...activeOutputWindows.map((item) => item.id)])].sort((a, b) => a - b)} />}
           </div>
         </Panel>
       </section>

@@ -1,3 +1,4 @@
+import { standbyOutputState } from '../../../shared/outputState'
 type StatePayload = { outputId: number; state: any; sentAt?: number }
 type ActionPayload = { action: string; outputId?: number; seconds?: number }
 const CHANNEL = 'worship-presenter-local-outputs'
@@ -31,9 +32,9 @@ export const browserOutputs = {
   ready(outputId: number) { connection()?.postMessage({ type: 'ready', outputId }) },
   action(action: string, outputId?: number, seconds?: number) {
     const payload = { action, outputId, ...(seconds != null ? { seconds } : {}) }
-    if (['BLACK', 'FADE_TO_BLACK', 'LOGO', 'CLEAR'].includes(action)) {
-      const ids = outputId ? [outputId] : this.list().map((item) => item.id)
-      ids.forEach((id) => { const current = this.getState(id)?.state || { slideTitle: 'Idle' }; const mode = action === 'CLEAR' ? undefined : action === 'FADE_TO_BLACK' ? 'fade-to-black' : action === 'LOGO' ? 'logo' : 'black'; this.setState(id, { ...current, mode }) })
+    if (['BLACK', 'FADE_TO_BLACK', 'LOGO', 'CLEAR', 'STANDBY'].includes(action)) {
+      const ids = outputId ? [outputId] : [...new Set([...this.list().map((item) => item.id), ...states.keys(), 1, 2, 3])]
+      ids.forEach((id) => { const current = this.getState(id)?.state || { slideTitle: 'Idle' }; if (action === 'STANDBY') { this.setState(id, standbyOutputState(current, id === 3 ? 'stage' : 'primary')); return } const mode = action === 'CLEAR' ? undefined : action === 'FADE_TO_BLACK' ? 'fade-to-black' : action === 'LOGO' ? 'logo' : 'black'; this.setState(id, { ...current, mode }) })
     }
     actionListeners.forEach((listener) => listener(payload)); connection()?.postMessage({ type: 'action', payload })
   },

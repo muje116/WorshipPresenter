@@ -22,14 +22,17 @@ import path from 'path'
 import { mediaFileInfo } from './mediaPaths'
 import { displayNativeSize } from '../shared/displays'
 import { normalizeOutputRole, isStageOutputRole } from '../shared/outputRoles'
-import { normalizeNetworkSource, RoutedSource, validSourceFrame } from '../shared/liveSources'
+import { standbyOutputState } from '../shared/outputState'
+import { normalizeNetworkSource, normalizeSourceComposition, normalizeGeneratedSource, RoutedSource, validSourceFrame } from '../shared/liveSources'
 import fs from 'fs'
+import { EMPTY_REMOTE_WORKSPACE, RemoteSelection, remoteWorkspace } from '../shared/remote'
 import https from 'https'
 
 let outputWindows: BrowserWindow[] = []
 let operatorWindow: BrowserWindow | null = null
 let ipcRegistered = false
 let activeRemoteProjectId: number | null = null
+let remoteSelection: RemoteSelection = {}
 const outputStateCache = new Map<number, any>()
 const lockedOutputIds = new Set<number>()
 const sourceFrames = new Map<number, { at: number; frame: unknown }>()
@@ -220,7 +223,19 @@ export function setupIPC() {
   ipcMain.handle('remote.setProjectId', async (_ev, projectId: number | null) => {
     const id = Number(projectId)
     activeRemoteProjectId = Number.isSafeInteger(id) && id > 0 ? id : null
+    remoteSelection = {}
+    SyncServer.instance?.broadcastWorkspace()
     return activeRemoteProjectId
+  })
+
+  ipcMain.handle('remote.setSelection', async (event, selection: RemoteSelection) => {
+    assertOperatorSender(event)
+    const valid = (value: unknown) => value === null ? null : Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : undefined
+    const patch = selection && typeof selection === 'object' ? selection : {}
+    const next = { ...remoteSelection }
+    for (const key of ['activePlaylistId', 'previewCueId', 'liveCueId'] as const) if (Object.prototype.hasOwnProperty.call(patch, key)) { const value = valid(patch[key]); if (value !== undefined) next[key] = value }
+    remoteSelection = next
+    SyncServer.instance?.broadcastWorkspace()
   })
 
   ipcMain.handle('remote.enable', async (_ev, args: { port?: number; lanEnabled?: boolean }) => {
@@ -228,6 +243,10 @@ export function setupIPC() {
     if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Remote port must be between 1024 and 65535.')
     const remote = startSyncServer(port, Boolean(args?.lanEnabled))
     await remote.ready
+    remote.setWorkspaceProvider(() => {
+      if (activeRemoteProjectId == null) return EMPTY_REMOTE_WORKSPACE
+      try { const workspace = getProjectWorkspace(activeRemoteProjectId); return remoteWorkspace(activeRemoteProjectId, workspace.project.name, workspace.playlists, remoteSelection) } catch { return EMPTY_REMOTE_WORKSPACE }
+    })
     remote.setMacroListProvider(() => (activeRemoteProjectId == null ? [] : listProjectMacros(activeRemoteProjectId)).map((macro) => ({
       id: macro.id, projectId: macro.projectId, name: macro.name, actionCount: macro.actions.length,
     })))
@@ -975,14 +994,14 @@ export function setupIPC() {
     trackSharedEdit('Delete media asset', () => db.prepare('DELETE FROM media_assets WHERE id = ?').run(args.id), ['media_assets'])
   })
 
-  // Output control: BLACK/LOGO/CLEAR
+  // Output control: BLACK/LOGO/CLEAR/STANDBY
   ipcMain.on('output-action', (_ev, payload: { action: string }) => {
     const action = payload.action
-    if (action === 'CLEAR' || action === 'BLACK' || action === 'LOGO' || action === 'FADE_TO_BLACK') {
+    if (action === 'CLEAR' || action === 'STANDBY' || action === 'BLACK' || action === 'LOGO' || action === 'FADE_TO_BLACK') {
       if (outputFadeTimer) clearTimeout(outputFadeTimer)
       outputFadeTimer = null
     }
-    if (action === 'CLEAR') overrideAction = null
+    if (action === 'CLEAR' || action === 'STANDBY') overrideAction = null
     else if (action === 'BLACK' || action === 'FADE_TO_BLACK') overrideAction = 'BLACK'
     else if (action === 'LOGO') overrideAction = 'LOGO'
     for (const w of outputWindows) {
@@ -995,26 +1014,47 @@ export function setupIPC() {
       }
     }
 
-    if (action === 'BLACK' || action === 'LOGO' || action === 'CLEAR') {
-      getOutputWindows().forEach((w, outId) => {
-        if (w.isDestroyed()) return
+    const fallbackRole = (outId: number) => normalizeOutputRole(getOutputConfigs().find((item) => item.id === outId)?.role, outId === 3 ? 'stage' : 'primary')
+    if (action === 'STANDBY') {
+      latestAudienceState = null
+      sourceFrames.clear()
+      const outputIds = new Set([...outputStateCache.keys(), ...getOutputWindows().keys()])
+      for (const outId of outputIds) {
+        const previous = outputStateCache.get(outId) || {}
+        const state = standbyOutputState(previous, fallbackRole(outId))
+        outputStateCache.set(outId, state)
         markOutputStateSent(outId)
-        const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle' }
+        sendOscOutputFeedback(outId, state)
+        emitOutputState(outId, getOutputWindows().get(outId), state)
+        try { broadcastState({ outId, state }) } catch { /* remote not running */ }
+      }
+    }
+
+    if (action === 'BLACK' || action === 'LOGO' || action === 'CLEAR') {
+      const outputIds = new Set([...outputStateCache.keys(), ...getOutputWindows().keys()])
+      outputIds.forEach((outId) => {
+        const target = getOutputWindows().get(outId)
+        if (target?.isDestroyed()) return
+        markOutputStateSent(outId)
+        const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle', role: fallbackRole(outId) }
         const state = action === 'BLACK'
           ? { ...baseState, mode: 'black' }
           : action === 'LOGO'
             ? { ...baseState, mode: 'logo', slideTitle: 'Church Logo' }
             : { ...baseState, mode: undefined }
         sendOscOutputFeedback(outId, state)
-        emitOutputState(outId, w, state)
+        emitOutputState(outId, target, state)
+        try { broadcastState({ outId, state }) } catch { /* remote not running */ }
       })
     }
 
     if (action === 'FADE_TO_BLACK') {
-      getOutputWindows().forEach((output, outId) => {
-        if (output.isDestroyed()) return
+      const outputIds = new Set([...outputStateCache.keys(), ...getOutputWindows().keys()])
+      outputIds.forEach((outId) => {
+        const output = getOutputWindows().get(outId)
+        if (output?.isDestroyed()) return
         markOutputStateSent(outId)
-        const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle' }
+        const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle', role: fallbackRole(outId) }
         const state = { ...baseState, mode: 'fade-to-black' }
         sendOscOutputFeedback(outId, state)
         emitOutputState(outId, output, state)
@@ -1027,10 +1067,11 @@ export function setupIPC() {
       outputFadeTimer = setTimeout(() => {
         outputFadeTimer = null
         if (overrideAction !== 'BLACK') return
-        getOutputWindows().forEach((output, outId) => {
-          if (output.isDestroyed()) return
+        outputIds.forEach((outId) => {
+          const output = getOutputWindows().get(outId)
+          if (output?.isDestroyed()) return
           markOutputStateSent(outId)
-          const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle' }
+          const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle', role: fallbackRole(outId) }
           const state = { ...baseState, mode: 'black' }
           sendOscOutputFeedback(outId, state)
           emitOutputState(outId, output, state)
@@ -1160,9 +1201,11 @@ export function setupIPC() {
     if (!operatorWindow || operatorWindow.isDestroyed() || event.sender !== operatorWindow.webContents) return
     const outId = Number(payload?.outId), source = payload?.source
     if (!Number.isSafeInteger(outId) || outId < 1 || outId > 64) return
-    if (source !== null && (!source || !['camera', 'screen', 'network'].includes(source.kind) || !source.id || source.id.length > 200 || typeof source.label !== 'string')) return
+    if (source !== null && (!source || !['camera', 'screen', 'network', 'generated'].includes(source.kind) || !source.id || source.id.length > 200 || typeof source.label !== 'string')) return
     if (source?.kind === 'network') { try { source.url = normalizeNetworkSource(source.url) } catch { return } }
+    if (source?.kind === 'generated') { const generator = normalizeGeneratedSource(source.generator); if (!generator) return; source.generator = generator }
     if (source && source.layout !== 'pip') source.layout = 'full'
+    if (source) { const composition = normalizeSourceComposition(source.composition); if (composition) source.composition = composition; else delete source.composition }
     const config = getOutputConfigs().find((item) => item.id === outId)
     const previous = outputStateCache.get(outId)
     const state = { ...(previous || { slideTitle: 'Idle', role: normalizeOutputRole(config?.role, outId === 3 ? 'stage' : 'primary') }), routedSource: source }

@@ -1,3 +1,4 @@
+import { normalizeCueActions } from '../shared/actions'
 import { db } from './db'
 import { AutomationSchedule, EMPTY_AUTOMATION_SCHEDULE, normalizeAutomationSchedule } from '../shared/automationSchedule'
 import { normalizeDmxConfig } from '../shared/dmx'
@@ -163,7 +164,10 @@ export function updateCue(args: {
   }
   if (args.notes !== undefined) { updates.push('notes = ?'); params.push(String(args.notes).slice(0, 4000)) }
   if (args.transition !== undefined) { updates.push('transition_json = ?'); params.push(args.transition === null ? null : JSON.stringify(args.transition)) }
-  if (args.actions !== undefined) { updates.push('actions_json = ?'); params.push(JSON.stringify(args.actions)) }
+  if (args.actions !== undefined) {
+    if (!Array.isArray(args.actions) || args.actions.length > 1000) throw new Error('Cue actions must be an array with at most 1000 entries.')
+    updates.push('actions_json = ?'); params.push(JSON.stringify(normalizeCueActions(args.actions)))
+  }
   if (!updates.length) return
   params.push(args.id)
   db.prepare(`UPDATE show_cues SET ${updates.join(', ')} WHERE id = ?`).run(...params)

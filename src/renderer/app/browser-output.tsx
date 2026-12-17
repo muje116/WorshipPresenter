@@ -72,9 +72,7 @@ const BrowserOutputApp: React.FC = () => {
 
   React.useEffect(() => () => socketRef.current?.close(), [])
 
-  const connect = (event: React.FormEvent) => {
-    event.preventDefault()
-    const pairingToken = token.trim()
+  const connectWithToken = (pairingToken: string) => {
     if (!pairingToken) {
       setConnectionError('Enter a pairing token.')
       return
@@ -121,6 +119,20 @@ const BrowserOutputApp: React.FC = () => {
       setConnectionState('Disconnected from the operator.')
     }
   }
+
+  const connect = (event: React.FormEvent) => { event.preventDefault(); connectWithToken(token.trim()) }
+  const pairFromParent = React.useRef(connectWithToken)
+  pairFromParent.current = connectWithToken
+  React.useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.source !== window.parent || window.parent === window || event.data?.type !== 'worship-pair' || event.data.role !== 'monitor' || Number(event.data.outputId) !== outputId || typeof event.data.token !== 'string') return
+      if (socketRef.current?.readyState === WebSocket.OPEN || socketRef.current?.readyState === WebSocket.CONNECTING) return
+      setRole('monitor'); setToken(event.data.token); pairFromParent.current(event.data.token)
+    }
+    window.addEventListener('message', receive)
+    if (window.parent !== window) window.parent.postMessage({ type: 'worship-pair-ready', outputId }, window.location.origin)
+    return () => window.removeEventListener('message', receive)
+  }, [outputId])
 
   if (connectedRole) {
     return <div className="browser-output-root"><OutputView outId={outputId} /></div>

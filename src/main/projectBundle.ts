@@ -4,6 +4,7 @@ import { localMediaPath } from './mediaPaths'
 import { randomUUID } from 'crypto'
 import { db } from './db'
 import { assertPresentationScene } from '../shared/presentation'
+import { ACTION_TRIGGERS, normalizeTriggerActions } from '../shared/actions'
 import { AutomationSchedule, normalizeAutomationSchedule } from '../shared/automationSchedule'
 import {
   createCue,
@@ -315,6 +316,7 @@ export function exportProjectBundle(projectId: number, parentDirectory: string):
   fs.mkdirSync(assetsDirectory)
 
   const pathMap = new Map<string, string>()
+  const missingPaths = new Set<string>()
   const usedNames = new Set<string>()
   const mediaManifest: BundlePayload['mediaManifest'] = []
   const copyFileReference = (rawPath: string): string => {
@@ -323,7 +325,7 @@ export function exportProjectBundle(projectId: number, parentDirectory: string):
     let stat: fs.Stats | null = null
     try { stat = fs.statSync(absolute) } catch { /* collect missing references for repair */ }
     if (!stat?.isFile()) {
-      if (path.isAbsolute(absolute)) mediaManifest.push({ source: rawPath, bundlePath: null, missing: true })
+      if (path.isAbsolute(absolute) && !missingPaths.has(rawPath)) { missingPaths.add(rawPath); mediaManifest.push({ source: rawPath, bundlePath: null, missing: true }) }
       return rawPath
     }
     const existing = pathMap.get(rawPath)
@@ -468,14 +470,30 @@ export function importProjectBundle(bundleDirectory: string): { id: number; name
     }
   })
 
+  const macroIds = new Map<number, number>()
+  for (const macro of payload.macros) {
+    const importedMacro = saveProjectMacro({ projectId: created.id, name: macro.name, actions: [] })
+    macroIds.set(macro.id, importedMacro.id)
+  }
+  const remapControlAction = (action: Record<string, unknown>) => {
+    if (action.type === 'cue.select') return { ...action, value: cueIds.get(Number(action.value)) }
+    if (action.type === 'macro.run') return { ...action, value: macroIds.get(Number(action.value)) }
+    return action
+  }
+  const remapSlideActions = (scene: ReturnType<typeof getPresentationScene>) => {
+    const slideActions = scene.metadata?.slideActions
+    if (!slideActions || typeof slideActions !== 'object' || Array.isArray(slideActions)) return scene
+    return { ...scene, metadata: { ...scene.metadata, slideActions: Object.fromEntries(ACTION_TRIGGERS.map((trigger) => [trigger, normalizeTriggerActions((slideActions as Record<string, unknown>)[trigger]).map(remapControlAction)])) } }
+  }
+
   for (const scene of payload.scenes) {
     const cueId = scene.cueId == null ? null : cueIds.get(scene.cueId) ?? null
-    const importedScene = savePresentationScene({ ...remapSongContent(scene), id: undefined, projectId: created.id, cueId })
+    const importedScene = savePresentationScene(remapSlideActions({ ...remapSongContent(scene), id: undefined, projectId: created.id, cueId }))
     if (scene.id != null && importedScene.id != null) sceneIds.set(scene.id, importedScene.id)
   }
 
   for (const template of payload.templates) {
-    const importedTemplate = savePresentationTemplate(created.id, template.name, { ...remapSongContent(template.scene), id: undefined, projectId: created.id, cueId: null })
+    const importedTemplate = savePresentationTemplate(created.id, template.name, remapSlideActions({ ...remapSongContent(template.scene), id: undefined, projectId: created.id, cueId: null }))
     templateIds.set(template.id, importedTemplate.id)
   }
   for (const scene of payload.scenes) {
@@ -490,16 +508,6 @@ export function importProjectBundle(bundleDirectory: string): { id: number; name
     if (importedTemplateId == null) delete metadata.templateId
     else metadata.templateId = importedTemplateId
     savePresentationScene({ ...importedScene, metadata })
-  }
-  const macroIds = new Map<number, number>()
-  for (const macro of payload.macros) {
-    const importedMacro = saveProjectMacro({ projectId: created.id, name: macro.name, actions: [] })
-    macroIds.set(macro.id, importedMacro.id)
-  }
-  const remapControlAction = (action: Record<string, unknown>) => {
-    if (action.type === 'cue.select') return { ...action, value: cueIds.get(Number(action.value)) }
-    if (action.type === 'macro.run') return { ...action, value: macroIds.get(Number(action.value)) }
-    return action
   }
   for (const macro of payload.macros) {
     saveProjectMacro({

@@ -1,4 +1,4 @@
-import { normalizeNetworkSource, RoutedSource, SourceFrame, validSourceFrame } from '../../../shared/liveSources'
+import { normalizeNetworkSource, normalizeSourceComposition, normalizeGeneratedSource, GeneratedSourcePreset, RoutedSource, SourceComposition, SourceFrame, validSourceFrame } from '../../../shared/liveSources'
 import { browserOutputs } from './browserOutput'
 
 type LiveInput = RoutedSource & { stream?: MediaStream; video?: HTMLVideoElement; canvas?: HTMLCanvasElement }
@@ -6,6 +6,7 @@ type Snapshot = { sources: RoutedSource[]; routes: Record<number, string | null>
 const inputs = new Map<string, LiveInput>()
 const routes = new Map<number, string>()
 const layouts = new Map<number, 'full' | 'pip'>()
+const compositions = new Map<number, SourceComposition>()
 const listeners = new Set<(snapshot: Snapshot) => void>()
 const frameListeners = new Set<(frame: SourceFrame) => void>()
 const latest = new Map<number, SourceFrame>()
@@ -63,7 +64,7 @@ export function unregisterLiveSource(id: string): void {
   const input = inputs.get(id)
   if (input?.video) { input.video.pause(); input.video.srcObject = null }
   inputs.delete(id)
-  for (const [outputId, sourceId] of routes) if (sourceId === id) { routes.delete(outputId); layouts.delete(outputId); latest.delete(outputId); sendRoute(outputId, null) }
+  for (const [outputId, sourceId] of routes) if (sourceId === id) { routes.delete(outputId); layouts.delete(outputId); compositions.delete(outputId); latest.delete(outputId); sendRoute(outputId, null) }
   stopTimerIfIdle(); publish()
 }
 
@@ -72,18 +73,27 @@ function sendRoute(outputId: number, source: RoutedSource | null): void {
   else { const current = browserOutputs.getState(outputId)?.state || { slideTitle: 'Idle', role: outputId === 3 ? 'stage' : 'audience' }; browserOutputs.setState(outputId, { ...current, routedSource: source }) }
 }
 
-export function routeLiveSource(outputId: number, sourceId: string | null, layout: 'full' | 'pip' = 'full'): void {
+export function routeLiveSource(outputId: number, sourceId: string | null, layout: 'full' | 'pip' = 'full', composition?: SourceComposition): void {
   if (!Number.isSafeInteger(outputId) || outputId < 1 || outputId > 64) throw new Error('Output ID is invalid.')
   if (sourceId && !inputs.has(sourceId)) throw new Error('This source is no longer connected.')
-  if (sourceId) { if (routes.get(outputId) !== sourceId) latest.delete(outputId); routes.set(outputId, sourceId); layouts.set(outputId, layout) } else { routes.delete(outputId); layouts.delete(outputId); latest.delete(outputId) }
+  if (sourceId) { if (routes.get(outputId) !== sourceId) latest.delete(outputId); routes.set(outputId, sourceId); layouts.set(outputId, layout); const normalized = normalizeSourceComposition(composition); if (normalized) compositions.set(outputId, normalized); else compositions.delete(outputId) } else { routes.delete(outputId); layouts.delete(outputId); compositions.delete(outputId); latest.delete(outputId) }
   const input = sourceId ? inputs.get(sourceId) : undefined
-  const source = input ? { id: input.id, kind: input.kind, label: input.label, layout, ...(input.url ? { url: input.url } : {}) } : null
+  const source = input ? { id: input.id, kind: input.kind, label: input.label, layout, ...(compositions.has(outputId) ? { composition: compositions.get(outputId) } : {}), ...(input.url ? { url: input.url } : {}), ...(input.generator ? { generator: input.generator } : {}) } : null
   if (source && input?.video) startTimer(); stopTimerIfIdle(); sendRoute(outputId, source); publish()
 }
 
 export function addNetworkSource(label: string, rawUrl: string): RoutedSource {
   const url = normalizeNetworkSource(rawUrl)
   const source: RoutedSource = { id: `network-${url}`, kind: 'network', label: label.trim().slice(0, 120) || new URL(url).hostname, url }
+  registerLiveSource(source); return source
+}
+
+export function addGeneratedSource(preset: GeneratedSourcePreset, color = '#214f9a', secondaryColor = '#8b5cf6', animate = false, speed = 8): RoutedSource {
+  const generator = normalizeGeneratedSource({ preset, color, secondaryColor, animate, speed })
+  if (!generator) throw new Error('Choose a supported generated visual.')
+  const id = `generated-${preset}-${generator.color}-${generator.secondaryColor}-${generator.animate ? generator.speed : 'static'}`
+  const label = ({ color: 'Solid color', gradient: 'Gradient', bars: 'Color bars', grid: 'Grid' } as const)[preset]
+  const source: RoutedSource = { id, kind: 'generated', label, generator }
   registerLiveSource(source); return source
 }
 
@@ -106,6 +116,6 @@ export async function openScreenSource(selectedId?: string): Promise<RoutedSourc
 }
 
 export function stopLiveSource(id: string): void { const input = inputs.get(id); input?.stream?.getTracks().forEach((track) => track.stop()); unregisterLiveSource(id) }
-export function getRoutedSource(outputId: number): RoutedSource | null { const id = routes.get(outputId); const input = id ? inputs.get(id) : undefined; return input ? { id: input.id, kind: input.kind, label: input.label, layout: layouts.get(outputId) || 'full', ...(input.url ? { url: input.url } : {}) } : null }
+export function getRoutedSource(outputId: number): RoutedSource | null { const id = routes.get(outputId); const input = id ? inputs.get(id) : undefined; return input ? { id: input.id, kind: input.kind, label: input.label, layout: layouts.get(outputId) || 'full', ...(compositions.has(outputId) ? { composition: compositions.get(outputId) } : {}), ...(input.url ? { url: input.url } : {}), ...(input.generator ? { generator: input.generator } : {}) } : null }
 
 export function getCameraInputs(): Array<{ id: string; deviceId: string; label: string; stream: MediaStream }> { return Array.from(inputs.values()).filter((input) => input.kind === 'camera' && input.stream).map((input) => ({ id: input.id, deviceId: input.deviceId || input.id, label: input.label, stream: input.stream! })) }

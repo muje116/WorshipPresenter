@@ -5,7 +5,7 @@ import path from 'path'
 let mockUserData = ''
 jest.mock('electron', () => ({ app: { getPath: () => mockUserData, getAppPath: () => process.cwd() }, dialog: { showSaveDialog: jest.fn() } }))
 import { db, initDB } from '../src/main/db'
-import { createProject, deleteProjectMacro, getProjectAutomation, getProjectHistoryStatus, listProjectMacros, redoProjectHistory, saveProjectAutomation, saveProjectMacro, saveProjectTheme, undoProjectHistory, withProjectHistory } from '../src/main/presentationRepository'
+import { createCue, createProject, deleteProjectMacro, getPresentationScene, getProjectAutomation, getProjectHistoryStatus, getProjectWorkspace, listProjectMacros, listProjectScenes, redoProjectHistory, savePresentationScene, saveProjectAutomation, saveProjectMacro, saveProjectTheme, undoProjectHistory, updateCue, withProjectHistory } from '../src/main/presentationRepository'
 import { exportProjectBundle, importProjectBundle } from '../src/main/projectBundle'
 import { readMidiOutputConfig, writeMidiOutputConfig } from '../src/main/midi'
 
@@ -54,4 +54,54 @@ test('legacy project history without automation preserves current schedules', ()
   db.prepare('UPDATE show_project_history SET before_json = ?, after_json = ? WHERE id = ?').run(JSON.stringify(before), JSON.stringify(after), entry.id)
   undoProjectHistory(project.id); expect(getProjectAutomation(project.id).calendar[0].id).toBe('legacy')
   redoProjectHistory(project.id); expect(getProjectAutomation(project.id).calendar[0].id).toBe('legacy')
+})
+
+
+test('bundle remaps slide and cue actions, reports missing media and cleans interrupted exports', () => {
+  const project = createProject('Bundle action recovery')
+  const playlist = getProjectWorkspace(project.id).playlists[0]
+  const first = createCue({ playlistId: playlist.id, type: 'other', title: 'First', content: {} })
+  const second = createCue({ playlistId: playlist.id, type: 'other', title: 'Second', content: {} })
+  const macro = saveProjectMacro({ projectId: project.id, name: 'Stage', actions: [{ type: 'stage.message', value: 'Ready' }] })
+  const missing = path.join(mockUserData, 'missing-bundle-media.png')
+  updateCue({ id: first.id, content: { mediaPath: missing }, actions: [{ type: 'macro.run', value: macro.id, trigger: 'live' }] })
+  const scene = savePresentationScene({ version: 1, projectId: project.id, cueId: first.id, title: 'Actions', canvas: { width: 1920, height: 1080 }, metadata: { slideActions: { live: [{ type: 'macro.run', value: macro.id }, { type: 'cue.select', value: second.id }] } }, layers: [{ name: 'Main', visible: true, locked: false, opacity: 1, blendMode: 'normal', elements: [{ id: 1, type: 'image', x: 0, y: 0, width: 100, height: 100, rotation: 0, visible: true, locked: false, opacity: 1, content: { src: missing } }] }] })
+  const bundle = exportProjectBundle(project.id, mockUserData)
+  const manifest = JSON.parse(fs.readFileSync(path.join(bundle, 'project.json'), 'utf8'))
+  expect(manifest.mediaManifest).toEqual([{ source: missing, bundlePath: null, missing: true }])
+  const imported = importProjectBundle(bundle)
+  const importedWorkspace = getProjectWorkspace(imported.id), importedMacro = listProjectMacros(imported.id)[0]
+  const importedFirst = importedWorkspace.playlists[0].cues[0], importedSecond = importedWorkspace.playlists[0].cues[1]
+  expect(importedFirst.actions[0].value).toBe(importedMacro.id)
+  const importedScene = getPresentationScene(listProjectScenes(imported.id)[0].id)
+  expect(importedScene.metadata?.slideActions).toEqual({ live: [{ type: 'macro.run', value: importedMacro.id }, { type: 'cue.select', value: importedSecond.id }], preview: [], end: [] })
+  expect(importedScene.layers[0].elements[0].content.src).toBe(missing)
+  expect(scene.id).not.toBe(importedScene.id)
+
+  const interruptedProject = createProject('Interrupted bundle')
+  const asset = path.join(mockUserData, 'present.png'); fs.writeFileSync(asset, 'image')
+  savePresentationScene({ version: 1, projectId: interruptedProject.id, title: 'Asset', canvas: { width: 1920, height: 1080 }, layers: [{ name: 'Main', visible: true, locked: false, opacity: 1, blendMode: 'normal', elements: [{ id: 1, type: 'image', x: 0, y: 0, width: 100, height: 100, rotation: 0, visible: true, locked: false, opacity: 1, content: { src: asset } }] }] })
+  const spy = jest.spyOn(fs, 'copyFileSync').mockImplementationOnce(() => { throw new Error('simulated interruption') })
+  expect(() => exportProjectBundle(interruptedProject.id, mockUserData)).toThrow('simulated interruption')
+  spy.mockRestore()
+  expect(fs.readdirSync(mockUserData).some((name) => name.startsWith('.Interrupted bundle.worshipproject.tmp-'))).toBe(false)
+  expect(fs.existsSync(path.join(mockUserData, 'Interrupted bundle.worshipproject'))).toBe(false)
+  expect(fs.existsSync(exportProjectBundle(interruptedProject.id, mockUserData))).toBe(true)
+})
+
+
+test('bundle round trip copies a large referenced asset and restores it without network access', () => {
+  const project = createProject('Large offline bundle')
+  const asset = path.join(mockUserData, 'large-bundle.bin')
+  const bytes = Buffer.alloc(8 * 1024 * 1024, 0x5a); fs.writeFileSync(asset, bytes)
+  savePresentationScene({ version: 1, projectId: project.id, title: 'Large media', canvas: { width: 1920, height: 1080 }, layers: [{ name: 'Main', visible: true, locked: false, opacity: 1, blendMode: 'normal', elements: [{ id: 1, type: 'image', x: 0, y: 0, width: 100, height: 100, rotation: 0, visible: true, locked: false, opacity: 1, content: { src: asset } }] }] })
+  const bundle = exportProjectBundle(project.id, mockUserData)
+  const manifest = JSON.parse(fs.readFileSync(path.join(bundle, 'project.json'), 'utf8'))
+  expect(manifest.mediaManifest).toEqual([{ source: asset, bundlePath: 'assets/large-bundle.bin', missing: false }])
+  fs.unlinkSync(asset)
+  const imported = importProjectBundle(bundle)
+  const importedScene = getPresentationScene(listProjectScenes(imported.id)[0].id)
+  const restored = importedScene.layers[0].elements[0].content.src as string
+  expect(restored).toBe(path.join(bundle, 'assets', 'large-bundle.bin'))
+  expect(fs.readFileSync(restored).equals(bytes)).toBe(true)
 })

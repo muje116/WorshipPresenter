@@ -6,7 +6,7 @@ It provides operator controls for songs, scripture, media, display routing, and 
 ## Highlights
 
 - Ribbon-first operator UI with contextual tools and always-available output actions.
-- Live presentation workflow: `Preview -> Live` with `BLACK`, `LOGO`, and `CLEAR`.
+- Live presentation workflow: `Preview -> Live` with `BLACK`, `LOGO`, `CLEAR`, and clean End Live standby.
 - Song and slide editors with sequence management, multi-layer composition, styling, and image/video backgrounds.
 - Scripture picker with instant reference/text search, translation switching, chapter browsing, multi-verse selection, and send-to-live.
 - Live Scripture: microphone transcription, spoken reference and quotation detection, automatic display, and locally saved service notes.
@@ -74,7 +74,8 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 - Service order list (drag reorder, current/next indicators).
 - Preview and Live monitor cards.
 - Output preview matrix with quick status.
-- Start up to four camera previews; route camera, screen or HTTP(S) network sources independently to outputs in full-frame or picture-in-picture mode. HTTP network media may be blocked by mixed-content rules on HTTPS browser previews.
+- Start up to four camera previews; route camera, screen, HTTP(S) network or generated solid/gradient/color-bar/grid sources independently to outputs in full-frame or picture-in-picture mode. Adjust geometry, opacity, fit and above/behind-slide stacking; routed sources appear in output multiview tiles. HTTP network media may be blocked by mixed-content rules on HTTPS browser previews.
+- Browser-only selected-output recording: choose the matching output tab in the sharing prompt, then stop/download a silent WebM/MP4. Recording is capped at 60 minutes/500 MB.
 
 ### 2. Library
 
@@ -120,12 +121,14 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 ### 8. Slide Designer
 
 - Compose text, scripture, images, videos, shapes and overlays on visible layers.
-- Preview/send live through the same compositor; save project scenes or browser drafts.
+- Preview/send live through the same compositor; save project scenes or browser drafts. Grouped overlays, keyboard movement/selection and slide preview/live/end actions are supported.
+- Export a basic silent scene video (text, shapes, images and video) for 1–300 seconds; advanced effects, rich inline styling and audio-inclusive export are not supported.
 - Import PDF pages as slide images or basic PowerPoint `.pptx` text and embedded images as editable scenes (up to 50 MB / 200 slides). Legacy `.ppt`, animations, transitions, charts and embedded media are not imported.
 
 ### 9. Automation
 
-- Save macros and timers, and configure OSC, MIDI input/output and Art-Net UDP DMX actions. MIDI input is started manually in Automation; MIDI quarter-frame/full-frame timecode can auto-start or synchronize timelines at 24/25/29.97 drop-frame/30 fps.
+- Save macros and timers, edit cue actions, and configure OSC, MIDI input/output and Art-Net UDP DMX actions. MIDI input is started manually in Automation; MIDI quarter-frame/full-frame timecode can auto-start or synchronize timelines at 24/25/29.97 drop-frame/30 fps.
+- Paired remote roles support operator playlist/preview/live controls, stage timer/notes and read-only monitor multiview/health. LAN access is opt-in and unencrypted; use a trusted network.
 - Calendar events fire once with a 60-second grace period; events older than that are marked missed, not replayed. Timelines execute ordered macro offsets while the operator app remains open, even when switching workspaces.
 - Build the Stream Deck SDK 2 plugin with `npm run streamdeck:package`; see [the integration guide](integrations/streamdeck/README.md) for installation and token setup. Physical MIDI, DMX and Stream Deck acceptance remains separate.
 
@@ -186,7 +189,7 @@ Primary fonts:
 
 ## Production readiness
 
-See [the production-readiness audit](docs/PRODUCTION_READINESS_AUDIT.md) for completed work, known limitations, release gates, and the prioritized plan. The [feature-parity roadmap](docs/FEATURE_PARITY_IMPLEMENTATION_PLAN.md) tracks broader hardware and integration work.
+See [the production-readiness audit](docs/PRODUCTION_READINESS_AUDIT.md) for completed work, known limitations, release gates, and the prioritized plan. The [feature-parity roadmap](docs/FEATURE_PARITY_IMPLEMENTATION_PLAN.md) tracks broader hardware and integration work; the [release acceptance runbook](docs/RELEASE_ACCEPTANCE_RUNBOOK.md) records the remaining OS/device/signing evidence.
 
 ## Roadmap Suggestions
 
