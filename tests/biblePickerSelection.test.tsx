@@ -80,6 +80,20 @@ test('click-to-live can be disabled and failed live sends are reported without c
   expect(live).toHaveBeenCalled(); expect(screen.getByText('Presentation paused')).toBeTruthy()
 })
 
+test('copies selected scripture with its reference and translation through the desktop clipboard', async () => {
+  setup()
+  const writeText = jest.fn(async (_text: string) => {})
+  ;(window as any).worship.clipboard = { writeText }
+  render(<BiblePicker />)
+  await chooseJohn()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select verse John 3:16' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select verse John 3:17' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Copy selected' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('John 3:16–17 (KJV)')))
+  expect(writeText.mock.calls[0][0]).toContain('17 For God sent not his Son.')
+  await screen.findByText('Copied to clipboard')
+})
+
 test('song cards filter title, artist and lyric and expose a zero-results state', () => {
   const songs = [{ id: 1, title: 'Amazing Grace', artist: 'John Newton', sections: [{ id: 1, type: 'Verse', text: 'Amazing grace, how sweet the sound' }] }, { id: 2, title: 'Holy, Holy, Holy', artist: 'Reginald Heber', sections: [{ id: 2, type: 'Verse', text: 'Lord God Almighty' }] }]
   const Wrapper = () => { const [query, setQuery] = React.useState(''); return <LibraryWorkspace songs={songs} filteredSongs={filterSongs(songs, query)} selectedSongId={0} mediaAssets={[]} bibleCount={0} songSearchQuery={query} librarySort="name" libraryViewMode="grid" onSearchChange={setQuery} onSortChange={() => {}} onViewModeChange={() => {}} onSelectSong={() => {}} onAddSong={() => {}} onImportSongs={() => {}} onImportMedia={() => {}} onOpenMediaWorkspace={() => {}} onRenameSong={() => {}} onDeleteSong={() => {}} /> }

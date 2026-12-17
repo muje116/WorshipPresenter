@@ -82,7 +82,7 @@ describe('Scripture keyboard handling', () => {
     await act(async () => { fireEvent.click(verse) })
     setState.mockClear()
 
-    const copyButton = await screen.findByRole('button', { name: /copy/i })
+    const copyButton = await screen.findByRole('button', { name: 'Copy' })
     await act(async () => { fireEvent.keyDown(copyButton, { key: 'Enter' }) })
 
     expect(setState).not.toHaveBeenCalled()

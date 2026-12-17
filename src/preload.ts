@@ -28,6 +28,7 @@ type OutputAPI = {
 }
 
 type API = {
+  clipboard: { writeText: (text: string) => Promise<void> }
   presentations: {
     getHistoryStatus: (projectId: number) => Promise<{ canUndo: boolean; canRedo: boolean; undoLabel: string | null; redoLabel: string | null }>
     undoProject: (projectId: number) => Promise<{ canUndo: boolean; canRedo: boolean; undoLabel: string | null; redoLabel: string | null }>
@@ -202,6 +203,7 @@ type API = {
 }
 
 const api: API = {
+  clipboard: { writeText: (text) => ipcRenderer.invoke('clipboard.writeText', text) },
   presentations: {
     getHistoryStatus: (projectId) => ipcRenderer.invoke('projects.history.getStatus', projectId),
     undoProject: (projectId) => ipcRenderer.invoke('projects.history.undo', projectId),

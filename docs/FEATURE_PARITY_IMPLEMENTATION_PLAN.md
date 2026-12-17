@@ -6,6 +6,100 @@ Evolve WorshipPresenter from a song/scripture presenter into an offline-first li
 
 The implementation preserves the Electron + React + SQLite architecture, but replaces its string-based live-slide state with a durable presentation scene model.
 
+## Delivery checklist
+
+Reviewed 2026-12-17 against the application, automated tests and the [production-readiness audit](PRODUCTION_READINESS_AUDIT.md). This checklist is the current delivery tracker. The phase descriptions below retain the design detail.
+
+- **Checked** means the described software capability exists in the repository. It does not certify hardware or release readiness.
+- **Unchecked** means work or acceptance evidence is still required. Partial features are called out explicitly.
+- **P0** blocks a production release, **P1** improves operator reliability and usability, and **P2** expands parity after the core is stable.
+
+### 1. Core show engine — implemented core, acceptance pending
+
+- [x] Persist projects, playlists, cues, scenes, layers, elements, themes, Looks, stage layouts, timers and macros in SQLite.
+- [x] Use canonical scenes for preview and live output, with per-output visibility and routing.
+- [x] Preserve song arrangements, repeated sections, cue notes and current/next context.
+- [x] Provide project and shared-library undo/redo, bounded history and atomic history writes.
+- [x] Back up before schema upgrades and restore on failed migration.
+- [x] Import/export portable project bundles with media manifests and path validation.
+- [ ] **P0** Exercise upgrades, backup restoration and undo/redo on representative legacy and large databases on each supported OS.
+- [ ] **P0** Verify offline bundle round trips on a clean second machine, including missing media and interrupted exports.
+
+### 2. Scripture and worship authoring — implemented core, usability work open
+
+- [x] Browse books, chapters and verses with independently scrolling areas and collapsible panels.
+- [x] Search references and verse text instantly, select individual verses or ranges, and preview, queue or send selections live.
+- [x] Copy selected scripture from the toolbar or inspector with reference and translation, including multi-verse selections. Desktop uses the operator clipboard bridge; browser mode uses the browser clipboard.
+- [x] Save named scripture collections and dual-translation snapshots; support dual-translation presentation.
+- [x] Bundle offline KJV and support Bible imports and catalog downloads with validation.
+- [x] Capture local microphone audio for Live Scripture, transcribe with local Whisper, and detect English references and distinctive quotations.
+- [x] Use CPU by default for local Whisper and recover from CUDA errors in automatic mode.
+- [x] Search and select songs in the editor, edit sections, preview and send live; support font family, size, fitting, chords and transposition.
+- [x] Provide canvas editing, layers, alignment, templates, rich text, fills, masks, effects and scene previews.
+- [x] Import text, JSON, ChordPro, CCLI USR, OpenSong and OpenLyrics lyrics.
+- [x] Manage media folders, tags, relinking, playback markers, fades, buses and upcoming-video readiness.
+- [ ] **P0** Verify microphone permissions, disconnect/reconnect, offline transcription and transcription quality with real devices on supported OSes.
+- [ ] **P1** Add guided repair for older slides without template links and broader quick-edit coverage.
+- [ ] **P1** Expand composable overlay editing and validate keyboard-only operation, screen-reader labels, focus and small-screen layouts across workspaces.
+- [ ] **P2** Evaluate non-English reference/quotation matching and additional licensed import formats.
+
+### 3. Outputs and stage — implemented core, hardware gates open
+
+- [x] Route canonical scenes to audience and stage outputs with independent Looks, geometry and audio mix.
+- [x] Provide stage layouts, notes, messages, clocks, timers and next-cue context with audience isolation.
+- [x] Provide preview/program monitors, output matrix, renderer health and local camera preview.
+- [x] Support output lock, black, fade-to-black, logo, clear and display reassignment.
+- [x] Support crop, rotation, slice mapping, edge feathering, safe guides and transparent output rendering.
+- [x] Offer paired read-only browser audience/stage outputs with media range delivery and transport.
+- [ ] **P0** Verify physical display reconnect, fullscreen assignment, stage isolation, audio routing and panic controls during a full service.
+- [ ] **P1** Add distinct stream, lobby and confidence roles and routed-source multiview.
+- [ ] **P2** Add mesh warping, LED mapping and validated native key/fill and 10-bit output.
+
+### 4. Automation and control — implemented core, device support partial
+
+- [x] Save macros, nested actions, timers and cue auto-advance with pause/resume and end-of-playlist handling.
+- [x] Provide configurable keyboard shortcut profiles and conflict checks.
+- [x] Provide role-scoped paired remotes and token-protected REST/WebSocket controls with loopback defaults.
+- [x] Send OSC messages and feedback; receive explicitly mapped OSC actions with opt-in LAN access.
+- [x] Configure MIDI input mappings for approved actions.
+- [ ] **P0** Verify role isolation, token handling, trusted-LAN warnings and recovery after network interruption in a full service.
+- [ ] **P1** Validate MIDI input with real devices and add MIDI output and Stream Deck support.
+- [ ] **P2** Implement DMX, timecode, Ableton Link, calendar scheduling, multi-action timelines and operator/network failover.
+
+### 5. Production integrations — largely planned
+
+- [x] Preview up to four local cameras with explicit operator consent and no audio capture.
+- [x] Report unavailable NDI honestly when no native adapter is installed.
+- [ ] **P1** Add routable camera, screen and network sources with capability detection and independent output routing.
+- [ ] **P2** Integrate and verify native NDI send/receive, SDI, Syphon and Spout with vendor SDKs and real receivers.
+- [ ] **P2** Add OBS/RTMP streaming, recording and rendered-video export with recovery and storage monitoring.
+- [ ] **P2** Add LUTs, effect chains, parameter animation and audio-reactive sources.
+- [ ] **P2** Add physical and multichannel audio input/output routing with device health reporting.
+
+### 6. Imports and collaboration — implemented core, integrations planned
+
+- [x] Export portable bundles, text rundowns, printable PDFs and designed-slide PDFs.
+- [x] Import supported Bible formats and lyric formats; report malformed files without stopping the whole batch.
+- [x] Save Live Scripture notes locally and export Markdown, text and JSON.
+- [ ] **P1** Verify bundle, PDF and import workflows with large files, missing assets and unsupported content.
+- [ ] **P2** Import PDF/PowerPoint slides and third-party show formats where licensing permits.
+- [ ] **P2** Add opt-in sync with revisions, conflict resolution, backups and media synchronization.
+- [ ] **P2** Add localization and licensed Planning Center, SongSelect/CCLI reporting and MultiTracks adapters.
+
+### Operator experience and release gates
+
+- [x] Provide searchable commands, songs, scripture and media, grouped navigation, collapsible panels and responsive layouts.
+- [x] Separate preview from live, provide clear output overrides and expose actionable error states for core workflows.
+- [ ] **P0** Run desktop end-to-end acceptance on Windows, macOS and Linux, including a complete service and clean install/upgrade.
+- [ ] **P0** Verify physical outputs, stage privacy, local speech setup and hardware recovery; record results per OS and device.
+- [ ] **P0** Sign and validate installers where required, review dependency advisories and confirm third-party licensing.
+- [ ] **P1** Add long-session memory and latency budgets, crash recovery drills, accessible focus/contrast checks and diagnostic export that excludes private audio/transcripts by default.
+- [ ] **P1** Run usability sessions covering first-time setup, scripture copy, song editing, live recovery and keyboard-only operation; document findings.
+
+### Verification sources
+
+Automated coverage lives in `tests/`, including scripture selection, scene editing, output routing, persistence, speech and workspace layout. Run `npm run typecheck`, `npm test -- --runInBand`, `python -m unittest discover -s tests -p test_whisper_server.py` and `npm run test:browser`. Desktop and hardware acceptance remain separate release gates.
+
 ## Implementation Progress
 
 This section tracks code already landed against the roadmap. “Partial” means the first usable slice is implemented while the phase's remaining deliverables are still open.

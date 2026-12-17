@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow, app, dialog, screen, type IpcMainInvokeEvent } from 'electron'
+import { ipcMain, BrowserWindow, app, clipboard, dialog, screen, type IpcMainInvokeEvent } from 'electron'
 import { db } from './db'
 import { broadcastMediaAction, broadcastState, getSyncStatus, startSyncServer, stopSyncServer, SyncServer } from './sync'
 import { importOsisBibleFromFile } from './osisLoader'
@@ -79,6 +79,12 @@ export function registerOperatorWindow(window: BrowserWindow | null) {
 export function setupIPC() {
   if (ipcRegistered) return
   ipcRegistered = true
+
+  ipcMain.handle('clipboard.writeText', async (event, text: unknown) => {
+    if (!operatorWindow || operatorWindow.isDestroyed() || event.sender !== operatorWindow.webContents) throw new Error('Clipboard access requires the operator window.')
+    if (typeof text !== 'string' || !text.length || text.length > 100000) throw new Error('Clipboard text is invalid or too large.')
+    clipboard.writeText(text)
+  })
 
   // ── Versioned projects, playlists, cues, and scene editing ──────────────────
   ipcMain.handle('projects.list', async () => listProjects())

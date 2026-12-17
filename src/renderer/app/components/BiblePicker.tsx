@@ -603,14 +603,25 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
 
   const formatVerseForSharing = (verse: any) => {
     const formatted = formatScriptureSelection(selectedVerses.length ? selectedVerses : [withContext(verse)])
-    return { reference: formatted.reference, text: `"${formatted.text}" — ${formatted.reference} (${selectedTranslation.toUpperCase()})` }
+    const primary = (formatted.verses[0] as PickerVerse | undefined)?.translation || selectedTranslation
+    const secondary = dualMode && secondTranslation && secondTranslation !== selectedTranslation
+      ? formatted.verses.map((item) => { const match = secondaryFor(item); return match ? { ...item, text: match.text } : null }).filter((item): item is PickerVerse => Boolean(item))
+      : []
+    const text = `"${formatted.text}" — ${formatted.reference} (${primary.toUpperCase()})`
+    return { reference: formatted.reference, text: secondary.length ? `${text}\n\n"${formatScriptureSelection(secondary).text}" — ${formatted.reference} (${secondTranslation.toUpperCase()})` : text }
+  }
+
+  const writeClipboard = async (text: string) => {
+    if (window.worship?.clipboard?.writeText) await window.worship.clipboard.writeText(text)
+    else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text)
+    else throw new Error('Clipboard unavailable')
   }
 
   const copyVerse = async () => {
     if (!selectedVerse) return
     const { reference, text } = formatVerseForSharing(selectedVerse)
     try {
-      await navigator.clipboard.writeText(text)
+      await writeClipboard(text)
       setToast({ title: 'Copied to clipboard', detail: reference })
     } catch (error) {
       console.error('Failed to copy verse:', error)
@@ -626,7 +637,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
         await navigator.share({ title: reference, text })
         setToast({ title: 'Shared', detail: reference })
       } else {
-        await navigator.clipboard.writeText(text)
+        await writeClipboard(text)
         setToast({ title: 'Copied to clipboard', detail: 'Share text copied — paste to share' })
       }
     } catch (error) {
@@ -991,7 +1002,13 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
         </div>
         {searchQuery.trim() && <div className="scripture-search-status" role="status" aria-live="polite">{isSearching ? 'Searching verses…' : searchError ? `Search failed: ${searchError}` : searchCompleted ? `${searchResults.length} verse${searchResults.length === 1 ? '' : 's'} found${searchResults.length === 100 ? ' (showing first 100)' : ''}` : ''}</div>}
         {searchQuery.trim() && bookSuggestions.length > 1 && <div className="scripture-book-suggestions" aria-label="Matching books">{bookSuggestions.map((book) => <button key={book} className="soft-button" onClick={() => { setSelectedBook(book); setSelectedChapter(1); setSelectedVerse(null); changeSearch('') }}>{book}</button>)}</div>}
-        {selectedVerses.length > 0 && <div className="scripture-selection-toolbar"><span aria-live="polite">{selectedVerses.length} verse{selectedVerses.length === 1 ? '' : 's'} selected</span><button className="soft-button" disabled={!visibleVerses.length} onClick={() => { const items = visibleVerses.map(withContext); setSelectedVerses(items); setSelectedVerseState(items[0] || null); previewSelection(items) }}>Select all visible</button><button className="text-button" onClick={() => setSelectedVerse(null)}>Clear selection</button><button className="soft-button" onClick={() => { void sendToProjector() }}><AppIcon name="send" size={13} /> Send selected</button></div>}
+        {selectedVerses.length > 0 && <div className="scripture-selection-toolbar">
+          <span aria-live="polite">{selectedVerses.length} verse{selectedVerses.length === 1 ? '' : 's'} selected</span>
+          <button className="soft-button" disabled={!visibleVerses.length} onClick={() => { const items = visibleVerses.map(withContext); setSelectedVerses(items); setSelectedVerseState(items[0] || null); previewSelection(items) }}>Select all visible</button>
+          <button className="text-button" onClick={() => setSelectedVerse(null)}>Clear selection</button>
+          <button className="soft-button" onClick={() => { void copyVerse() }}><AppIcon name="copy" size={13} /> Copy selected</button>
+          <button className="soft-button" onClick={() => { void sendToProjector() }}><AppIcon name="send" size={13} /> Send selected</button>
+        </div>}
 
         {/* Book title and chapter chips */}
         <h2 className="scripture-book-title">{selectedBook}</h2>
