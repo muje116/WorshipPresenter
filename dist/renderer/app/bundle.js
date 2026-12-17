@@ -7,7 +7,11 @@
   var __getProtoOf = Object.getPrototypeOf;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __commonJS = (cb, mod) => function __require() {
-    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+    try {
+      return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+    } catch (e) {
+      throw mod = 0, e;
+    }
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
@@ -13931,7 +13935,8 @@
     const color = typeof args.theme.color === "string" ? args.theme.color : "#ffffff";
     const fontFamily = typeof args.theme.fontFamily === "string" ? args.theme.fontFamily : "Manrope";
     const configuredSize = Number(args.theme.fontSize) || 42;
-    const fontSize = Math.max(24, Math.min(140, Math.round(configuredSize * 1.45)));
+    const referenceSize = Math.max(22, Math.min(82, Math.round(configuredSize * 1.45 * 0.58)));
+    const fontSize = Math.max(24, Math.min(480, Math.round(configuredSize * (args.theme.fitToCanvas === false ? 1.45 : 4))));
     const textAlign = args.theme.textAlign === "left" || args.theme.textAlign === "right" ? args.theme.textAlign : "center";
     const geometry = presentationTextGeometry(args.theme, canvas);
     const referenceHeight = args.reference ? Math.min(120, Math.round(geometry.height * 0.22)) : 0;
@@ -13948,7 +13953,7 @@
       visible: true,
       locked: false,
       opacity: 1,
-      content: { text: args.reference, color, fontFamily, fontSize: Math.max(22, Math.round(fontSize * 0.58)), fontWeight: 600, align: textAlign }
+      content: { text: args.reference, color, fontFamily, fontSize: referenceSize, fontWeight: 600, align: textAlign }
     });
     elements.push({
       type: args.kind === "scripture" ? "scripture" : "text",
@@ -16434,6 +16439,9 @@
     const [toast, setToast] = (0, import_react5.useState)(null);
     const [pendingVerseNumber, setPendingVerseNumber] = (0, import_react5.useState)(null);
     const [showThemeEditor, setShowThemeEditor] = (0, import_react5.useState)(false);
+    const [explorerOpen, setExplorerOpen] = (0, import_react5.useState)(true);
+    const [inspectorOpen, setInspectorOpen] = (0, import_react5.useState)(true);
+    const [chaptersOpen, setChaptersOpen] = (0, import_react5.useState)(true);
     const chapterRequestRef = import_react5.default.useRef(0);
     const verseRequestRef = import_react5.default.useRef(0);
     const secondVerseRequestRef = import_react5.default.useRef(0);
@@ -16449,7 +16457,7 @@
       if (!verse) selectionAnchor.current = "";
     };
     const selection = formatScriptureSelection(selectedVerses);
-    const themeKey = JSON.stringify([theme.bg, theme.color, theme.backgroundImage, theme.backgroundType, theme.gradient, theme.fontSize, theme.fontFamily, theme.fontWeight, theme.textAlign, theme.verticalAlign, theme.textBoxWidth, theme.textBoxHeight, theme.textBoxX, theme.textBoxY, theme.opacity, theme.blur]);
+    const themeKey = JSON.stringify([theme.bg, theme.color, theme.backgroundImage, theme.backgroundType, theme.gradient, theme.fontSize, theme.fontFamily, theme.fontWeight, theme.fitToCanvas, theme.textAlign, theme.verticalAlign, theme.textBoxWidth, theme.textBoxHeight, theme.textBoxX, theme.textBoxY, theme.opacity, theme.blur]);
     const previousTheme = import_react5.default.useRef(themeKey);
     const themeActions = import_react5.default.useRef({ preview: (_items) => {
     }, send: (_items) => {
@@ -17100,117 +17108,123 @@ ${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}`
       }
     };
     const wordCount = selectedVerses.reduce((count, verse) => count + String(verse.text || "").split(/\s+/).filter(Boolean).length, 0);
-    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "workspace-grid workspace-scripture", children: [
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: `workspace-grid workspace-scripture ${!explorerOpen ? "explorer-collapsed" : ""} ${!inspectorOpen ? "inspector-collapsed" : ""}`, children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("aside", { className: "panel explorer-panel", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "bible-pack-card", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "bible-pack-heading", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "panel-eyebrow", children: "TRANSLATION PACK" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: "English Bible XML" })
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "globe", size: 16 })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: "Import multiple numbered Bible XML files at once. Translation codes are detected automatically and duplicate versions are skipped." }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "live-button full", onClick: handleImportXmlPack, disabled: importProgress !== null, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "upload", size: 14 }),
-            " ",
-            importProgress !== null ? `Loading XML (${importProgress}%)` : "Load Bible XML set"
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { className: "bible-pack-codes", children: "TPT \xB7 NIV \xB7 GW \xB7 GNT \xB7 EASY \xB7 AMPC \xB7 AMP \xB7 TLB \xB7 NLT" })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "import-osis-row", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "live-button full", onClick: handleImportOsis, disabled: importProgress !== null, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "upload", size: 14 }),
-            " ",
-            importProgress !== null ? `Importing (${importProgress}%)` : "Import OSIS Bible"
-          ] }),
-          importProgress !== null && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { width: "100%", height: 6, backgroundColor: "#334155", borderRadius: 3, marginTop: 6, overflow: "hidden" }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { width: `${importProgress}%`, height: "100%", backgroundColor: "#3b82f6", transition: "width 0.2s ease-in-out" } }) })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "import-osis-row", style: { marginTop: 6 }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "soft-button full", onClick: handleImportEasyWorship, disabled: importProgress !== null, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "upload", size: 14 }),
-          " Import EasyWorship EWB"
-        ] }) }),
-        onOpenLiveScripture && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "import-osis-row", style: { marginTop: 6 }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "soft-button full", onClick: onOpenLiveScripture, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "mic", size: 14 }),
-          " Open Live Scripture"
-        ] }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "import-osis-row", style: { marginTop: 6 }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
-          "button",
-          {
-            className: "soft-button full",
-            onClick: () => setShowOnlinePanel(!showOnlinePanel),
-            children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "globe", size: 14 }),
-              " ",
-              showOnlinePanel ? "Hide Online Bibles" : "Download Bible Online"
-            ]
-          }
-        ) }),
-        showOnlinePanel && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "online-bibles-panel", children: [
-          downloadProgress !== null && downloadingCode && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { marginBottom: 8 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { style: { color: "var(--text-muted)" }, children: [
-              "Downloading ",
-              downloadingCode,
-              "... (",
-              downloadProgress,
-              "%)"
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { width: "100%", height: 6, backgroundColor: "#334155", borderRadius: 3, marginTop: 4, overflow: "hidden" }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { width: `${downloadProgress}%`, height: "100%", backgroundColor: "#22c55e", transition: "width 0.2s ease-in-out" } }) })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "online-sources-list", children: onlineSources.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { padding: 8, color: "var(--text-muted)", fontSize: "0.75rem" }, children: "No online sources available." }) : onlineSources.map((source, idx) => {
-            const isInstalled = translations.some((t) => t.code === source.code);
-            const isDownloading = downloadingCode === source.code;
-            return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: `online-source-row ${source.available === false ? "restricted" : ""}`, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "online-source-info", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: source.name }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { children: [
-                  source.code,
-                  " \xB7 ",
-                  source.language,
-                  " \xB7 ",
-                  source.license || "Direct download"
-                ] })
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "panel-collapse", "aria-expanded": explorerOpen, onClick: () => setExplorerOpen(!explorerOpen), children: explorerOpen ? "Collapse books" : "Show books" }),
+        explorerOpen && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("details", { className: "bible-import-details", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("summary", { children: "Import and download Bibles" }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "bible-pack-card", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "bible-pack-heading", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "panel-eyebrow", children: "TRANSLATION PACK" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: "English Bible XML" })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "globe", size: 16 })
               ] }),
-              isInstalled ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "installed-badge", children: "Installed" }) : source.available === false ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-                "button",
-                {
-                  className: "soft-button",
-                  onClick: () => handleDownloadOnline(source),
-                  title: source.infoUrl || source.url,
-                  children: "Source"
-                }
-              ) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-                "button",
-                {
-                  className: "soft-button",
-                  disabled: isDownloading,
-                  onClick: () => handleDownloadOnline(source),
-                  children: isDownloading ? `${downloadProgress}%` : "Download"
-                }
-              )
-            ] }, idx);
-          }) })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "explorer-section-header", onClick: () => setOtExpanded(!otExpanded), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: `chevron ${otExpanded ? "open" : ""}`, children: "\u25B6" }),
-          "Old Testament"
-        ] }),
-        otExpanded && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "book-list", children: OT_BOOKS.map((book) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: `book-item ${selectedBook === book ? "active" : ""}`, onClick: () => {
-          setSelectedBook(book);
-          setSelectedChapter(1);
-          setSelectedVerse(null);
-          changeSearch("");
-        }, children: book }, book)) }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "explorer-section-header", onClick: () => setNtExpanded(!ntExpanded), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: `chevron ${ntExpanded ? "open" : ""}`, children: "\u25B6" }),
-          "New Testament"
-        ] }),
-        ntExpanded && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "book-list", children: NT_BOOKS.map((book) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: `book-item ${selectedBook === book ? "active" : ""}`, onClick: () => {
-          setSelectedBook(book);
-          setSelectedChapter(1);
-          setSelectedVerse(null);
-          changeSearch("");
-        }, children: book }, book)) })
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: "Import multiple numbered Bible XML files at once. Translation codes are detected automatically and duplicate versions are skipped." }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "live-button full", onClick: handleImportXmlPack, disabled: importProgress !== null, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "upload", size: 14 }),
+                " ",
+                importProgress !== null ? `Loading XML (${importProgress}%)` : "Load Bible XML set"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { className: "bible-pack-codes", children: "TPT \xB7 NIV \xB7 GW \xB7 GNT \xB7 EASY \xB7 AMPC \xB7 AMP \xB7 TLB \xB7 NLT" })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "import-osis-row", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "live-button full", onClick: handleImportOsis, disabled: importProgress !== null, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "upload", size: 14 }),
+                " ",
+                importProgress !== null ? `Importing (${importProgress}%)` : "Import OSIS Bible"
+              ] }),
+              importProgress !== null && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { width: "100%", height: 6, backgroundColor: "#334155", borderRadius: 3, marginTop: 6, overflow: "hidden" }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { width: `${importProgress}%`, height: "100%", backgroundColor: "#3b82f6", transition: "width 0.2s ease-in-out" } }) })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "import-osis-row", style: { marginTop: 6 }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "soft-button full", onClick: handleImportEasyWorship, disabled: importProgress !== null, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "upload", size: 14 }),
+              " Import EasyWorship EWB"
+            ] }) }),
+            onOpenLiveScripture && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "import-osis-row", style: { marginTop: 6 }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "soft-button full", onClick: onOpenLiveScripture, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "mic", size: 14 }),
+              " Open Live Scripture"
+            ] }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "import-osis-row", style: { marginTop: 6 }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              "button",
+              {
+                className: "soft-button full",
+                onClick: () => setShowOnlinePanel(!showOnlinePanel),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "globe", size: 14 }),
+                  " ",
+                  showOnlinePanel ? "Hide Online Bibles" : "Download Bible Online"
+                ]
+              }
+            ) }),
+            showOnlinePanel && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "online-bibles-panel", children: [
+              downloadProgress !== null && downloadingCode && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { marginBottom: 8 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { style: { color: "var(--text-muted)" }, children: [
+                  "Downloading ",
+                  downloadingCode,
+                  "... (",
+                  downloadProgress,
+                  "%)"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { width: "100%", height: 6, backgroundColor: "#334155", borderRadius: 3, marginTop: 4, overflow: "hidden" }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { width: `${downloadProgress}%`, height: "100%", backgroundColor: "#22c55e", transition: "width 0.2s ease-in-out" } }) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "online-sources-list", children: onlineSources.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { padding: 8, color: "var(--text-muted)", fontSize: "0.75rem" }, children: "No online sources available." }) : onlineSources.map((source, idx) => {
+                const isInstalled = translations.some((t) => t.code === source.code);
+                const isDownloading = downloadingCode === source.code;
+                return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: `online-source-row ${source.available === false ? "restricted" : ""}`, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "online-source-info", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: source.name }),
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { children: [
+                      source.code,
+                      " \xB7 ",
+                      source.language,
+                      " \xB7 ",
+                      source.license || "Direct download"
+                    ] })
+                  ] }),
+                  isInstalled ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "installed-badge", children: "Installed" }) : source.available === false ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                    "button",
+                    {
+                      className: "soft-button",
+                      onClick: () => handleDownloadOnline(source),
+                      title: source.infoUrl || source.url,
+                      children: "Source"
+                    }
+                  ) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                    "button",
+                    {
+                      className: "soft-button",
+                      disabled: isDownloading,
+                      onClick: () => handleDownloadOnline(source),
+                      children: isDownloading ? `${downloadProgress}%` : "Download"
+                    }
+                  )
+                ] }, idx);
+              }) })
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "explorer-section-header", onClick: () => setOtExpanded(!otExpanded), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: `chevron ${otExpanded ? "open" : ""}`, children: "\u25B6" }),
+            "Old Testament"
+          ] }),
+          otExpanded && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "book-list", children: OT_BOOKS.map((book) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: `book-item ${selectedBook === book ? "active" : ""}`, onClick: () => {
+            setSelectedBook(book);
+            setSelectedChapter(1);
+            setSelectedVerse(null);
+            changeSearch("");
+          }, children: book }, book)) }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "explorer-section-header", onClick: () => setNtExpanded(!ntExpanded), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: `chevron ${ntExpanded ? "open" : ""}`, children: "\u25B6" }),
+            "New Testament"
+          ] }),
+          ntExpanded && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "book-list", children: NT_BOOKS.map((book) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: `book-item ${selectedBook === book ? "active" : ""}`, onClick: () => {
+            setSelectedBook(book);
+            setSelectedChapter(1);
+            setSelectedVerse(null);
+            changeSearch("");
+          }, children: book }, book)) })
+        ] })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { className: "panel scripture-content-panel", children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-view-tabs", role: "tablist", "aria-label": "Scripture workspace", children: [
@@ -17411,8 +17425,12 @@ ${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}`
             ] })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { className: "scripture-book-title", children: selectedBook }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "scripture-book-subtitle", children: "Select a chapter to begin" }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "chapter-chip-grid", children: chapters.map((ch) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: `chapter-chip ${selectedChapter === ch ? "active" : ""}`, onClick: () => {
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "panel-collapse chapter-collapse", "aria-expanded": chaptersOpen, onClick: () => setChaptersOpen(!chaptersOpen), children: [
+            chaptersOpen ? "Hide chapters" : "Show chapters",
+            " \xB7 Chapter ",
+            selectedChapter
+          ] }),
+          chaptersOpen && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "chapter-chip-grid", "aria-label": "Bible chapters", children: chapters.map((ch) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: `chapter-chip ${selectedChapter === ch ? "active" : ""}`, onClick: () => {
             setSelectedChapter(ch);
             setSelectedVerse(null);
             changeSearch("");
@@ -17490,154 +17508,165 @@ ${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}`
         ] })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("aside", { className: "panel scripture-inspector", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-header", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h3", { className: "inspector-title", children: "Inspector" }),
-          liveSlide && liveSlide.includes(selectedBook) && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-live-pill", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dot" }),
-            " LIVE NOW"
-          ] })
-        ] }),
-        selectedVerse ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "verse-card", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-card-label", children: "Currently Selected" }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-card-ref", children: selection.reference || `${selectedBook} ${selectedChapter}:${selectedVerse.verse}` }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "verse-card-text", children: [
-              '"',
-              selection.text || selectedVerse.text,
-              '"'
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "panel-collapse", "aria-expanded": inspectorOpen, onClick: () => setInspectorOpen(!inspectorOpen), children: inspectorOpen ? "Collapse inspector" : "Show inspector" }),
+        inspectorOpen && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h3", { className: "inspector-title", children: "Inspector" }),
+            liveSlide && liveSlide.includes(selectedBook) && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-live-pill", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dot" }),
+              " LIVE NOW"
             ] })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-actions", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-button-row", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "ghost-button", onClick: copyVerse, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "copy", size: 14 }),
-                " Copy"
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "ghost-button", onClick: shareVerse, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "share", size: 14 }),
-                " Share"
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: `ghost-button ${showThemeEditor ? "active" : ""}`, onClick: () => setShowThemeEditor((open4) => !open4), children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "palette", size: 14 }),
-                " Edit Theme"
+          selectedVerse ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "verse-card", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-card-label", children: "Currently Selected" }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "verse-card-ref", children: selection.reference || `${selectedBook} ${selectedChapter}:${selectedVerse.verse}` }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "verse-card-text", children: [
+                '"',
+                selection.text || selectedVerse.text,
+                '"'
               ] })
             ] }),
-            showThemeEditor && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-theme-editor", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
-                "Font Size (",
-                theme.fontSize,
-                ")"
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-actions", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-button-row", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "ghost-button", onClick: copyVerse, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "copy", size: 14 }),
+                  " Copy"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "ghost-button", onClick: shareVerse, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "share", size: 14 }),
+                  " Share"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: `ghost-button ${showThemeEditor ? "active" : ""}`, onClick: () => setShowThemeEditor((open4) => !open4), children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "palette", size: 14 }),
+                  " Edit Theme"
+                ] })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-                "input",
-                {
-                  type: "range",
-                  "aria-label": "Verse font size",
-                  min: 24,
-                  max: 90,
-                  value: theme.fontSize,
-                  onChange: (event) => setTheme({ ...theme, fontSize: Number(event.target.value) })
-                }
-              ),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-theme-colors", children: [
+              showThemeEditor && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-theme-editor", children: [
                 /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
-                  "Text ",
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "color", value: theme.color, onChange: (event) => setTheme({ ...theme, color: event.target.value }) })
+                  "Font Size (",
+                  theme.fontSize,
+                  ")"
                 ] }),
                 /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
-                  "Background ",
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "color", value: theme.bg, onChange: (event) => setTheme({ ...theme, bg: event.target.value }) })
-                ] })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "scripture-theme-colors", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
-                "Align",
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("select", { "aria-label": "Verse text alignment", className: "input", value: theme.textAlign || "center", onChange: (event) => setTheme({ ...theme, textAlign: event.target.value }), children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "left", children: "Left" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "center", children: "Center" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "right", children: "Right" })
-                ] })
-              ] }) }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
-                "Vertical Position",
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("select", { className: "input", "aria-label": "Verse vertical position", value: theme.verticalAlign || "center", onChange: (event) => setTheme({ ...theme, verticalAlign: event.target.value, textBoxY: void 0 }), children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "top", children: "Top Half" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "center", children: "Center" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "bottom", children: "Bottom Half" })
-                ] })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
-                "Content Width \xB7 ",
-                theme.textBoxWidth ?? 90,
-                "%",
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "range", "aria-label": "Verse content width", min: 40, max: 100, value: theme.textBoxWidth ?? 90, onChange: (event) => setTheme({ ...theme, textBoxWidth: Number(event.target.value) }) })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
-                "Content Height \xB7 ",
-                theme.textBoxHeight ?? 70,
-                "%",
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "range", "aria-label": "Verse content height", min: 25, max: 100, value: theme.textBoxHeight ?? 70, onChange: (event) => setTheme({ ...theme, textBoxHeight: Number(event.target.value) }) })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-theme-colors", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "checkbox", checked: theme.fitToCanvas !== false, onChange: (event) => setTheme({ ...theme, fitToCanvas: event.target.checked }) }),
+                  " Fit text to canvas"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  "input",
+                  {
+                    type: "range",
+                    "aria-label": "Verse font size",
+                    min: 24,
+                    max: 90,
+                    value: theme.fontSize,
+                    onChange: (event) => setTheme({ ...theme, fontSize: Number(event.target.value) })
+                  }
+                ),
                 /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
-                  "Horizontal offset",
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "range", "aria-label": "Verse horizontal offset", min: 0, max: 100 - (theme.textBoxWidth ?? 90), value: theme.textBoxX ?? (100 - (theme.textBoxWidth ?? 90)) / 2, onChange: (event) => setTheme({ ...theme, textBoxX: Number(event.target.value) }) })
+                  "Font family",
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("select", { className: "input", "aria-label": "Verse font family", value: theme.fontFamily || "Manrope", onChange: (event) => setTheme({ ...theme, fontFamily: event.target.value }), children: ["Manrope", "Inter", "Segoe UI", "Arial", "Georgia", "Times New Roman", "Verdana"].map((font) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { children: font }, font)) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-theme-colors", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                    "Text ",
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "color", value: theme.color, onChange: (event) => setTheme({ ...theme, color: event.target.value }) })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                    "Background ",
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "color", value: theme.bg, onChange: (event) => setTheme({ ...theme, bg: event.target.value }) })
+                  ] })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "scripture-theme-colors", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                  "Align",
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("select", { "aria-label": "Verse text alignment", className: "input", value: theme.textAlign || "center", onChange: (event) => setTheme({ ...theme, textAlign: event.target.value }), children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "left", children: "Left" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "center", children: "Center" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "right", children: "Right" })
+                  ] })
+                ] }) }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                  "Vertical Position",
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("select", { className: "input", "aria-label": "Verse vertical position", value: theme.verticalAlign || "center", onChange: (event) => setTheme({ ...theme, verticalAlign: event.target.value, textBoxY: void 0 }), children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "top", children: "Top Half" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "center", children: "Center" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "bottom", children: "Bottom Half" })
+                  ] })
                 ] }),
                 /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
-                  "Vertical offset",
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "range", "aria-label": "Verse vertical offset", min: 0, max: 100 - (theme.textBoxHeight ?? 70), value: theme.textBoxY ?? (theme.verticalAlign === "top" ? 6 : theme.verticalAlign === "bottom" ? 94 - (theme.textBoxHeight ?? 70) : (100 - (theme.textBoxHeight ?? 70)) / 2), onChange: (event) => setTheme({ ...theme, textBoxY: Number(event.target.value) }) })
-                ] })
+                  "Content Width \xB7 ",
+                  theme.textBoxWidth ?? 90,
+                  "%",
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "range", "aria-label": "Verse content width", min: 40, max: 100, value: theme.textBoxWidth ?? 90, onChange: (event) => setTheme({ ...theme, textBoxWidth: Number(event.target.value) }) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                  "Content Height \xB7 ",
+                  theme.textBoxHeight ?? 70,
+                  "%",
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "range", "aria-label": "Verse content height", min: 25, max: 100, value: theme.textBoxHeight ?? 70, onChange: (event) => setTheme({ ...theme, textBoxHeight: Number(event.target.value) }) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-theme-colors", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                    "Horizontal offset",
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "range", "aria-label": "Verse horizontal offset", min: 0, max: 100 - (theme.textBoxWidth ?? 90), value: theme.textBoxX ?? (100 - (theme.textBoxWidth ?? 90)) / 2, onChange: (event) => setTheme({ ...theme, textBoxX: Number(event.target.value) }) })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                    "Vertical offset",
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "range", "aria-label": "Verse vertical offset", min: 0, max: 100 - (theme.textBoxHeight ?? 70), value: theme.textBoxY ?? (theme.verticalAlign === "top" ? 6 : theme.verticalAlign === "bottom" ? 94 - (theme.textBoxHeight ?? 70) : (100 - (theme.textBoxHeight ?? 70)) / 2), onChange: (event) => setTheme({ ...theme, textBoxY: Number(event.target.value) }) })
+                  ] })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "text-button", onClick: () => setTheme({ ...theme, textBoxX: void 0, textBoxY: void 0 }), children: "Reset offsets" }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+                  "Background media path",
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { className: "input", "aria-label": "Verse background path", value: theme.backgroundImage?.startsWith("data:") ? "Imported browser media" : theme.backgroundImage || "", readOnly: theme.backgroundImage?.startsWith("data:"), placeholder: "File path or HTTPS URL", onChange: (event) => setTheme({ ...theme, backgroundImage: event.target.value, backgroundType: presentationMediaType(event.target.value), gradient: "" }) })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-theme-colors", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "soft-button", onClick: () => {
+                    void chooseBackground();
+                  }, children: "Choose image or video" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "text-button", onClick: () => setTheme({ ...theme, backgroundImage: "", backgroundType: void 0 }), children: "Remove background" })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "Theme changes apply immediately to the selected verse, including when it is already live." })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "text-button", onClick: () => setTheme({ ...theme, textBoxX: void 0, textBoxY: void 0 }), children: "Reset offsets" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
-                "Background media path",
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { className: "input", "aria-label": "Verse background path", value: theme.backgroundImage?.startsWith("data:") ? "Imported browser media" : theme.backgroundImage || "", readOnly: theme.backgroundImage?.startsWith("data:"), placeholder: "File path or HTTPS URL", onChange: (event) => setTheme({ ...theme, backgroundImage: event.target.value, backgroundType: presentationMediaType(event.target.value), gradient: "" }) })
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "send-projector-btn", onClick: sendToProjector, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "send", size: 15 }),
+                " ",
+                selectedVerses.length > 1 ? "Send passage to projector" : "Send to Projector"
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "scripture-theme-colors", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "soft-button", onClick: () => {
-                  void chooseBackground();
-                }, children: "Choose image or video" }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "text-button", onClick: () => setTheme({ ...theme, backgroundImage: "", backgroundType: void 0 }), children: "Remove background" })
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "ghost-button", onClick: addToSchedule, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "queue", size: 15 }),
+                " Add to Schedule"
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-meta-grid", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "meta-card", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-label", children: "Word Count" }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-value", children: wordCount })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "Theme changes apply immediately to the selected verse, including when it is already live." })
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "meta-card", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-label", children: "Style" }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-value", children: "Lyric Bold" })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "meta-card", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-label", children: "Motion" }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-value", children: "Static" })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "meta-card", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-label", children: "Translation" }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-value", children: selectedTranslation.toUpperCase() })
+              ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "send-projector-btn", onClick: sendToProjector, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "send", size: 15 }),
-              " ",
-              selectedVerses.length > 1 ? "Send passage to projector" : "Send to Projector"
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "ghost-button", onClick: addToSchedule, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AppIcon, { name: "queue", size: 15 }),
-              " Add to Schedule"
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "projection-preview", "aria-label": "Scripture projection preview", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(SceneRenderer, { scene: createGeneratedTextScene({ projectId: 0, cueId: 0, title: selection.reference, text: selection.text || selectedVerse.text, theme, order: 1, kind: "scripture", reference: `${selection.reference} \xB7 ${selectedTranslation}`, slideIndex: 1 }) }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { className: "preview-label", children: [
+                "Preview",
+                dualMode && secondTranslation ? " \xB7 Dual" : ""
+              ] })
             ] })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "inspector-meta-grid", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "meta-card", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-label", children: "Word Count" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-value", children: wordCount })
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "meta-card", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-label", children: "Style" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-value", children: "Lyric Bold" })
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "meta-card", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-label", children: "Motion" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-value", children: "Static" })
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "meta-card", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-label", children: "Translation" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "meta-card-value", children: selectedTranslation.toUpperCase() })
-            ] })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "projection-preview", "aria-label": "Scripture projection preview", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(SceneRenderer, { scene: createGeneratedTextScene({ projectId: 0, cueId: 0, title: selection.reference, text: selection.text || selectedVerse.text, theme, order: 1, kind: "scripture", reference: `${selection.reference} \xB7 ${selectedTranslation}`, slideIndex: 1 }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { className: "preview-label", children: [
-              "Preview",
-              dualMode && secondTranslation ? " \xB7 Dual" : ""
-            ] })
+          ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { padding: 24, textAlign: "center", color: "var(--text-muted)", fontSize: "0.82rem" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: "2rem", marginBottom: 8 }, children: "\u{1F4D6}" }),
+            "Select a verse to see details and send to projector"
           ] })
-        ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { padding: 24, textAlign: "center", color: "var(--text-muted)", fontSize: "0.82rem" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: "2rem", marginBottom: 8 }, children: "\u{1F4D6}" }),
-          "Select a verse to see details and send to projector"
         ] }),
         toast && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { padding: "8px 14px 14px" }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ui-inline-notice", children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: toast.title }),
@@ -18219,7 +18248,7 @@ ${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}`
       markDisplayed(match, true);
       if (!automatic) callbacks.current.onNotify?.("Scripture sent live", `${match.reference} \xB7 ${code}`, "success");
     }, [markDisplayed]);
-    const analyze = import_react6.default.useCallback(async (text) => {
+    const analyze = import_react6.default.useCallback(async (text, allowAutomatic = true) => {
       const target = translationRef.current;
       if (!target || !text.trim()) return;
       const sequence = ++matchSequence.current;
@@ -18236,14 +18265,14 @@ ${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}`
           const key = `${target.code}:${match.reference}`;
           const prior = observations.current.get(key);
           const count = prior && at - prior.at < 15e3 && (normalize3(prior.text) !== normalize3(text) || at - prior.at >= 3e3) ? prior.count + 1 : prior && at - prior.at < 15e3 ? prior.count : 1;
-          observations.current.set(key, { count, at, text });
+          if (allowAutomatic) observations.current.set(key, { count, at, text });
           updateSession((current) => {
             const existing = current.matches.find((item) => item.reference === match.reference && item.translation === target.code);
             if (existing) return current;
             const detection = { ...match, id: createSessionId(), translation: target.code, at, displayed: false };
             return { ...current, matches: [...current.matches, detection].slice(-500) };
           });
-          if (match === matches2[0] && settingsRef.current.auto && canAutomaticallyPresent(match, count)) present(match, true);
+          if (allowAutomatic && match === matches2[0] && settingsRef.current.auto && canAutomaticallyPresent(match, count)) present(match, true);
         }
       } catch (error) {
         if (sequence === matchSequence.current) setMessage(error?.message || "Could not match scripture.");
@@ -18415,7 +18444,7 @@ ${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}`
       const text = manualText.trim();
       updateSession((current) => ({ ...current, transcript: [...current.transcript, { id: createSessionId(), text, at: Date.now(), source: settings.engine }] }));
       setManualText("");
-      void analyze(text);
+      void analyze(text, false);
     };
     const newNotes = () => {
       service.current?.stop();
@@ -20947,6 +20976,14 @@ ${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}`
     "Instrumental"
   ];
   var EditorWorkspace = ({
+    songs,
+    songSearchQuery,
+    onSongSearchChange,
+    onSelectSong,
+    onAddSong,
+    previewText,
+    liveScene,
+    liveSlide,
     selectedSong,
     selectedSectionId,
     currentSlide,
@@ -20992,62 +21029,92 @@ ${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}`
     onApplyToCurrentServiceItem
   }) => {
     const [inspectorTab, setInspectorTab] = (0, import_react10.useState)("content");
+    const [sequenceOpen, setSequenceOpen] = (0, import_react10.useState)(true);
+    const [inspectorOpen, setInspectorOpen] = (0, import_react10.useState)(true);
     const backgroundAssets = mediaAssets.filter((asset) => (asset.type === "image" || asset.type === "video") && asset.path);
     const toFileUrl2 = (value) => presentationAssetUrl(value);
     return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
       "div",
       {
-        className: "workspace-grid workspace-editor",
-        style: { gridTemplateColumns: `${paneSizes.editorLeft}px minmax(0, 1fr) ${paneSizes.editorRight}px` },
+        className: `workspace-grid workspace-editor ${!sequenceOpen ? "sequence-collapsed" : ""} ${!inspectorOpen ? "inspector-collapsed" : ""}`,
+        style: { "--editor-left": `${paneSizes.editorLeft}px`, "--editor-right": `${paneSizes.editorRight}px` },
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("aside", { className: "panel sequence-panel", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header editor-sequence-header", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "panel-eyebrow", children: "ARRANGEMENT" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h2", { children: "Slide Sequence" })
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "panel-collapse", "aria-expanded": sequenceOpen, onClick: () => setSequenceOpen(!sequenceOpen), children: sequenceOpen ? "Collapse song navigation" : "Show songs" }),
+            sequenceOpen && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("details", { className: "editor-song-browser", open: true, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("summary", { children: [
+                  "Song library (",
+                  songs.length,
+                  ")"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { className: "input", "aria-label": "Search songs in editor", placeholder: "Search songs or lyrics", value: songSearchQuery, onChange: (event) => onSongSearchChange(event.target.value) }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "soft-button", onClick: onAddSong, children: "Add song" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "editor-song-list", "aria-label": "Songs", children: [
+                  songs.map((song) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: selectedSong?.id === song.id ? "active" : "", "aria-pressed": selectedSong?.id === song.id, onClick: () => onSelectSong(song.id), children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: song.title }),
+                    song.artist && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: song.artist })
+                  ] }, song.id)),
+                  !songs.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { children: "No matching songs." })
+                ] })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "text-button", onClick: onAddSection, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "plus", size: 13 }),
-                " Add"
-              ] })
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "sequence-list", children: (selectedSong?.sections || []).map((section, index) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
-              "button",
-              {
-                draggable: true,
-                onDragStart: () => onSetEditorDragIndex(index),
-                onDragOver: (event) => event.preventDefault(),
-                onDrop: () => {
-                  if (editorDragIndex == null || editorDragIndex === index) return;
-                  onMoveSongSection(editorDragIndex, index);
-                  onSetEditorDragIndex(null);
-                  onNotify("Section order updated", "Slide sequence reordered", "info");
-                },
-                className: `sequence-item ${selectedSectionId === section.id ? "active" : ""}`,
-                onClick: () => onPickSection(section.id),
-                onDoubleClick: () => onPickSection(section.id, true),
-                children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: String(index + 1).padStart(2, "0") }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: section.type }),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: stripChordMarkup2(section.text).slice(0, 84) || "Empty section" })
-                  ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-                    "button",
-                    {
-                      className: "seq-delete-btn",
-                      title: "Delete section",
-                      onClick: (e) => {
-                        e.stopPropagation();
-                        onDeleteSection(section.id);
-                      },
-                      children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "trash", size: 13 })
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header editor-sequence-header", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "panel-eyebrow", children: "ARRANGEMENT" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h2", { children: "Slide Sequence" })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "text-button", onClick: onAddSection, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "plus", size: 13 }),
+                  " Add"
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "sequence-list", children: (selectedSong?.sections || []).map((section, index) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                "div",
+                {
+                  role: "button",
+                  tabIndex: 0,
+                  draggable: true,
+                  onDragStart: () => onSetEditorDragIndex(index),
+                  onDragOver: (event) => event.preventDefault(),
+                  onDrop: () => {
+                    if (editorDragIndex == null || editorDragIndex === index) return;
+                    onMoveSongSection(editorDragIndex, index);
+                    onSetEditorDragIndex(null);
+                    onNotify("Section order updated", "Slide sequence reordered", "info");
+                  },
+                  className: `sequence-item ${selectedSectionId === section.id ? "active" : ""}`,
+                  onClick: () => onPickSection(section.id),
+                  onDoubleClick: () => onPickSection(section.id, true),
+                  onKeyDown: (event) => {
+                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                      event.preventDefault();
+                      onPickSection(section.id);
                     }
-                  )
-                ]
-              },
-              section.id
-            )) })
+                  },
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: String(index + 1).padStart(2, "0") }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: section.type }),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: stripChordMarkup2(section.text).slice(0, 84) || "Empty section" })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                      "button",
+                      {
+                        className: "seq-delete-btn",
+                        title: "Delete section",
+                        onDoubleClick: (event) => event.stopPropagation(),
+                        onClick: (e) => {
+                          e.stopPropagation();
+                          onDeleteSection(section.id);
+                        },
+                        children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "trash", size: 13 })
+                      }
+                    )
+                  ]
+                },
+                section.id
+              )) })
+            ] })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "panel stage-panel", children: [
             /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header", children: [
@@ -21080,30 +21147,15 @@ ${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}`
               ] })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "stage-canvas", style: { position: "relative", color: theme.color, background: theme.bg }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(PresentationBackground, { source: theme.backgroundImage, type: theme.backgroundType, gradient: theme.gradient, opacity: theme.opacity, blur: theme.blur }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "slide-overlay live" }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-                FitText,
-                {
-                  value: currentSlide || "Select a section",
-                  className: "editor-fit",
-                  baseFontSize: theme.fontSize,
-                  fontFamily: theme.fontFamily || "Manrope",
-                  fontWeight: theme.fontWeight || 700,
-                  textAlign: theme.textAlign || "center",
-                  verticalAlign: theme.verticalAlign || "center",
-                  textBoxWidth: theme.textBoxWidth ?? 90,
-                  textBoxHeight: theme.textBoxHeight ?? 70,
-                  textBoxX: theme.textBoxX,
-                  textBoxY: theme.textBoxY,
-                  style: { position: "absolute", inset: 0, zIndex: 1, color: theme.color },
-                  "aria-label": "Song slide preview"
-                }
-              ),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: `live-pill stage${isOnAir ? " on-air" : ""}`, children: isOnAir ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "live-dot" }),
-                " ON AIR"
-              ] }) : "Preview" })
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "song-preview-scene", "aria-label": "Song slide preview", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(SceneRenderer, { scene: createGeneratedTextScene({ projectId: 0, cueId: 0, title: selectedSong?.title || "Song preview", text: previewText || "Select a section", theme, order: 1, kind: "song", slideIndex: 1 }) }) }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "live-pill stage", children: "Preview" })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "editor-live-monitor", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("strong", { children: [
+                "Live output ",
+                isOnAir ? "\xB7 On air" : "\xB7 Standby"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "editor-live-canvas", "aria-label": "Live output monitor", children: isOnAir && (liveScene || liveSlide) ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(SceneRenderer, { scene: liveScene || createGeneratedTextScene({ projectId: 0, cueId: 0, title: "Live output", text: liveSlide, theme, order: 1, kind: "song", slideIndex: 1 }) }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Standby" }) })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "stage-toolbar", children: [
               /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { className: "stage-label", children: [
@@ -21118,313 +21170,316 @@ ${secondTranslation.toUpperCase()}: ${formatScriptureSelection(secondary).text}`
             ] })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("aside", { className: "panel inspector-panel", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "panel-eyebrow", children: "INSPECTOR" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h2", { children: "Editor" })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "settings", size: 16 })
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "inspector-content", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "editor-inspector-tabs", role: "tablist", "aria-label": "Song editor inspector", children: [["content", "Content"], ["background", "Background & Style"], ["text", "Text & Position"]].map(([key, label]) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { role: "tab", "aria-selected": inspectorTab === key, className: inspectorTab === key ? "active" : "", onClick: () => setInspectorTab(key), children: label }, key)) }),
-              inspectorTab === "content" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "editor-inspector-section", role: "tabpanel", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Section Type" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("select", { className: "input", value: editorType, onChange: (event) => onEditorTypeChange(event.target.value), children: SECTION_TYPES.map((item) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: item, children: item }, item)) }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Section Text" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-                  RichTextEditor,
-                  {
-                    value: editorText,
-                    onChange: onEditorTextChange,
-                    placeholder: "Type lyrics, then format them for the screen...",
-                    "aria-label": "Section rich text"
-                  }
-                )
-              ] }),
-              inspectorTab === "background" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "editor-inspector-section", role: "tabpanel", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "bg-tab-group", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: `bg-tab ${bgManagerTab === "media" ? "active" : ""}`, onClick: () => onSetBgManagerTab("media"), children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "media", size: 13 }),
-                    " Media"
-                  ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: `bg-tab ${bgManagerTab === "gradient" ? "active" : ""}`, onClick: () => onSetBgManagerTab("gradient"), children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "spark", size: 13 }),
-                    " Gradient"
-                  ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: `bg-tab ${bgManagerTab === "color" ? "active" : ""}`, onClick: () => onSetBgManagerTab("color"), children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "palette", size: 13 }),
-                    " Color"
-                  ] })
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "panel-collapse", "aria-expanded": inspectorOpen, onClick: () => setInspectorOpen(!inspectorOpen), children: inspectorOpen ? "Collapse inspector" : "Show inspector" }),
+            inspectorOpen && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "panel-header", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "panel-eyebrow", children: "INSPECTOR" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h2", { children: "Editor" })
                 ] }),
-                bgManagerTab === "media" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Active Media" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "active-media-preview", children: theme.backgroundImage ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(PresentationBackground, { source: theme.backgroundImage, type: theme.backgroundType }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { style: { display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--text-muted)", fontSize: "0.78rem" }, children: "No media selected" }) }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Background image or video path" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "settings", size: 16 })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "inspector-content", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "editor-inspector-tabs", role: "tablist", "aria-label": "Song editor inspector", children: [["content", "Content"], ["background", "Background & Style"], ["text", "Text & Position"]].map(([key, label]) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { role: "tab", "aria-selected": inspectorTab === key, className: inspectorTab === key ? "active" : "", onClick: () => setInspectorTab(inspectorTab === key ? null : key), children: label }, key)) }),
+                inspectorTab === "content" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "editor-inspector-section", role: "tabpanel", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Section Type" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("select", { className: "input", value: editorType, onChange: (event) => onEditorTypeChange(event.target.value), children: SECTION_TYPES.map((item) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: item, children: item }, item)) }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Section Text" }),
                   /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-                    "input",
+                    RichTextEditor,
                     {
-                      className: "input",
-                      value: theme.backgroundImage?.startsWith("data:") ? "Imported browser media" : theme.backgroundImage || "",
-                      readOnly: theme.backgroundImage?.startsWith("data:"),
-                      onChange: (event) => onSetTheme({ ...theme, backgroundImage: event.target.value, backgroundType: presentationMediaType(event.target.value), gradient: "" }),
-                      placeholder: "Choose a file, paste a path, or enter an HTTPS URL"
+                      value: editorText,
+                      onChange: onEditorTextChange,
+                      placeholder: "Type lyrics, then format them for the screen...",
+                      "aria-label": "Section rich text"
                     }
-                  ),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "background-picker-label", children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Quick Picker" }),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
-                      backgroundAssets.length,
-                      " asset",
-                      backgroundAssets.length === 1 ? "" : "s"
+                  )
+                ] }),
+                inspectorTab === "background" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "editor-inspector-section", role: "tabpanel", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "bg-tab-group", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: `bg-tab ${bgManagerTab === "media" ? "active" : ""}`, onClick: () => onSetBgManagerTab("media"), children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "media", size: 13 }),
+                      " Media"
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: `bg-tab ${bgManagerTab === "gradient" ? "active" : ""}`, onClick: () => onSetBgManagerTab("gradient"), children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "spark", size: 13 }),
+                      " Gradient"
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: `bg-tab ${bgManagerTab === "color" ? "active" : ""}`, onClick: () => onSetBgManagerTab("color"), children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "palette", size: 13 }),
+                      " Color"
                     ] })
                   ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "quick-picker-grid", children: [
-                    backgroundAssets.map((asset) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
-                      "button",
-                      {
-                        type: "button",
-                        className: `quick-picker-item ${!theme.gradient && theme.backgroundImage === asset.path ? "active" : ""}`,
-                        onClick: () => onPickBackground(asset),
-                        title: `Use ${asset.name || "background"}`,
-                        children: [
-                          asset.type === "video" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("video", { src: toFileUrl2(asset.path), muted: true, playsInline: true, preload: "metadata" }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("img", { src: toFileUrl2(asset.path), alt: asset.name || "Background" }),
-                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: asset.name || "Background" })
-                        ]
-                      },
-                      asset.id
-                    )),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "quick-picker-add", type: "button", onClick: onAddBackground, "aria-label": "Add background", title: "Add image or video background", children: "+" })
-                  ] }),
-                  !backgroundAssets.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "background-picker-empty", children: "No backgrounds yet. Add an image or video here, or import it from Media." })
-                ] }),
-                bgManagerTab === "gradient" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Gradient Colors" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "gradient-picker-row", children: [
+                  bgManagerTab === "media" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Active Media" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "active-media-preview", children: theme.backgroundImage ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(PresentationBackground, { source: theme.backgroundImage, type: theme.backgroundType }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { style: { display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--text-muted)", fontSize: "0.78rem" }, children: "No media selected" }) }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Background image or video path" }),
                     /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
                       "input",
                       {
-                        type: "color",
-                        value: gradientStart,
-                        onChange: (e) => {
-                          onSetGradientStart(e.target.value);
-                          onSetTheme({ ...theme, gradient: `linear-gradient(135deg, ${e.target.value}, ${gradientEnd})`, backgroundImage: "" });
-                        }
+                        className: "input",
+                        value: theme.backgroundImage?.startsWith("data:") ? "Imported browser media" : theme.backgroundImage || "",
+                        readOnly: theme.backgroundImage?.startsWith("data:"),
+                        onChange: (event) => onSetTheme({ ...theme, backgroundImage: event.target.value, backgroundType: presentationMediaType(event.target.value), gradient: "" }),
+                        placeholder: "Choose a file, paste a path, or enter an HTTPS URL"
                       }
                     ),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "gradient-preview", style: { background: `linear-gradient(135deg, ${gradientStart}, ${gradientEnd})` } }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "background-picker-label", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Quick Picker" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
+                        backgroundAssets.length,
+                        " asset",
+                        backgroundAssets.length === 1 ? "" : "s"
+                      ] })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "quick-picker-grid", children: [
+                      backgroundAssets.map((asset) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                        "button",
+                        {
+                          type: "button",
+                          className: `quick-picker-item ${!theme.gradient && theme.backgroundImage === asset.path ? "active" : ""}`,
+                          onClick: () => onPickBackground(asset),
+                          title: `Use ${asset.name || "background"}`,
+                          children: [
+                            asset.type === "video" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("video", { src: toFileUrl2(asset.path), muted: true, playsInline: true, preload: "metadata" }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("img", { src: toFileUrl2(asset.path), alt: asset.name || "Background" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: asset.name || "Background" })
+                          ]
+                        },
+                        asset.id
+                      )),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "quick-picker-add", type: "button", onClick: onAddBackground, "aria-label": "Add background", title: "Add image or video background", children: "+" })
+                    ] }),
+                    !backgroundAssets.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "background-picker-empty", children: "No backgrounds yet. Add an image or video here, or import it from Media." })
+                  ] }),
+                  bgManagerTab === "gradient" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Gradient Colors" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "gradient-picker-row", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                        "input",
+                        {
+                          type: "color",
+                          value: gradientStart,
+                          onChange: (e) => {
+                            onSetGradientStart(e.target.value);
+                            onSetTheme({ ...theme, gradient: `linear-gradient(135deg, ${e.target.value}, ${gradientEnd})`, backgroundImage: "" });
+                          }
+                        }
+                      ),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "gradient-preview", style: { background: `linear-gradient(135deg, ${gradientStart}, ${gradientEnd})` } }),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                        "input",
+                        {
+                          type: "color",
+                          value: gradientEnd,
+                          onChange: (e) => {
+                            onSetGradientEnd(e.target.value);
+                            onSetTheme({ ...theme, gradient: `linear-gradient(135deg, ${gradientStart}, ${e.target.value})`, backgroundImage: "" });
+                          }
+                        }
+                      )
+                    ] })
+                  ] }),
+                  bgManagerTab === "color" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Background Color" }),
                     /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
                       "input",
                       {
                         type: "color",
-                        value: gradientEnd,
-                        onChange: (e) => {
-                          onSetGradientEnd(e.target.value);
-                          onSetTheme({ ...theme, gradient: `linear-gradient(135deg, ${gradientStart}, ${e.target.value})`, backgroundImage: "" });
-                        }
+                        value: theme.bg,
+                        onChange: (event) => onSetTheme({ ...theme, bg: event.target.value, gradient: "", backgroundImage: "" })
+                      }
+                    )
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "slider-row", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "slider-label", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Opacity" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                        theme.opacity ?? 100,
+                        "%"
+                      ] })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                      "input",
+                      {
+                        type: "range",
+                        min: 0,
+                        max: 100,
+                        value: theme.opacity ?? 100,
+                        onChange: (e) => onSetTheme({ ...theme, opacity: Number(e.target.value) })
+                      }
+                    )
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "slider-row", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "slider-label", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Blur" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+                        theme.blur ?? 0,
+                        "px"
+                      ] })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                      "input",
+                      {
+                        type: "range",
+                        min: 0,
+                        max: 20,
+                        value: theme.blur ?? 0,
+                        onChange: (e) => onSetTheme({ ...theme, blur: Number(e.target.value) })
                       }
                     )
                   ] })
                 ] }),
-                bgManagerTab === "color" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Background Color" }),
+                inspectorTab === "text" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "editor-inspector-section", role: "tabpanel", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+                    "Font Size (",
+                    theme.fontSize,
+                    "px)"
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { type: "checkbox", checked: theme.fitToCanvas !== false, onChange: (event) => onSetTheme({ ...theme, fitToCanvas: event.target.checked }) }),
+                    " Fit text to canvas"
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                    "input",
+                    {
+                      type: "range",
+                      min: 24,
+                      max: 96,
+                      value: theme.fontSize,
+                      onChange: (event) => onSetTheme({ ...theme, fontSize: Number(event.target.value) })
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+                    "Content Width (",
+                    theme.textBoxWidth ?? 90,
+                    "%)"
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                    "input",
+                    {
+                      type: "range",
+                      "aria-label": "Content Width",
+                      min: 40,
+                      max: 100,
+                      value: theme.textBoxWidth ?? 90,
+                      onChange: (event) => onSetTheme({ ...theme, textBoxWidth: Number(event.target.value) })
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+                    "Content Height (",
+                    theme.textBoxHeight ?? 70,
+                    "%)"
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                    "input",
+                    {
+                      type: "range",
+                      "aria-label": "Content Height",
+                      min: 25,
+                      max: 100,
+                      value: theme.textBoxHeight ?? 70,
+                      onChange: (event) => onSetTheme({ ...theme, textBoxHeight: Number(event.target.value) })
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Font Family" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                    "select",
+                    {
+                      className: "input",
+                      "aria-label": "Font Family",
+                      value: theme.fontFamily || "Manrope",
+                      onChange: (event) => onSetTheme({ ...theme, fontFamily: event.target.value }),
+                      children: ["Manrope", "Inter", "Segoe UI", "Arial", "Georgia", "Times New Roman", "Verdana"].map((font) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { children: font }, font))
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+                    "Font Weight (",
+                    theme.fontWeight || 700,
+                    ")"
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                    "input",
+                    {
+                      type: "range",
+                      min: 300,
+                      max: 900,
+                      step: 100,
+                      value: theme.fontWeight || 700,
+                      onChange: (event) => onSetTheme({ ...theme, fontWeight: Number(event.target.value) })
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Text Alignment" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                    "select",
+                    {
+                      className: "input",
+                      "aria-label": "Text Alignment",
+                      value: theme.textAlign || "center",
+                      onChange: (event) => onSetTheme({ ...theme, textAlign: event.target.value }),
+                      children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "left", children: "Left" }),
+                        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "center", children: "Center" }),
+                        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "right", children: "Right" })
+                      ]
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Vertical Position" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                    "select",
+                    {
+                      className: "input",
+                      "aria-label": "Vertical Position",
+                      value: theme.verticalAlign || "center",
+                      onChange: (event) => onSetTheme({ ...theme, verticalAlign: event.target.value, textBoxY: void 0 }),
+                      children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "top", children: "Top Half" }),
+                        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "center", children: "Center" }),
+                        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "bottom", children: "Bottom Half" })
+                      ]
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "editor-position-grid", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+                      "Horizontal offset (",
+                      theme.textBoxX ?? "auto",
+                      "%)",
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { "aria-label": "Horizontal offset", type: "range", min: 0, max: 100 - (theme.textBoxWidth ?? 90), value: theme.textBoxX ?? (100 - (theme.textBoxWidth ?? 90)) / 2, onChange: (event) => onSetTheme({ ...theme, textBoxX: Number(event.target.value) }) })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+                      "Vertical offset (",
+                      theme.textBoxY ?? "auto",
+                      "%)",
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { "aria-label": "Vertical offset", type: "range", min: 0, max: 100 - (theme.textBoxHeight ?? 70), value: theme.textBoxY ?? (theme.verticalAlign === "top" ? 6 : theme.verticalAlign === "bottom" ? 94 - (theme.textBoxHeight ?? 70) : (100 - (theme.textBoxHeight ?? 70)) / 2), onChange: (event) => onSetTheme({ ...theme, textBoxY: Number(event.target.value) }) })
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "text-button", onClick: () => onSetTheme({ ...theme, textBoxX: void 0, textBoxY: void 0 }), children: "Reset offsets" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Text Color" }),
                   /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
                     "input",
                     {
                       type: "color",
-                      value: theme.bg,
-                      onChange: (event) => onSetTheme({ ...theme, bg: event.target.value, gradient: "", backgroundImage: "" })
+                      value: theme.color,
+                      onChange: (event) => onSetTheme({ ...theme, color: event.target.value })
                     }
                   )
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "slider-row", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "slider-label", children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Opacity" }),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
-                      theme.opacity ?? 100,
-                      "%"
-                    ] })
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "button-row", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "soft-button full", onClick: onSaveSectionEdits, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "save", size: 14 }),
+                    " Save Section"
                   ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-                    "input",
-                    {
-                      type: "range",
-                      min: 0,
-                      max: 100,
-                      value: theme.opacity ?? 100,
-                      onChange: (e) => onSetTheme({ ...theme, opacity: Number(e.target.value) })
-                    }
-                  )
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "slider-row", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "slider-label", children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "Blur" }),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
-                      theme.blur ?? 0,
-                      "px"
-                    ] })
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "live-button full", onClick: onGoLive, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "send", size: 14 }),
+                    " Send Live"
                   ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-                    "input",
-                    {
-                      type: "range",
-                      min: 0,
-                      max: 20,
-                      value: theme.blur ?? 0,
-                      onChange: (e) => onSetTheme({ ...theme, blur: Number(e.target.value) })
-                    }
-                  )
-                ] })
-              ] }),
-              inspectorTab === "text" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "editor-inspector-section", role: "tabpanel", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
-                  "Font Size (",
-                  theme.fontSize,
-                  "px)"
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-                  "input",
-                  {
-                    type: "range",
-                    min: 24,
-                    max: 96,
-                    value: theme.fontSize,
-                    onChange: (event) => onSetTheme({ ...theme, fontSize: Number(event.target.value) })
-                  }
-                ),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
-                  "Content Width (",
-                  theme.textBoxWidth ?? 90,
-                  "%)"
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-                  "input",
-                  {
-                    type: "range",
-                    "aria-label": "Content Width",
-                    min: 40,
-                    max: 100,
-                    value: theme.textBoxWidth ?? 90,
-                    onChange: (event) => onSetTheme({ ...theme, textBoxWidth: Number(event.target.value) })
-                  }
-                ),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
-                  "Content Height (",
-                  theme.textBoxHeight ?? 70,
-                  "%)"
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-                  "input",
-                  {
-                    type: "range",
-                    "aria-label": "Content Height",
-                    min: 25,
-                    max: 100,
-                    value: theme.textBoxHeight ?? 70,
-                    onChange: (event) => onSetTheme({ ...theme, textBoxHeight: Number(event.target.value) })
-                  }
-                ),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Font Family" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
-                  "select",
-                  {
-                    className: "input",
-                    "aria-label": "Font Family",
-                    value: theme.fontFamily || "Manrope",
-                    onChange: (event) => onSetTheme({ ...theme, fontFamily: event.target.value }),
-                    children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "Manrope", children: "Manrope" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "Inter", children: "Inter" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "Segoe UI", children: "Segoe UI" })
-                    ]
-                  }
-                ),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
-                  "Font Weight (",
-                  theme.fontWeight || 700,
-                  ")"
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-                  "input",
-                  {
-                    type: "range",
-                    min: 300,
-                    max: 900,
-                    step: 100,
-                    value: theme.fontWeight || 700,
-                    onChange: (event) => onSetTheme({ ...theme, fontWeight: Number(event.target.value) })
-                  }
-                ),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Text Alignment" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
-                  "select",
-                  {
-                    className: "input",
-                    "aria-label": "Text Alignment",
-                    value: theme.textAlign || "center",
-                    onChange: (event) => onSetTheme({ ...theme, textAlign: event.target.value }),
-                    children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "left", children: "Left" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "center", children: "Center" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "right", children: "Right" })
-                    ]
-                  }
-                ),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Vertical Position" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
-                  "select",
-                  {
-                    className: "input",
-                    "aria-label": "Vertical Position",
-                    value: theme.verticalAlign || "center",
-                    onChange: (event) => onSetTheme({ ...theme, verticalAlign: event.target.value, textBoxY: void 0 }),
-                    children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "top", children: "Top Half" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "center", children: "Center" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "bottom", children: "Bottom Half" })
-                    ]
-                  }
-                ),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "editor-position-grid", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
-                    "Horizontal offset (",
-                    theme.textBoxX ?? "auto",
-                    "%)",
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { "aria-label": "Horizontal offset", type: "range", min: 0, max: 100 - (theme.textBoxWidth ?? 90), value: theme.textBoxX ?? (100 - (theme.textBoxWidth ?? 90)) / 2, onChange: (event) => onSetTheme({ ...theme, textBoxX: Number(event.target.value) }) })
+                  onApplyToCurrentServiceItem && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "soft-button full", onClick: onApplyToCurrentServiceItem, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "sync", size: 14 }),
+                    " Apply to Service Item"
                   ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
-                    "Vertical offset (",
-                    theme.textBoxY ?? "auto",
-                    "%)",
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("input", { "aria-label": "Vertical offset", type: "range", min: 0, max: 100 - (theme.textBoxHeight ?? 70), value: theme.textBoxY ?? (theme.verticalAlign === "top" ? 6 : theme.verticalAlign === "bottom" ? 94 - (theme.textBoxHeight ?? 70) : (100 - (theme.textBoxHeight ?? 70)) / 2), onChange: (event) => onSetTheme({ ...theme, textBoxY: Number(event.target.value) }) })
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "template-button", onClick: onSaveTemplate, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "palette", size: 14 }),
+                    " Save as Template"
                   ] })
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "text-button", onClick: () => onSetTheme({ ...theme, textBoxX: void 0, textBoxY: void 0 }), children: "Reset offsets" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { children: "Text Color" }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-                  "input",
-                  {
-                    type: "color",
-                    value: theme.color,
-                    onChange: (event) => onSetTheme({ ...theme, color: event.target.value })
-                  }
-                )
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "button-row", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "soft-button full", onClick: onSaveSectionEdits, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "save", size: 14 }),
-                  " Save Section"
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "live-button full", onClick: onGoLive, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "send", size: 14 }),
-                  " Send Live"
-                ] }),
-                onApplyToCurrentServiceItem && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "soft-button full", onClick: onApplyToCurrentServiceItem, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "sync", size: 14 }),
-                  " Apply to Service Item"
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { className: "template-button", onClick: onSaveTemplate, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(AppIcon, { name: "palette", size: 14 }),
-                  " Save as Template"
                 ] })
               ] })
             ] })
@@ -25657,6 +25712,21 @@ ${line}`;
     const [syncConnected, setSyncConnected] = import_react16.default.useState(false);
     const [syncSocket, setSyncSocket] = import_react16.default.useState(null);
     const [showPalette, setShowPalette] = import_react16.default.useState(false);
+    const [sidebarCollapsed, setSidebarCollapsed] = import_react16.default.useState(() => {
+      try {
+        return localStorage.getItem("worship-sidebar-collapsed") === "true";
+      } catch {
+        return false;
+      }
+    });
+    const [ribbonCollapsed, setRibbonCollapsed] = import_react16.default.useState(false);
+    const [collapsedNavGroups, setCollapsedNavGroups] = import_react16.default.useState([]);
+    import_react16.default.useEffect(() => {
+      try {
+        localStorage.setItem("worship-sidebar-collapsed", String(sidebarCollapsed));
+      } catch {
+      }
+    }, [sidebarCollapsed]);
     const [logoImage, setLogoImage] = import_react16.default.useState(() => {
       try {
         return localStorage.getItem("worship-logo-image") || "";
@@ -26283,6 +26353,10 @@ ${scene.layers.flatMap((layer) => layer.elements).filter((element) => element.ty
       window.setTimeout(() => setToasts((prev) => prev.filter((item) => item.id !== id)), 4200);
     };
     const goLive = () => {
+      if (workspace === "editor") {
+        sendEditorSectionLive();
+        return;
+      }
       if (presentationPaused) {
         notify("Presentation paused", "Resume the live feed before sending a new slide", "warn");
         return;
@@ -26423,13 +26497,25 @@ ${scene.layers.flatMap((layer) => layer.elements).filter((element) => element.ty
       setCurrentSlide(rendered);
       if (live) {
         if (presentationPaused) {
-          notify("Presentation paused", "Resume before sending a song section live", "warn");
+          notify("Presentation paused", "Resume before sending a song section", "warn");
           return;
         }
-        setLiveScene(null);
+        const scene = createGeneratedTextScene({
+          projectId: activeProjectId || 1,
+          cueId: 0,
+          title: selectedSong.title,
+          text: rendered,
+          theme,
+          order: 1,
+          kind: "song",
+          sectionId,
+          slideIndex: selectedSong.sections.findIndex((item) => item.id === sectionId) + 1
+        });
+        setPreviewScene(scene);
+        setLiveScene(scene);
         setLiveCueId(null);
-        setLiveSlide(rendered);
-        sendLiveState(rendered, null, null);
+        setLiveSlide(selectedSong.title);
+        sendLiveState(selectedSong.title, scene, null);
         setIsOnAir(true);
       }
     };
@@ -26440,6 +26526,34 @@ ${scene.layers.flatMap((layer) => layer.elements).filter((element) => element.ty
       setPreviewScene(null);
       pushSlideUndo(currentSlide);
       setCurrentSlide(showChords ? transposed : stripChordMarkup(transposed));
+    };
+    const editorPreviewText = showChords ? transposeChordMarkup(editorText, transposeSteps) : stripChordMarkup(transposeChordMarkup(editorText, transposeSteps));
+    const sendEditorSectionLive = () => {
+      if (!selectedSong || selectedSectionId == null || !editorText.trim()) return;
+      if (presentationPaused) {
+        notify("Presentation paused", "Resume before sending this song live", "warn");
+        return;
+      }
+      saveSectionEdits();
+      const scene = createGeneratedTextScene({
+        projectId: activeProjectId || 1,
+        cueId: 0,
+        title: selectedSong.title,
+        text: editorPreviewText,
+        theme,
+        order: 1,
+        kind: "song",
+        sectionId: selectedSectionId,
+        slideIndex: Math.max(1, selectedSong.sections.findIndex((section) => section.id === selectedSectionId) + 1)
+      });
+      setPreviewScene(scene);
+      setLiveScene(scene);
+      setPreviewCueId(null);
+      setLiveCueId(null);
+      setLiveSlide(selectedSong.title);
+      sendLiveState(selectedSong.title, scene, null);
+      setIsOnAir(true);
+      notify("Song sent live", selectedSong.title, "success");
     };
     const applyEditorToCurrentServiceItem = async () => {
       if (!selectedSong || selectedSectionId === null || !activeProjectId || !activePlaylistId) {
@@ -27349,8 +27463,14 @@ ${scene.layers.flatMap((layer) => layer.elements).filter((element) => element.ty
       { id: "sync-connect", label: syncConnected ? "Disconnect Sync" : "Connect Sync", icon: "\u{1F517}", category: "Settings", action: syncConnected ? disconnectSync : connectSync },
       ...contentSearchCommands
     ];
-    const renderRibbon = () => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("header", { className: "topbar ribbon", children: [
+    const renderRibbon = () => ribbonCollapsed ? /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("header", { className: "ribbon-compact", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("strong", { children: PAGE_META[workspace].title }),
+      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: isOnAir ? "ON AIR" : "STANDBY" }),
+      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("button", { className: "soft-button", onClick: () => setRibbonCollapsed(false), "aria-expanded": false, children: "Show workspace tools" }),
+      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("button", { className: "live-button", onClick: goLive, children: "Send Live" })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("header", { className: "topbar ribbon", children: [
       /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "ribbon-row ribbon-main", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("button", { className: "panel-collapse ribbon-collapse", onClick: () => setRibbonCollapsed(true), "aria-expanded": true, title: "Collapse workspace tools", children: "Collapse tools" }),
         /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "topbar-context", children: [
           /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "topbar-eyebrow", children: "WORSHIP PRESENTER / WORKSPACE" }),
           /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "screen-title", children: [
@@ -27491,8 +27611,9 @@ ${scene.layers.flatMap((layer) => layer.elements).filter((element) => element.ty
         workspace === "media" && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "ribbon-note", children: "Tip: click asset for inspector, double-click to preview, then push live when ready." })
       ] })
     ] });
-    return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "app-shell", children: [
+    return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: `app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`, children: [
       /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("aside", { className: "app-sidebar", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("button", { className: "sidebar-toggle", onClick: () => setSidebarCollapsed(!sidebarCollapsed), "aria-label": sidebarCollapsed ? "Expand navigation" : "Collapse navigation", "aria-expanded": !sidebarCollapsed, title: sidebarCollapsed ? "Expand navigation" : "Collapse navigation", children: sidebarCollapsed ? "\xBB" : "\xAB Collapse" }),
         /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "brand-block", children: /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "brand-lockup", children: [
           /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "brand-mark", children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(AppIcon, { name: "spark", size: 18, strokeWidth: 2.2 }) }),
           /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { children: [
@@ -27507,8 +27628,12 @@ ${scene.layers.flatMap((layer) => layer.elements).filter((element) => element.ty
           ] })
         ] }) }),
         /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("nav", { className: "sidebar-nav", "aria-label": "Primary navigation", children: ["Live", "Create", "Manage"].map((group) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "sidebar-nav-group", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "sidebar-section-label", children: group }),
-          NAV_ITEMS.filter((item) => item.group === group).map((item) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("button", { className: `nav-button ${workspace === item.id ? "active" : ""}`, "aria-label": item.label, title: item.label, onClick: () => setWorkspace(item.id), "aria-current": workspace === item.id ? "page" : void 0, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("button", { className: "sidebar-section-label nav-group-toggle", "aria-expanded": !collapsedNavGroups.includes(group), onClick: () => setCollapsedNavGroups((groups) => groups.includes(group) ? groups.filter((item) => item !== group) : [...groups, group]), children: [
+            group,
+            " ",
+            collapsedNavGroups.includes(group) ? "\u25B8" : "\u25BE"
+          ] }),
+          (sidebarCollapsed || !collapsedNavGroups.includes(group)) && NAV_ITEMS.filter((item) => item.group === group).map((item) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("button", { className: `nav-button ${workspace === item.id ? "active" : ""}`, "aria-label": item.label, title: item.label, onClick: () => setWorkspace(item.id), "aria-current": workspace === item.id ? "page" : void 0, children: [
             /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "nav-icon", children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(AppIcon, { name: item.icon, size: 17 }) }),
             /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: item.label })
           ] }, item.id))
@@ -27651,6 +27776,24 @@ ${scene.layers.flatMap((layer) => layer.elements).filter((element) => element.ty
           workspace === "editor" && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
             EditorWorkspace,
             {
+              songs: filteredSongs,
+              songSearchQuery,
+              onSongSearchChange: setSongSearchQuery,
+              onSelectSong: (id) => {
+                setSelectedSongId(id);
+                setSelectedSectionId(null);
+                setPreviewCueId(null);
+              },
+              onAddSong: async () => {
+                const id = await addSong();
+                if (id) {
+                  setSelectedSongId(id);
+                  setSelectedSectionId(null);
+                }
+              },
+              previewText: editorPreviewText,
+              liveScene,
+              liveSlide,
               selectedSong,
               selectedSectionId,
               currentSlide,
@@ -27698,7 +27841,7 @@ ${scene.layers.flatMap((layer) => layer.elements).filter((element) => element.ty
               },
               onAddBackground: addBackgroundAssets,
               onSaveSectionEdits: saveSectionEdits,
-              onGoLive: goLive,
+              onGoLive: sendEditorSectionLive,
               isOnAir,
               onApplyToCurrentServiceItem: applyEditorToCurrentServiceItem,
               onSaveTemplate: async () => {

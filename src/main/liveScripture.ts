@@ -204,7 +204,8 @@ export async function transcribeSpeech(payload: { audio: ArrayBuffer | Uint8Arra
   const boundary = `worship-${Date.now()}-${Math.random().toString(16).slice(2)}`
   const language = typeof payload.language === 'string' && /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/.test(payload.language) ? payload.language : 'en'
   const parts = [Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\nContent-Type: audio/wav\r\n\r\n`), audio, Buffer.from(`\r\n--${boundary}\r\nContent-Disposition: form-data; name="language"\r\n\r\n${language}\r\n--${boundary}--\r\n`)]
-  const response = await requestSpeech(payload.endpoint, '/v1/audio/transcriptions', { method: 'POST', body: Buffer.concat(parts), headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}`, 'Content-Length': String(parts.reduce((sum, part) => sum + part.length, 0)) }, timeout: 15000 })
+  // CPU inference can take longer than 15 seconds, especially on the first chunk.
+  const response = await requestSpeech(payload.endpoint, '/v1/audio/transcriptions', { method: 'POST', body: Buffer.concat(parts), headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}`, 'Content-Length': String(parts.reduce((sum, part) => sum + part.length, 0)) }, timeout: 90000 })
   if (response.status !== 200) throw new Error(`Local speech engine returned HTTP ${response.status}. ${response.data.slice(0, 200)}`)
   const data = JSON.parse(response.data)
   if (typeof data.text !== 'string') throw new Error('The local speech engine did not return text.')

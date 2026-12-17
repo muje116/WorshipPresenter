@@ -111,6 +111,9 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   const [toast, setToast] = useState<{ title: string; detail?: string } | null>(null)
   const [pendingVerseNumber, setPendingVerseNumber] = useState<number | null>(null)
   const [showThemeEditor, setShowThemeEditor] = useState(false)
+  const [explorerOpen, setExplorerOpen] = useState(true)
+  const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [chaptersOpen, setChaptersOpen] = useState(true)
   const chapterRequestRef = React.useRef(0)
   const verseRequestRef = React.useRef(0)
   const secondVerseRequestRef = React.useRef(0)
@@ -122,7 +125,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   selectedRef.current = selectedVerses
   const setSelectedVerse = (verse: PickerVerse | null) => { setSelectedVerseState(verse); setSelectedVerses(verse ? [verse] : []); if (!verse) selectionAnchor.current = '' }
   const selection = formatScriptureSelection(selectedVerses)
-  const themeKey = JSON.stringify([theme.bg, theme.color, theme.backgroundImage, theme.backgroundType, theme.gradient, theme.fontSize, theme.fontFamily, theme.fontWeight, theme.textAlign, theme.verticalAlign, theme.textBoxWidth, theme.textBoxHeight, theme.textBoxX, theme.textBoxY, theme.opacity, theme.blur])
+  const themeKey = JSON.stringify([theme.bg, theme.color, theme.backgroundImage, theme.backgroundType, theme.gradient, theme.fontSize, theme.fontFamily, theme.fontWeight, theme.fitToCanvas, theme.textAlign, theme.verticalAlign, theme.textBoxWidth, theme.textBoxHeight, theme.textBoxX, theme.textBoxY, theme.opacity, theme.blur])
   const previousTheme = React.useRef(themeKey)
   const themeActions = React.useRef({ preview: (_items: PickerVerse[]) => {}, send: (_items: PickerVerse[]) => {} })
   useEffect(() => {
@@ -765,9 +768,12 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
   const wordCount = selectedVerses.reduce((count, verse) => count + String(verse.text || '').split(/\s+/).filter(Boolean).length, 0)
 
   return (
-    <div className="workspace-grid workspace-scripture">
+    <div className={`workspace-grid workspace-scripture ${!explorerOpen ? 'explorer-collapsed' : ''} ${!inspectorOpen ? 'inspector-collapsed' : ''}`}>
       {/* LEFT: Explorer Panel */}
       <aside className="panel explorer-panel">
+        <button className="panel-collapse" aria-expanded={explorerOpen} onClick={() => setExplorerOpen(!explorerOpen)}>{explorerOpen ? 'Collapse books' : 'Show books'}</button>
+        {explorerOpen && <>
+        <details className="bible-import-details"><summary>Import and download Bibles</summary>
         <div className="bible-pack-card">
           <div className="bible-pack-heading">
             <div>
@@ -862,6 +868,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
             </div>
           </div>
         )}
+        </details>
 
         <div className="explorer-section-header" onClick={() => setOtExpanded(!otExpanded)}>
           <span className={`chevron ${otExpanded ? 'open' : ''}`}>▶</span>
@@ -890,6 +897,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
             ))}
           </div>
         )}
+        </>}
       </aside>
 
       {/* CENTER: Content Panel */}
@@ -987,15 +995,15 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
 
         {/* Book title and chapter chips */}
         <h2 className="scripture-book-title">{selectedBook}</h2>
-        <p className="scripture-book-subtitle">Select a chapter to begin</p>
+        <button className="panel-collapse chapter-collapse" aria-expanded={chaptersOpen} onClick={() => setChaptersOpen(!chaptersOpen)}>{chaptersOpen ? 'Hide chapters' : 'Show chapters'} · Chapter {selectedChapter}</button>
 
-        <div className="chapter-chip-grid">
+        {chaptersOpen && <div className="chapter-chip-grid" aria-label="Bible chapters">
           {chapters.map(ch => (
             <button key={ch} className={`chapter-chip ${selectedChapter === ch ? 'active' : ''}`} onClick={() => { setSelectedChapter(ch); setSelectedVerse(null); changeSearch('') }}>
               {ch}
             </button>
           ))}
-        </div>
+        </div>}
 
         {/* Verse reader */}
         <div className="verse-reader" role="listbox" aria-label="Bible verses" aria-multiselectable="true">
@@ -1022,6 +1030,8 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
 
       {/* RIGHT: Inspector Panel */}
       <aside className="panel scripture-inspector">
+        <button className="panel-collapse" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen(!inspectorOpen)}>{inspectorOpen ? 'Collapse inspector' : 'Show inspector'}</button>
+        {inspectorOpen && <>
         <div className="inspector-header">
           <h3 className="inspector-title">Inspector</h3>
           {liveSlide && liveSlide.includes(selectedBook) && (
@@ -1053,6 +1063,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
               {showThemeEditor && (
                 <div className="scripture-theme-editor">
                   <label>Font Size ({theme.fontSize})</label>
+                  <label><input type="checkbox" checked={theme.fitToCanvas !== false} onChange={(event) => setTheme({ ...theme, fitToCanvas: event.target.checked })} /> Fit text to canvas</label>
                   <input
                     type="range"
                     aria-label="Verse font size"
@@ -1061,6 +1072,9 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
                     value={theme.fontSize}
                     onChange={(event) => setTheme({ ...theme, fontSize: Number(event.target.value) })}
                   />
+                  <label>Font family<select className="input" aria-label="Verse font family" value={theme.fontFamily || 'Manrope'} onChange={(event) => setTheme({ ...theme, fontFamily: event.target.value })}>
+                    {['Manrope', 'Inter', 'Segoe UI', 'Arial', 'Georgia', 'Times New Roman', 'Verdana'].map((font) => <option key={font}>{font}</option>)}
+                  </select></label>
                   <div className="scripture-theme-colors">
                     <label>Text <input type="color" value={theme.color} onChange={(event) => setTheme({ ...theme, color: event.target.value })} /></label>
                     <label>Background <input type="color" value={theme.bg} onChange={(event) => setTheme({ ...theme, bg: event.target.value })} /></label>
@@ -1124,6 +1138,7 @@ export const BiblePicker: React.FC<{ onQueueScripture?: (cue: { title: string; t
             Select a verse to see details and send to projector
           </div>
         )}
+        </>}
         {toast && (
           <div style={{ padding: '8px 14px 14px' }}>
             <div className="ui-inline-notice">

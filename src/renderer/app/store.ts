@@ -17,6 +17,7 @@ export type Theme = {
   gradient?: string
   fontFamily?: string
   fontWeight?: number
+  fitToCanvas?: boolean
   textAlign?: 'left' | 'center' | 'right'
   verticalAlign?: 'top' | 'center' | 'bottom'
   textBoxWidth?: number

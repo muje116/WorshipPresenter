@@ -128,7 +128,7 @@ export const LiveScriptureWorkspace: React.FC<Props> = ({ projectId, presentatio
     if (!automatic) callbacks.current.onNotify?.('Scripture sent live', `${match.reference} · ${code}`, 'success')
   }, [markDisplayed])
 
-  const analyze = React.useCallback(async (text: string) => {
+  const analyze = React.useCallback(async (text: string, allowAutomatic = true) => {
     const target = translationRef.current
     if (!target || !text.trim()) return
     const sequence = ++matchSequence.current
@@ -145,14 +145,14 @@ export const LiveScriptureWorkspace: React.FC<Props> = ({ projectId, presentatio
         const key = `${target.code}:${match.reference}`
         const prior = observations.current.get(key)
         const count = prior && at - prior.at < 15000 && (normalize(prior.text) !== normalize(text) || at - prior.at >= 3000) ? prior.count + 1 : prior && at - prior.at < 15000 ? prior.count : 1
-        observations.current.set(key, { count, at, text })
+        if (allowAutomatic) observations.current.set(key, { count, at, text })
         updateSession((current) => {
           const existing = current.matches.find((item) => item.reference === match.reference && item.translation === target.code)
           if (existing) return current
           const detection: DetectedScripture = { ...match, id: createSessionId(), translation: target.code, at, displayed: false }
           return { ...current, matches: [...current.matches, detection].slice(-500) }
         })
-        if (match === matches[0] && settingsRef.current.auto && canAutomaticallyPresent(match, count)) present(match, true)
+        if (allowAutomatic && match === matches[0] && settingsRef.current.auto && canAutomaticallyPresent(match, count)) present(match, true)
       }
     } catch (error) { if (sequence === matchSequence.current) setMessage((error as Error)?.message || 'Could not match scripture.') }
   }, [present, updateSession])
@@ -273,7 +273,7 @@ export const LiveScriptureWorkspace: React.FC<Props> = ({ projectId, presentatio
     const text = manualText.trim()
     updateSession((current) => ({ ...current, transcript: [...current.transcript, { id: createSessionId(), text, at: Date.now(), source: settings.engine }] }))
     setManualText('')
-    void analyze(text)
+    void analyze(text, false)
   }
   const newNotes = () => {
     service.current?.stop(); if (matchTimer.current) clearTimeout(matchTimer.current); void persist(); const next = newSession(projectId); sessionRef.current = next; setSession(next); setInterim(''); setSuggestions([]); setSelectedReference(''); setSaveStatus('idle'); observations.current.clear(); lastPresented.current = null; lastMatched.current = ''; lastMatchedAt.current = 0; matchSequence.current++; void refreshHistory(projectId)

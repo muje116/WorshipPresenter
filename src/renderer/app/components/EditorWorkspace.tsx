@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
 import { AppIcon } from './ui'
-import { FitText, RichTextEditor } from './RichText'
-import { PresentationBackground } from './OutputView'
+import { RichTextEditor } from './RichText'
+import { PresentationBackground, SceneRenderer } from './OutputView'
+import { createGeneratedTextScene } from '../../../shared/presentationScenes'
+import type { PresentationScene } from '../../../shared/presentation'
 import { presentationAssetUrl, presentationMediaType } from '../../../shared/presentation'
 
 declare const window: any
@@ -18,11 +20,20 @@ type Theme = {
   bg: string; color: string; backgroundImage?: string; backgroundType?: 'image' | 'video'; fontSize: number
   opacity?: number; blur?: number; gradient?: string; fontFamily?: string
   fontWeight?: number; textAlign?: 'left' | 'center' | 'right'
+  fitToCanvas?: boolean
   verticalAlign?: 'top' | 'center' | 'bottom'
   textBoxWidth?: number; textBoxHeight?: number; textBoxX?: number; textBoxY?: number
 }
 
 type Props = {
+  songs: Song[]
+  songSearchQuery: string
+  onSongSearchChange: (query: string) => void
+  onSelectSong: (id: number) => void
+  onAddSong: () => void
+  previewText: string
+  liveScene: PresentationScene | null
+  liveSlide: string
   selectedSong: Song | undefined
   selectedSectionId: number | null
   currentSlide: string
@@ -69,6 +80,14 @@ type Props = {
 }
 
 export const EditorWorkspace: React.FC<Props> = ({
+  songs,
+  songSearchQuery,
+  onSongSearchChange,
+  onSelectSong,
+  onAddSong,
+  previewText,
+  liveScene,
+  liveSlide,
   selectedSong,
   selectedSectionId,
   currentSlide,
@@ -113,25 +132,40 @@ export const EditorWorkspace: React.FC<Props> = ({
   isOnAir = false,
   onApplyToCurrentServiceItem,
 }) => {
-  const [inspectorTab, setInspectorTab] = useState<'content' | 'background' | 'text'>('content')
+  const [inspectorTab, setInspectorTab] = useState<'content' | 'background' | 'text' | null>('content')
+  const [sequenceOpen, setSequenceOpen] = useState(true)
+  const [inspectorOpen, setInspectorOpen] = useState(true)
   const backgroundAssets = mediaAssets.filter((asset) => (asset.type === 'image' || asset.type === 'video') && asset.path)
   const toFileUrl = (value: string) => presentationAssetUrl(value)
 
   return (
     <div
-      className="workspace-grid workspace-editor"
-      style={{ gridTemplateColumns: `${paneSizes.editorLeft}px minmax(0, 1fr) ${paneSizes.editorRight}px` }}
+      className={`workspace-grid workspace-editor ${!sequenceOpen ? 'sequence-collapsed' : ''} ${!inspectorOpen ? 'inspector-collapsed' : ''}`}
+      style={{ '--editor-left': `${paneSizes.editorLeft}px`, '--editor-right': `${paneSizes.editorRight}px` } as React.CSSProperties}
     >
       {/* Slide Sequence panel */}
       <aside className="panel sequence-panel">
+        <button className="panel-collapse" aria-expanded={sequenceOpen} onClick={() => setSequenceOpen(!sequenceOpen)}>{sequenceOpen ? 'Collapse song navigation' : 'Show songs'}</button>
+        {sequenceOpen && <>
+        <details className="editor-song-browser" open>
+          <summary>Song library ({songs.length})</summary>
+          <input className="input" aria-label="Search songs in editor" placeholder="Search songs or lyrics" value={songSearchQuery} onChange={(event) => onSongSearchChange(event.target.value)} />
+          <button className="soft-button" onClick={onAddSong}>Add song</button>
+          <div className="editor-song-list" aria-label="Songs">
+            {songs.map((song) => <button key={song.id} className={selectedSong?.id === song.id ? 'active' : ''} aria-pressed={selectedSong?.id === song.id} onClick={() => onSelectSong(song.id)}><strong>{song.title}</strong>{song.artist && <small>{song.artist}</small>}</button>)}
+            {!songs.length && <p>No matching songs.</p>}
+          </div>
+        </details>
         <div className="panel-header editor-sequence-header">
           <div><span className="panel-eyebrow">ARRANGEMENT</span><h2>Slide Sequence</h2></div>
           <button className="text-button" onClick={onAddSection}><AppIcon name="plus" size={13} /> Add</button>
         </div>
         <div className="sequence-list">
           {(selectedSong?.sections || []).map((section, index) => (
-            <button
+            <div
               key={section.id}
+              role="button"
+              tabIndex={0}
               draggable
               onDragStart={() => onSetEditorDragIndex(index)}
               onDragOver={(event) => event.preventDefault()}
@@ -144,6 +178,7 @@ export const EditorWorkspace: React.FC<Props> = ({
               className={`sequence-item ${selectedSectionId === section.id ? 'active' : ''}`}
               onClick={() => onPickSection(section.id)}
               onDoubleClick={() => onPickSection(section.id, true)}
+              onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onPickSection(section.id) } }}
             >
               <span>{String(index + 1).padStart(2, '0')}</span>
               <div>
@@ -153,6 +188,7 @@ export const EditorWorkspace: React.FC<Props> = ({
                <button
                  className="seq-delete-btn"
                 title="Delete section"
+                onDoubleClick={(event) => event.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation()
                   onDeleteSection(section.id)
@@ -160,9 +196,10 @@ export const EditorWorkspace: React.FC<Props> = ({
               >
                  <AppIcon name="trash" size={13} />
                </button>
-            </button>
+            </div>
           ))}
         </div>
+        </>}
       </aside>
 
       {/* Stage preview */}
@@ -187,26 +224,14 @@ export const EditorWorkspace: React.FC<Props> = ({
           </div>
         </div>
         <div className="stage-canvas" style={{ position: 'relative', color: theme.color, background: theme.bg }}>
-          <PresentationBackground source={theme.backgroundImage} type={theme.backgroundType} gradient={theme.gradient} opacity={theme.opacity} blur={theme.blur} />
-          <div className="slide-overlay live" />
-          <FitText
-            value={currentSlide || 'Select a section'}
-            className="editor-fit"
-            baseFontSize={theme.fontSize}
-            fontFamily={theme.fontFamily || 'Manrope'}
-            fontWeight={theme.fontWeight || 700}
-            textAlign={theme.textAlign || 'center'}
-            verticalAlign={theme.verticalAlign || 'center'}
-            textBoxWidth={theme.textBoxWidth ?? 90}
-            textBoxHeight={theme.textBoxHeight ?? 70}
-            textBoxX={theme.textBoxX}
-            textBoxY={theme.textBoxY}
-            style={{ position: 'absolute', inset: 0, zIndex: 1, color: theme.color }}
-            aria-label="Song slide preview"
-          />
-          <span className={`live-pill stage${isOnAir ? ' on-air' : ''}`}>
-            {isOnAir ? <><span className="live-dot" /> ON AIR</> : 'Preview'}
-          </span>
+          <div className="song-preview-scene" aria-label="Song slide preview"><SceneRenderer scene={createGeneratedTextScene({ projectId: 0, cueId: 0, title: selectedSong?.title || 'Song preview', text: previewText || 'Select a section', theme: theme as unknown as Record<string, unknown>, order: 1, kind: 'song', slideIndex: 1 })} /></div>
+          <span className="live-pill stage">Preview</span>
+        </div>
+        <div className="editor-live-monitor">
+          <strong>Live output {isOnAir ? '· On air' : '· Standby'}</strong>
+          <div className="editor-live-canvas" aria-label="Live output monitor">
+            {isOnAir && (liveScene || liveSlide) ? <SceneRenderer scene={liveScene || createGeneratedTextScene({ projectId: 0, cueId: 0, title: 'Live output', text: liveSlide, theme: theme as unknown as Record<string, unknown>, order: 1, kind: 'song', slideIndex: 1 })} /> : <span>Standby</span>}
+          </div>
         </div>
         <div className="stage-toolbar">
           <span className="stage-label">
@@ -223,10 +248,12 @@ export const EditorWorkspace: React.FC<Props> = ({
 
       {/* Inspector panel */}
       <aside className="panel inspector-panel">
+        <button className="panel-collapse" aria-expanded={inspectorOpen} onClick={() => setInspectorOpen(!inspectorOpen)}>{inspectorOpen ? 'Collapse inspector' : 'Show inspector'}</button>
+        {inspectorOpen && <>
         <div className="panel-header"><div><span className="panel-eyebrow">INSPECTOR</span><h2>Editor</h2></div><AppIcon name="settings" size={16} /></div>
         <div className="inspector-content">
           <div className="editor-inspector-tabs" role="tablist" aria-label="Song editor inspector">
-            {([['content', 'Content'], ['background', 'Background & Style'], ['text', 'Text & Position']] as const).map(([key, label]) => <button key={key} role="tab" aria-selected={inspectorTab === key} className={inspectorTab === key ? 'active' : ''} onClick={() => setInspectorTab(key)}>{label}</button>)}
+            {([['content', 'Content'], ['background', 'Background & Style'], ['text', 'Text & Position']] as const).map(([key, label]) => <button key={key} role="tab" aria-selected={inspectorTab === key} className={inspectorTab === key ? 'active' : ''} onClick={() => setInspectorTab(inspectorTab === key ? null : key)}>{label}</button>)}
           </div>
           {inspectorTab === 'content' && <div className="editor-inspector-section" role="tabpanel">
           <label>Section Type</label>
@@ -345,6 +372,7 @@ export const EditorWorkspace: React.FC<Props> = ({
           </div>}
           {inspectorTab === 'text' && <div className="editor-inspector-section" role="tabpanel">
               <label>Font Size ({theme.fontSize}px)</label>
+              <label><input type="checkbox" checked={theme.fitToCanvas !== false} onChange={(event) => onSetTheme({ ...theme, fitToCanvas: event.target.checked })} /> Fit text to canvas</label>
               <input type="range" min={24} max={96} value={theme.fontSize}
                 onChange={(event) => onSetTheme({ ...theme, fontSize: Number(event.target.value) })} />
 
@@ -359,9 +387,7 @@ export const EditorWorkspace: React.FC<Props> = ({
               <label>Font Family</label>
               <select className="input" aria-label="Font Family" value={theme.fontFamily || 'Manrope'}
                 onChange={(event) => onSetTheme({ ...theme, fontFamily: event.target.value })}>
-                <option value="Manrope">Manrope</option>
-                <option value="Inter">Inter</option>
-                <option value="Segoe UI">Segoe UI</option>
+                {['Manrope', 'Inter', 'Segoe UI', 'Arial', 'Georgia', 'Times New Roman', 'Verdana'].map((font) => <option key={font}>{font}</option>)}
               </select>
 
               <label>Font Weight ({theme.fontWeight || 700})</label>
@@ -405,6 +431,7 @@ export const EditorWorkspace: React.FC<Props> = ({
             <button className="template-button" onClick={onSaveTemplate}><AppIcon name="palette" size={14} /> Save as Template</button>
           </div>
         </div>
+        </>}
       </aside>
     </div>
   )

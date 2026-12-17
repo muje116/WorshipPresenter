@@ -9,7 +9,8 @@ export const createGeneratedTextScene = (args: {
   const color = typeof args.theme.color === 'string' ? args.theme.color : '#ffffff'
   const fontFamily = typeof args.theme.fontFamily === 'string' ? args.theme.fontFamily : 'Manrope'
   const configuredSize = Number(args.theme.fontSize) || 42
-  const fontSize = Math.max(24, Math.min(140, Math.round(configuredSize * 1.45)))
+  const referenceSize = Math.max(22, Math.min(82, Math.round(configuredSize * 1.45 * 0.58)))
+  const fontSize = Math.max(24, Math.min(480, Math.round(configuredSize * (args.theme.fitToCanvas === false ? 1.45 : 4))))
   const textAlign = args.theme.textAlign === 'left' || args.theme.textAlign === 'right' ? args.theme.textAlign : 'center'
   const geometry = presentationTextGeometry(args.theme, canvas)
   const referenceHeight = args.reference ? Math.min(120, Math.round(geometry.height * 0.22)) : 0
@@ -18,7 +19,7 @@ export const createGeneratedTextScene = (args: {
   if (args.reference) elements.push({
     type: 'scripture', name: 'Reference', x: geometry.x, y: geometry.y, width: geometry.width, height: referenceHeight,
     rotation: 0, visible: true, locked: false, opacity: 1,
-    content: { text: args.reference, color, fontFamily, fontSize: Math.max(22, Math.round(fontSize * 0.58)), fontWeight: 600, align: textAlign },
+    content: { text: args.reference, color, fontFamily, fontSize: referenceSize, fontWeight: 600, align: textAlign },
   })
   elements.push({
     type: args.kind === 'scripture' ? 'scripture' : 'text', name: args.kind === 'song' ? 'Lyrics' : 'Passage',

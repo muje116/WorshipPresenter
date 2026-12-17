@@ -458,6 +458,10 @@ const AppInner: React.FC = () => {
   const [syncConnected, setSyncConnected] = React.useState(false)
   const [syncSocket, setSyncSocket] = React.useState<WebSocket | null>(null)
   const [showPalette, setShowPalette] = React.useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => { try { return localStorage.getItem('worship-sidebar-collapsed') === 'true' } catch { return false } })
+  const [ribbonCollapsed, setRibbonCollapsed] = React.useState(false)
+  const [collapsedNavGroups, setCollapsedNavGroups] = React.useState<string[]>([])
+  React.useEffect(() => { try { localStorage.setItem('worship-sidebar-collapsed', String(sidebarCollapsed)) } catch { /* storage unavailable */ } }, [sidebarCollapsed])
   const [logoImage, setLogoImage] = React.useState<string>(() => {
     try { return localStorage.getItem('worship-logo-image') || '' } catch { return '' }
   })
@@ -1115,6 +1119,7 @@ const AppInner: React.FC = () => {
   }
 
   const goLive = () => {
+    if (workspace === 'editor') { sendEditorSectionLive(); return }
     if (presentationPaused) {
       notify('Presentation paused', 'Resume the live feed before sending a new slide', 'warn')
       return
@@ -1255,7 +1260,16 @@ const AppInner: React.FC = () => {
     setPreviewScene(null)
     pushSlideUndo(currentSlide)
     setCurrentSlide(rendered)
-    if (live) { if (presentationPaused) { notify('Presentation paused', 'Resume before sending a song section live', 'warn'); return } setLiveScene(null); setLiveCueId(null); setLiveSlide(rendered); sendLiveState(rendered, null, null); setIsOnAir(true) }
+    if (live) {
+      if (presentationPaused) { notify('Presentation paused', 'Resume before sending a song section', 'warn'); return }
+      const scene = createGeneratedTextScene({
+        projectId: activeProjectId || 1, cueId: 0, title: selectedSong.title, text: rendered,
+        theme: theme as unknown as Record<string, unknown>, order: 1, kind: 'song', sectionId,
+        slideIndex: selectedSong.sections.findIndex((item) => item.id === sectionId) + 1,
+      })
+      setPreviewScene(scene); setLiveScene(scene); setLiveCueId(null); setLiveSlide(selectedSong.title)
+      sendLiveState(selectedSong.title, scene, null); setIsOnAir(true)
+    }
   }
 
   const saveSectionEdits = () => {
@@ -1265,6 +1279,30 @@ const AppInner: React.FC = () => {
     setPreviewScene(null)
     pushSlideUndo(currentSlide)
     setCurrentSlide(showChords ? transposed : stripChordMarkup(transposed))
+  }
+
+  const editorPreviewText = showChords
+    ? transposeChordMarkup(editorText, transposeSteps)
+    : stripChordMarkup(transposeChordMarkup(editorText, transposeSteps))
+
+  const sendEditorSectionLive = () => {
+    if (!selectedSong || selectedSectionId == null || !editorText.trim()) return
+    if (presentationPaused) { notify('Presentation paused', 'Resume before sending this song live', 'warn'); return }
+    saveSectionEdits()
+    const scene = createGeneratedTextScene({
+      projectId: activeProjectId || 1, cueId: 0, title: selectedSong.title,
+      text: editorPreviewText, theme: theme as unknown as Record<string, unknown>,
+      order: 1, kind: 'song', sectionId: selectedSectionId,
+      slideIndex: Math.max(1, selectedSong.sections.findIndex((section) => section.id === selectedSectionId) + 1),
+    })
+    setPreviewScene(scene)
+    setLiveScene(scene)
+    setPreviewCueId(null)
+    setLiveCueId(null)
+    setLiveSlide(selectedSong.title)
+    sendLiveState(selectedSong.title, scene, null)
+    setIsOnAir(true)
+    notify('Song sent live', selectedSong.title, 'success')
   }
 
   const applyEditorToCurrentServiceItem = async () => {
@@ -2201,9 +2239,17 @@ const AppInner: React.FC = () => {
 
   // ── Command bar ─────────────────────────────────────────────────────────────
 
-  const renderRibbon = () => (
+  const renderRibbon = () => ribbonCollapsed ? (
+    <header className="ribbon-compact">
+      <strong>{PAGE_META[workspace].title}</strong>
+      <span>{isOnAir ? 'ON AIR' : 'STANDBY'}</span>
+      <button className="soft-button" onClick={() => setRibbonCollapsed(false)} aria-expanded={false}>Show workspace tools</button>
+      <button className="live-button" onClick={goLive}>Send Live</button>
+    </header>
+  ) : (
     <header className="topbar ribbon">
       <div className="ribbon-row ribbon-main">
+        <button className="panel-collapse ribbon-collapse" onClick={() => setRibbonCollapsed(true)} aria-expanded={true} title="Collapse workspace tools">Collapse tools</button>
         <div className="topbar-context">
           <span className="topbar-eyebrow">WORSHIP PRESENTER / WORKSPACE</span>
           <div className="screen-title">
@@ -2317,8 +2363,9 @@ const AppInner: React.FC = () => {
   // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
       <aside className="app-sidebar">
+        <button className="sidebar-toggle" onClick={() => setSidebarCollapsed(!sidebarCollapsed)} aria-label={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'}>{sidebarCollapsed ? '»' : '« Collapse'}</button>
         <div className="brand-block">
           <div className="brand-lockup">
             <span className="brand-mark"><AppIcon name="spark" size={18} strokeWidth={2.2} /></span>
@@ -2330,8 +2377,8 @@ const AppInner: React.FC = () => {
         </div>
         <nav className="sidebar-nav" aria-label="Primary navigation">
           {['Live', 'Create', 'Manage'].map((group) => <div className="sidebar-nav-group" key={group}>
-            <div className="sidebar-section-label">{group}</div>
-            {NAV_ITEMS.filter((item) => item.group === group).map((item) => <button key={item.id} className={`nav-button ${workspace === item.id ? 'active' : ''}`} aria-label={item.label} title={item.label} onClick={() => setWorkspace(item.id)} aria-current={workspace === item.id ? 'page' : undefined}>
+            <button className="sidebar-section-label nav-group-toggle" aria-expanded={!collapsedNavGroups.includes(group)} onClick={() => setCollapsedNavGroups((groups) => groups.includes(group) ? groups.filter((item) => item !== group) : [...groups, group])}>{group} {collapsedNavGroups.includes(group) ? '▸' : '▾'}</button>
+            {(sidebarCollapsed || !collapsedNavGroups.includes(group)) && NAV_ITEMS.filter((item) => item.group === group).map((item) => <button key={item.id} className={`nav-button ${workspace === item.id ? 'active' : ''}`} aria-label={item.label} title={item.label} onClick={() => setWorkspace(item.id)} aria-current={workspace === item.id ? 'page' : undefined}>
               <span className="nav-icon"><AppIcon name={item.icon} size={17} /></span><span>{item.label}</span>
             </button>)}
           </div>)}
@@ -2445,6 +2492,14 @@ const AppInner: React.FC = () => {
 
           {workspace === 'editor' && (
             <EditorWorkspace
+              songs={filteredSongs}
+              songSearchQuery={songSearchQuery}
+              onSongSearchChange={setSongSearchQuery}
+              onSelectSong={(id) => { setSelectedSongId(id); setSelectedSectionId(null); setPreviewCueId(null) }}
+              onAddSong={async () => { const id = await addSong(); if (id) { setSelectedSongId(id); setSelectedSectionId(null) } }}
+              previewText={editorPreviewText}
+              liveScene={liveScene}
+              liveSlide={liveSlide}
               selectedSong={selectedSong}
               selectedSectionId={selectedSectionId}
               currentSlide={currentSlide}
@@ -2491,7 +2546,7 @@ const AppInner: React.FC = () => {
               }}
               onAddBackground={addBackgroundAssets}
               onSaveSectionEdits={saveSectionEdits}
-              onGoLive={goLive}
+              onGoLive={sendEditorSectionLive}
               isOnAir={isOnAir}
               onApplyToCurrentServiceItem={applyEditorToCurrentServiceItem}
               onSaveTemplate={async () => {

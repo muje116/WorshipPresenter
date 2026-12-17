@@ -80,8 +80,8 @@ async function createWindows() {
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
-    minWidth: 1200,
-    minHeight: 700,
+    minWidth: 360,
+    minHeight: 400,
     webPreferences: {
       preload: operatorPreloadPath,
       contextIsolation: true,

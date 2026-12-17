@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const path = require('node:path')
+const fs = require('node:fs')
 const { chromium } = require('@playwright/test')
 
 const url = process.env.PREVIEW_URL || 'http://127.0.0.1:4173'
@@ -73,17 +74,10 @@ async function main() {
       const canvas = document.createElement('canvas'); canvas.width = 160; canvas.height = 90
       const context = canvas.getContext('2d'); context.fillStyle = '#214f9a'; context.fillRect(0, 0, 160, 90); context.fillStyle = '#ffcc66'; context.fillRect(20, 15, 120, 60)
       const image = canvas.toDataURL('image/png')
-      if (!window.MediaRecorder || !canvas.captureStream) throw new Error('Chromium media recording is unavailable')
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8') ? 'video/webm;codecs=vp8' : 'video/webm'
-      const stream = canvas.captureStream(12); const recorder = new MediaRecorder(stream, { mimeType }); const chunks = []
-      const video = await new Promise((resolve, reject) => {
-        recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data) }
-        recorder.onerror = () => reject(new Error('Chromium could not encode the smoke fixture'))
-        recorder.onstop = () => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error); reader.readAsDataURL(new Blob(chunks, { type: 'video/webm' })); stream.getTracks().forEach((track) => track.stop()) }
-        recorder.start(); let frame = 0; const timer = setInterval(() => { frame += 1; context.fillStyle = frame % 2 ? '#214f9a' : '#8e3b7d'; context.fillRect(0, 0, 160, 90); context.fillStyle = '#ffcc66'; context.fillRect(20 + frame % 8, 15, 120, 60) }, 70); setTimeout(() => { clearInterval(timer); recorder.stop() }, 750)
-      })
-      return { image, video }
+      return { image }
     })
+    // Headless Chromium may produce an empty MediaRecorder stream on some hosts.
+    fixtures.video = 'data:video/webm;base64,' + fs.readFileSync(path.join(__dirname, 'fixtures', 'smoke.webm')).toString('base64')
     const fixture = (data, name, mimeType) => ({ name, mimeType, buffer: Buffer.from(data.split(',')[1], 'base64') })
     const imageFile = fixture(fixtures.image, 'smoke image.png', 'image/png')
     const videoFile = fixture(fixtures.video, 'smoke clip.webm', 'video/webm')
@@ -103,8 +97,8 @@ async function main() {
     await page.getByRole('combobox', { name: 'Vertical Position' }).selectOption('bottom')
     await page.getByRole('slider', { name: 'Content Width' }).fill('75')
     await page.getByRole('slider', { name: 'Content Height' }).fill('40')
-    assert.equal(await page.locator('.stage-canvas .fit-text-content').evaluate((element) => element.style.top), '54%')
-    assert.equal(await page.locator('.stage-canvas .fit-text-content').evaluate((element) => element.style.width), '75%')
+    assert.equal(await page.locator('.stage-canvas .fit-text-viewport').evaluate((element) => element.style.top), '54%')
+    assert.equal(await page.locator('.stage-canvas .fit-text-viewport').evaluate((element) => element.style.width), '75%')
     await page.getByRole('button', { name: 'Media', exact: true }).click()
     await page.locator('.asset-card-name').getByText('smoke clip.webm', { exact: true }).click()
     await page.waitForFunction(() => { const video = document.querySelector('.asset-preview video'); return video && video.readyState >= 2 && video.videoWidth === 160 && video.currentTime > 0 })

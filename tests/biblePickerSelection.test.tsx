@@ -26,6 +26,21 @@ const chooseJohn = async () => {
   await screen.findByText(verses[0].text)
 }
 
+test('books, chapters and inspector can be collapsed and reopened independently', async () => {
+  setup(); render(<BiblePicker />)
+  await screen.findByText('In the beginning.')
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse books' }))
+  expect(screen.queryByRole('button', { name: 'Genesis' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Show books' }))
+  expect(screen.getByRole('button', { name: 'Genesis' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /Hide chapters/ }))
+  expect(screen.queryByRole('button', { name: '3' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Show chapters/ }))
+  expect(screen.getByRole('button', { name: '3' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse inspector' }))
+  expect(screen.getByRole('button', { name: 'Show inspector' })).toBeTruthy()
+})
+
 test('filters instantly, removes nonmatches, and does not send on Enter in the search field', async () => {
   const search = setup(); const live = jest.fn(); render(<BiblePicker onSendVerse={live} />)
   await screen.findByText('In the beginning.')
