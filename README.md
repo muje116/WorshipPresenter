@@ -100,6 +100,7 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 - Explicit English references such as `John 3:16`, `John chapter three verse sixteen`, and `1 Corinthians 13:4-5` can display automatically. Distinctive quotations require repeated observations; ambiguous matches require approval.
 - Preview, send live, or queue detections; notes are generated and saved locally with the transcript and can be exported as Markdown, text, or JSON. The manual analysis box works without a microphone.
 - If needed, choose **Install local engine** in the desktop app, or run `npm run speech:setup` from a development checkout. The first setup downloads dependencies and the multilingual Whisper `base` model; subsequent local transcription is offline. Set `WORSHIP_WHISPER_MODEL=small` before setup for higher accuracy if your hardware supports it.
+- Local Whisper defaults to CPU with int8 computation. Set `WORSHIP_WHISPER_DEVICE=auto` to try CUDA with CPU fallback, or `cuda` to require a working CUDA installation. Restart the local engine after changing the setting.
 - KJV is bundled offline (31,102 verses, 66 books). Other translations must be installed/imported; review their licenses before redistribution. Reference and quotation matching currently targets English.
 
 ### 6. Media
