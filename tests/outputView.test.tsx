@@ -137,3 +137,13 @@ test('reactive generated visuals respond only to matching output/source amplitud
   expect(screen.getByTestId('generated-source').getAttribute('data-audio-level')).toBe('100')
   expect(screen.getByTestId('generated-source').style.filter).toBe('brightness(165%)')
 })
+
+test('live output composes video and a lower third in the same output', async () => {
+  useStore.setState({ looks: { 1: { template: 'default', layers: ['background', 'media', 'slide_content', 'lower_thirds'] } } } as any)
+  const scene: any = { version: 1, projectId: 1, title: 'Video scene', canvas: { width: 1920, height: 1080 }, theme: { bg: '#111111' }, layers: [{ name: 'Media', visible: true, locked: false, opacity: 1, blendMode: 'normal', elements: [{ id: 'video', type: 'video', x: 0, y: 0, width: 1920, height: 1080, rotation: 0, visible: true, locked: false, opacity: 1, content: { src: '/tmp/clip.webm' } }] }] }
+  mockOutputState({ slideTitle: 'Video scene', role: 'primary', scene, lowerThirdText: 'Jane Doe · Pastor' })
+  const { container } = render(<OutputView outId={1} />)
+  expect(await screen.findByText('Jane Doe · Pastor')).toBeTruthy()
+  expect(container.querySelector('video')?.getAttribute('src')).toBe('file:///tmp/clip.webm')
+  expect(container.querySelector('video')?.autoplay).toBe(true)
+})

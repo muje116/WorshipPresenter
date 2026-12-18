@@ -114,7 +114,7 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 
 ### 7. Settings
 
-- Grouped displays, routing/windows, canvas/geometry, stage display, branding and workspace controls.
+- Grouped displays, routing/windows, canvas/geometry, stage display, branding and workspace controls. In the desktop app, detected secondary screens open as live outputs; set the operating system to **extend** (not mirror) displays. With no secondary screen, the audience output opens as a resizable primary-screen window. If a projector disconnects, its output is recovered windowed on the primary screen. Use the window title bar or **Settings → Routing & Windows** to show, minimize, resize, fullscreen or close it; opening an output again restores the current live feed. Video and lower thirds use the same live compositor in either placement.
 - Output roles: Primary, Extended, Stage, Alpha/Key Fill, Stream, Lobby and Confidence. Confidence follows stage privacy.
 - **About → Export diagnostics** downloads a bounded report without raw errors, tokens, audio, transcripts, project names or media paths.
 - Custom theme presets, overscan, and NDI status (native adapter required).

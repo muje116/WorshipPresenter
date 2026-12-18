@@ -28,6 +28,7 @@ type OutputAPI = {
   createForDisplays: (displayIds: number[], fullScreen?: boolean) => Promise<{ ids: number[] }>
   destroyWindow: (outId: number) => Promise<{ success: boolean }>
   list: () => Promise<any[]>
+  onWindowsChanged: (cb: () => void) => () => void
   assignToDisplay: (outId: number, displayId: number) => Promise<{ success: boolean }>
   getConfigs: () => Promise<Array<{ id: number; name: string; role: string; resolution: string; active: boolean; displayId?: number | null }>>
   saveConfig: (config: { id: number; name?: string; role?: string; resolution?: string; active?: boolean; displayId?: number | null }) => Promise<any>
@@ -312,6 +313,7 @@ const api: API = {
     createForDisplays: (displayIds: number[], fullScreen?: boolean) => ipcRenderer.invoke('outputs.createForDisplays', { displayIds, fullScreen }),
     destroyWindow: (outId: number) => ipcRenderer.invoke('outputs.destroyWindow', outId),
     list: () => ipcRenderer.invoke('outputs.list'),
+    onWindowsChanged: (cb) => { const listener = () => cb(); ipcRenderer.on('output-windows-changed', listener); return () => ipcRenderer.removeListener('output-windows-changed', listener) },
     assignToDisplay: (outId: number, displayId: number) => ipcRenderer.invoke('outputs.assignToDisplay', { outId, displayId }),
     getConfigs: () => ipcRenderer.invoke('outputs.getConfigs'),
     saveConfig: (config) => ipcRenderer.invoke('outputs.saveConfig', config),

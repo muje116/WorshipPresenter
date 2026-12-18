@@ -3,6 +3,9 @@ import path from 'path'
 import { displayNativeSize } from '../shared/displays'
 
 const outputWindows: Map<number, BrowserWindow> = new Map()
+const outputDisplays = new Map<number, number>()
+let outputWindowsChanged: (() => void) | undefined
+export function onOutputWindowsChanged(callback: () => void): void { outputWindowsChanged = callback }
 type OutputHealthStatus = 'loading' | 'ready' | 'unresponsive' | 'crashed' | 'load-error'
 type OutputPerformance = { framesPerSecond: number; renderLatencyMs: number | null; measuredAt: number }
 type OutputHealth = { status: OutputHealthStatus; lastStateUpdateAt: number | null; lastError?: string; performance?: OutputPerformance }
@@ -40,25 +43,33 @@ export function createOutputWindow(displayId?: number | null, options: CreateOut
   const requested = options.outId
   if (Number.isSafeInteger(requested) && Number(requested) > 0 && Number(requested) <= 64) {
     const existing = outputWindows.get(Number(requested))
-    if (existing && !existing.isDestroyed()) { if (displayId != null) assignOutputToDisplay(Number(requested), displayId); if (options.fullScreen) existing.setFullScreen(true); existing.show(); return Number(requested) }
+    if (existing && !existing.isDestroyed()) {
+      const assigned = displayId == null || assignOutputToDisplay(Number(requested), displayId)
+      if (options.fullScreen && assigned) existing.setFullScreen(true)
+      else if (!assigned && existing.isFullScreen()) existing.setFullScreen(false)
+      if (existing.isMinimized()) existing.restore()
+      existing.show()
+      return Number(requested)
+    }
   }
   const validRequested = Number.isSafeInteger(requested) && Number(requested) > 0 && Number(requested) <= 64
   let outId = validRequested ? Number(requested) : 1
   if (!validRequested) { while (outputWindows.has(outId) && outId <= 64) outId++; if (outId > 64) throw new Error('No output window IDs are available.') }
   outputHealth.set(outId, { status: 'loading', lastStateUpdateAt: null })
-  let targetDisplay = displayId != null
-    ? screen.getAllDisplays().find(d => d.id === displayId)
-    : options.fullScreen ? screen.getPrimaryDisplay() : undefined
-
-  const bounds = options.fullScreen && targetDisplay ? targetDisplay.bounds : targetDisplay?.workArea || { x: 0, y: 0, width: 960, height: 540 }
-  const width = options.fullScreen ? bounds.width : Math.min(Math.round(bounds.width * 0.8), 1920)
-  const height = options.fullScreen ? bounds.height : Math.min(Math.round(bounds.height * 0.8), 1080)
+  const primary = screen.getPrimaryDisplay()
+  const selected = displayId != null ? screen.getAllDisplays().find(d => d.id === displayId) : undefined
+  const targetDisplay = selected || primary
+  // A missing saved display must not trap the operator in a fullscreen window.
+  const fullScreen = Boolean(options.fullScreen && (displayId == null || selected))
+  const bounds = fullScreen ? targetDisplay.bounds : targetDisplay.workArea
+  const width = fullScreen ? bounds.width : Math.min(Math.round(bounds.width * 0.8), 1920)
+  const height = fullScreen ? bounds.height : Math.min(Math.round(bounds.height * 0.8), 1080)
 
   const w = new BrowserWindow({
     width,
     height,
-    x: options.fullScreen ? bounds.x : bounds.x + 50,
-    y: options.fullScreen ? bounds.y : bounds.y + 50,
+    x: fullScreen ? bounds.x : bounds.x + Math.round((bounds.width - width) / 2),
+    y: fullScreen ? bounds.y : bounds.y + Math.round((bounds.height - height) / 2),
     minWidth: 320,
     minHeight: 180,
     frame: true,
@@ -72,6 +83,8 @@ export function createOutputWindow(displayId?: number | null, options: CreateOut
       preload: outputPreloadPath,
       contextIsolation: true,
       nodeIntegration: false,
+      autoplayPolicy: 'no-user-gesture-required',
+      backgroundThrottling: false,
     },
     show: options.show ?? true,
   })
@@ -100,18 +113,30 @@ export function createOutputWindow(displayId?: number | null, options: CreateOut
     const current = outputHealth.get(outId)
     if (current && (current.status === 'unresponsive' || current.status === 'loading')) outputHealth.set(outId, { ...current, status: 'ready', lastError: undefined })
   })
-  if (options.fullScreen) {
+  if (fullScreen) {
     w.once('ready-to-show', () => {
+      if (outputDisplays.get(outId) !== targetDisplay.id || !screen.getAllDisplays().some(d => d.id === targetDisplay.id)) return
       w.setBounds(bounds)
       w.setFullScreen(true)
       w.show()
     })
   }
   outputWindows.set(outId, w)
+  outputDisplays.set(outId, targetDisplay.id)
+  w.on('moved', () => {
+    const previous = outputDisplays.get(outId)
+    // Do not overwrite the disconnected display during OS window relocation.
+    if (previous != null && !screen.getAllDisplays().some(d => d.id === previous)) return
+    const bounds = w.getBounds()
+    const display = screen.getDisplayMatching(bounds)
+    outputDisplays.set(outId, display.id)
+  })
 
   w.on('closed', () => {
     outputWindows.delete(outId)
+    outputDisplays.delete(outId)
     outputHealth.delete(outId)
+    outputWindowsChanged?.()
   })
 
   return outId
@@ -122,6 +147,7 @@ export function destroyOutputWindow(outId: number): boolean {
   if (!w || w.isDestroyed()) return false
   w.close()
   outputWindows.delete(outId)
+  outputDisplays.delete(outId)
   outputHealth.delete(outId)
   return true
 }
@@ -165,6 +191,7 @@ export function assignOutputToDisplay(outId: number, displayId: number): boolean
   const allDisplays = screen.getAllDisplays()
   const target = allDisplays.find(d => d.id === displayId)
   if (!target) return false
+  outputDisplays.set(outId, target.id)
   const wasFullscreen = w.isFullScreen()
   if (wasFullscreen) w.setFullScreen(false)
   w.setBounds(target.bounds)
@@ -173,7 +200,7 @@ export function assignOutputToDisplay(outId: number, displayId: number): boolean
   return true
 }
 
-export function recoverDisconnectedOutputs(): number[] {
+export function recoverDisconnectedOutputs(removedDisplayId?: number): number[] {
   const displays = screen.getAllDisplays()
   const primary = screen.getPrimaryDisplay()
   const recovered: number[] = []
@@ -185,11 +212,13 @@ export function recoverDisconnectedOutputs(): number[] {
       const overlapHeight = Math.max(0, Math.min(bounds.y + bounds.height, display.workArea.y + display.workArea.height) - Math.max(bounds.y, display.workArea.y))
       return overlapWidth > 80 && overlapHeight > 80
     })
-    if (visible) continue
-    const wasFullscreen = win.isFullScreen()
+    if (visible && (removedDisplayId == null || outputDisplays.get(outId) !== removedDisplayId)) continue
     win.setFullScreen(false)
-    win.setBounds(wasFullscreen ? primary.bounds : primary.workArea)
-    if (wasFullscreen) win.setFullScreen(true)
+    const area = primary.workArea
+    const width = Math.min(Math.round(area.width * 0.8), 1920)
+    const height = Math.min(Math.round(area.height * 0.8), 1080)
+    win.setBounds({ x: area.x + Math.round((area.width - width) / 2), y: area.y + Math.round((area.height - height) / 2), width, height })
+    outputDisplays.set(outId, primary.id)
     win.show()
     recovered.push(outId)
   }
@@ -202,7 +231,7 @@ export function createOrShowOutputOnDisplay(displayId: number, fullScreen = true
     const w = outputWindows.get(existing.id)
     const target = screen.getAllDisplays().find(d => d.id === displayId)
     if (w && !w.isDestroyed()) {
-      if (target) w.setBounds(target.bounds)
+      if (target) { outputDisplays.set(existing.id, target.id); w.setBounds(target.bounds) }
       if (fullScreen) w.setFullScreen(true)
       else if (w.isFullScreen()) w.setFullScreen(false)
       w.show()

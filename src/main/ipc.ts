@@ -1146,11 +1146,12 @@ export function setupIPC() {
     else if (action === 'maximize') target.maximize()
     else if (action === 'restore') target.restore()
     else if (action === 'close') target.hide()
-    else if (action === 'show') target.show()
+    else if (action === 'show') { if (target.isMinimized()) target.restore(); target.show() }
     else if (action === 'toggle-fullscreen') target.setFullScreen(!target.isFullScreen())
     else if (action === 'fullscreen') target.setFullScreen(true)
     else if (action === 'windowed') target.setFullScreen(false)
     else if (action === 'resize' && payload.bounds?.width && payload.bounds?.height) {
+      if (target.isFullScreen()) target.setFullScreen(false)
       const [x, y] = target.getPosition()
       target.setBounds({
         x: payload.bounds.x ?? x,

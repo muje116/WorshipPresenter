@@ -253,11 +253,12 @@ export const SettingsWorkspace: React.FC<Props> = ({
   }
 
   const handleCreateOutput = async (displayId?: number, fullScreen = false, requestedId?: number) => {
-    const existing = requestedId ? activeOutputWindows.find((item) => Number(item.id) === requestedId) : activeOutputWindows.find((item) => displayId != null && Number(item.displayId) === displayId)
+    const currentWindows: typeof activeOutputWindows = window.worship?.outputs?.list ? await window.worship.outputs.list() : activeOutputWindows
+    const existing = requestedId ? currentWindows.find((item) => Number(item.id) === requestedId) : currentWindows.find((item) => displayId != null && Number(item.displayId) === displayId)
     if (existing) {
       if (displayId != null && existing.displayId !== displayId && window.worship?.outputs?.assignToDisplay) await window.worship.outputs.assignToDisplay(existing.id, displayId)
       if (displayId != null) onUpdateOutputConfig(existing.id, { ...assignmentPatch(displayId), active: true })
-      if (window.worship?.outputs?.windowControl) { window.worship.outputs.windowControl(existing.id, 'show'); if (fullScreen && !existing.isFullScreen) window.worship.outputs.windowControl(existing.id, 'toggle-fullscreen') }
+      if (window.worship?.outputs?.windowControl) { window.worship.outputs.windowControl(existing.id, 'show'); if (fullScreen && !existing.isFullScreen) window.worship.outputs.windowControl(existing.id, 'toggle-fullscreen'); else if (!fullScreen && existing.isFullScreen) window.worship.outputs.windowControl(existing.id, 'windowed') }
       else if (isBrowser) { if (!browserOutputs.open(existing.id)) { onNotify('Popup blocked', 'Allow popups, then try again.', 'warn'); return } if (fullScreen) browserOutputs.action('FULLSCREEN', existing.id) }
       onRefreshOutputWindows(); onNotify('Output ready', `Output ${existing.id}${fullScreen ? ' opened for fullscreen' : ' shown'}`, 'success'); return
     }
@@ -274,7 +275,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
   }
 
   const handleCreateForDisplays = async (displayIds: number[]) => {
-    if (!displayIds.length) { onNotify('No secondary display', 'Connect a projector or monitor first', 'warn'); return }
+    if (!displayIds.length) { await handleCreateOutput(displays.find((display) => display.isPrimary)?.id, false, activeOutputId); onNotify('No secondary display', 'Live output is open in a resizable window on the primary screen. Connect or extend a monitor for fullscreen output.', 'info'); return }
     if (window.worship?.outputs?.createForDisplays) {
       const result = await window.worship.outputs.createForDisplays(displayIds, true)
       if (Array.isArray(result?.ids)) result.ids.forEach((id: number, index: number) => onUpdateOutputConfig(id, { ...assignmentPatch(displayIds[index]), active: true }))
@@ -429,6 +430,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
           <h3>Detected Displays</h3>
           <small>{displays.length} display(s) found{isBrowser ? ' · browser preview' : ' · native pixel resolution'}</small>
         </div>
+        {!isBrowser && !displays.some((display) => !display.isPrimary) && <p className="settings-browser-note">No secondary display detected. The live output uses a resizable window on the primary screen. Connect a monitor and set your operating system to extend displays.</p>}
         {displays.length === 0 ? (
           <div style={{ padding: '12px 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
             No displays detected. Make sure your monitors are connected.
@@ -522,6 +524,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 >
                   Show
                 </button>
+                <button className="soft-button" onClick={() => handleWindowControl(ow.id, 'minimize')}>Minimize</button>
                 <button
                   className="soft-button"
                   onClick={() => handleWindowControl(ow.id, 'toggle-fullscreen')}

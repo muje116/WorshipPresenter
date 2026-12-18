@@ -129,3 +129,18 @@ test('canvas media bridge handles short reads and rejects a file that shrinks', 
     truncate = true; await expect(handler({ sender }, file)).rejects.toThrow('changed while being read')
   } finally { spy.mockRestore(); registerOperatorWindow(null); fs.rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('native output controls restore minimized windows and exit fullscreen before resizing', () => {
+  setupIPC()
+  const handler = (ipcMain.on as jest.Mock).mock.calls.find(([name]) => name === 'output-window-control')?.[1]
+  const { getOutputWindows } = require('../src/main/windowManager') as typeof import('../src/main/windowManager')
+  const target = { isDestroyed: () => false, isMinimized: () => true, restore: jest.fn(), show: jest.fn(), minimize: jest.fn(), isFullScreen: () => true, setFullScreen: jest.fn(), getPosition: () => [25, 50], setBounds: jest.fn() }
+  getOutputWindows().set(64, target as any)
+  try {
+    handler({}, { outId: 64, action: 'show' }); expect(target.restore).toHaveBeenCalled(); expect(target.show).toHaveBeenCalled()
+    handler({}, { outId: 64, action: 'minimize' }); expect(target.minimize).toHaveBeenCalled()
+    handler({}, { outId: 64, action: 'resize', bounds: { width: 1280, height: 720 } })
+    expect(target.setFullScreen).toHaveBeenCalledWith(false)
+    expect(target.setBounds).toHaveBeenCalledWith({ x: 25, y: 50, width: 1280, height: 720 })
+  } finally { getOutputWindows().delete(64) }
+})

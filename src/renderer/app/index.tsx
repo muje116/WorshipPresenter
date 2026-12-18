@@ -1000,6 +1000,7 @@ const AppInner: React.FC = () => {
       } catch {}
     }
     refresh()
+    return window.worship?.outputs?.onWindowsChanged?.(() => { void refresh() })
   }, [displays, isOutput])
 
   React.useEffect(() => {
@@ -2797,9 +2798,12 @@ const AppInner: React.FC = () => {
               onApplyDisplayChanges={async () => {
                 const config = outputConfigs.find((item) => item.id === activeOutputId)
                 const target = activeOutputWindows.find((item) => item.id === activeOutputId)
-                if (target?.displayId != null && config?.displayId != null && target.displayId !== config.displayId) await window?.worship?.outputs?.assignToDisplay?.(activeOutputId, config.displayId)
-                if (window?.worship?.outputs?.windowControl && target) window.worship.outputs.windowControl(activeOutputId, 'fullscreen')
-                else if (window?.worship?.outputs?.createWindow && !target) { await window.worship.outputs.createWindow(config?.displayId ?? undefined, true, activeOutputId); const list = await window.worship.outputs.list(); setActiveOutputWindows(list || []) }
+                const assignedDisplay = displays.find((display) => display.id === config?.displayId)
+                const missingDisplay = config?.displayId != null && !assignedDisplay
+                const windowedFallback = missingDisplay || !displays.some((display) => !display.isPrimary)
+                if (target?.displayId != null && assignedDisplay && target.displayId !== assignedDisplay.id) await window?.worship?.outputs?.assignToDisplay?.(activeOutputId, assignedDisplay.id)
+                if (window?.worship?.outputs?.windowControl && target) window.worship.outputs.windowControl(activeOutputId, windowedFallback ? 'windowed' : 'fullscreen')
+                else if (window?.worship?.outputs?.createWindow && !target) { await window.worship.outputs.createWindow(config?.displayId ?? undefined, !windowedFallback, activeOutputId); const list = await window.worship.outputs.list(); setActiveOutputWindows(list || []) }
                 else if (!window.worship && !target) { if (browserOutputs.open(activeOutputId)) { browserOutputs.action('FULLSCREEN', activeOutputId); setActiveOutputWindows(browserOutputs.list()) } }
                 else if (!window.worship) browserOutputs.action('FULLSCREEN', activeOutputId)
                 if (liveSlide && liveScene) sendLiveState(liveSlideRef.current, liveSceneRef.current, liveCueIdRef.current)
