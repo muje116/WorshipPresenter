@@ -11,6 +11,7 @@ const mediaPaths_1 = require("./mediaPaths");
 const crypto_1 = require("crypto");
 const db_1 = require("./db");
 const presentation_1 = require("../shared/presentation");
+const automationSchedule_1 = require("../shared/automationSchedule");
 const presentationRepository_1 = require("./presentationRepository");
 const BUNDLE_VERSION = 2;
 const MAX_BUNDLE_JSON_BYTES = 50 * 1024 * 1024;
@@ -132,6 +133,13 @@ function validateBundlePayload(value) {
         throw new Error('Project bundle output Looks are invalid.');
     if (!isRecord(stageLayouts) || Object.values(stageLayouts).some((layout) => !isRecord(layout)))
         throw new Error('Project bundle stage layouts are invalid.');
+    const automation = value.automation === undefined ? undefined : (0, automationSchedule_1.normalizeAutomationSchedule)(value.automation);
+    if (automation) {
+        const macroIds = new Set(value.macros.map((macro) => isRecord(macro) ? macro.id : null));
+        for (const event of [...automation.calendar, ...automation.timelines.flatMap((timeline) => timeline.events)])
+            if (!macroIds.has(event.macroId))
+                throw new Error(`Project bundle automation references missing macro ${event.macroId}.`);
+    }
     const timers = value.timers === undefined ? [] : value.timers;
     assertArray(timers, 'timers', 1000);
     for (const timer of timers) {
@@ -251,6 +259,7 @@ function validateBundlePayload(value) {
         ...value,
         looks,
         stageLayouts,
+        automation,
         timers,
         mediaFolders,
         mediaAssets,
@@ -266,6 +275,7 @@ function loadBundlePayload(projectId) {
     const looks = (0, presentationRepository_1.getProjectLooks)(projectId);
     const theme = (0, presentationRepository_1.getProjectTheme)(projectId);
     const stageLayouts = (0, presentationRepository_1.getStageLayouts)(projectId);
+    const automation = (0, presentationRepository_1.getProjectAutomation)(projectId);
     const timers = (0, presentationRepository_1.listProjectTimers)(projectId).map(({ name, mode, durationSeconds }) => ({ name, mode, durationSeconds }));
     const mediaAssets = db_1.db.prepare('SELECT path, type, name, thumbnail, duration, folder_id, tags FROM media_assets ORDER BY id').all();
     const mediaFolders = db_1.db.prepare('SELECT id, name, parent_id FROM media_folders ORDER BY id').all();
@@ -285,7 +295,7 @@ function loadBundlePayload(projectId) {
     }
     return {
         format: 'worship-presenter-project', version: BUNDLE_VERSION, exportedAt: new Date().toISOString(),
-        project: { name: workspace.project.name, theme }, playlists: workspace.playlists, scenes, templates, macros, looks, stageLayouts, timers,
+        project: { name: workspace.project.name, theme }, playlists: workspace.playlists, scenes, templates, macros, looks, stageLayouts, timers, automation,
         mediaFolders: mediaFolders.map((folder) => ({ id: folder.id, name: folder.name, parentId: folder.parent_id })),
         mediaAssets: mediaAssets.map((asset) => ({ path: asset.path, type: asset.type, name: asset.name, thumbnail: asset.thumbnail, duration: asset.duration, folderId: asset.folder_id, tags: parseJsonArray(asset.tags) })),
         songs: [...songsById.values()],
@@ -542,6 +552,11 @@ function importProjectBundle(bundleDirectory) {
         }
         for (const item of importedCueActions) {
             (0, presentationRepository_1.updateCue)({ id: item.newId, actions: item.actions.map(remapControlAction) });
+        }
+        if (payload.automation) {
+            const remap = (id) => { const mapped = macroIds.get(id); if (mapped == null)
+                throw new Error(`Project bundle automation references missing macro ${id}.`); return mapped; };
+            (0, presentationRepository_1.saveProjectAutomation)(created.id, { calendar: payload.automation.calendar.map((event) => ({ ...event, macroId: remap(event.macroId), status: 'pending', firedAt: undefined })), timelines: payload.automation.timelines.map((timeline) => ({ ...timeline, events: timeline.events.map((event) => ({ ...event, macroId: remap(event.macroId) })) })) });
         }
         for (const timer of payload.timers || [])
             (0, presentationRepository_1.saveProjectTimer)({ projectId: created.id, name: timer.name, mode: timer.mode, durationSeconds: timer.durationSeconds });

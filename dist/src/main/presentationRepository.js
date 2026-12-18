@@ -27,6 +27,8 @@ exports.listPresentationTemplates = listPresentationTemplates;
 exports.listTemplateDependents = listTemplateDependents;
 exports.updatePresentationTemplate = updatePresentationTemplate;
 exports.savePresentationTemplate = savePresentationTemplate;
+exports.getProjectAutomation = getProjectAutomation;
+exports.saveProjectAutomation = saveProjectAutomation;
 exports.listProjectMacros = listProjectMacros;
 exports.saveProjectMacro = saveProjectMacro;
 exports.deleteProjectMacro = deleteProjectMacro;
@@ -47,6 +49,9 @@ exports.undoSharedHistory = undoSharedHistory;
 exports.redoSharedHistory = redoSharedHistory;
 exports.exportProjectText = exportProjectText;
 const db_1 = require("./db");
+const automationSchedule_1 = require("../shared/automationSchedule");
+const dmx_1 = require("../shared/dmx");
+const midiOutput_1 = require("../shared/midiOutput");
 const presentation_1 = require("../shared/presentation");
 function parseJson(value, fallback) {
     if (!value)
@@ -557,6 +562,26 @@ function savePresentationTemplate(projectId, nameInput, sceneInput) {
     const result = db_1.db.prepare('INSERT INTO show_templates (project_id, name, template_json) VALUES (?, ?, ?)').run(projectId, name, JSON.stringify(scene));
     return { id: Number(result.lastInsertRowid), projectId, name, scene, createdAt: new Date().toISOString() };
 }
+function getProjectAutomation(projectId) {
+    if (!Number.isSafeInteger(projectId) || projectId < 1)
+        throw new Error('Project id is invalid.');
+    const row = db_1.db.prepare('SELECT config_json FROM show_project_automation WHERE project_id = ?').get(projectId);
+    return row ? (0, automationSchedule_1.normalizeAutomationSchedule)(parseJson(row.config_json, {})) : { calendar: [], timelines: [] };
+}
+function saveProjectAutomation(projectId, input) {
+    if (!db_1.db.prepare('SELECT id FROM show_projects WHERE id = ?').get(projectId))
+        throw new Error('Project not found.');
+    const config = (0, automationSchedule_1.normalizeAutomationSchedule)(input || automationSchedule_1.EMPTY_AUTOMATION_SCHEDULE);
+    const macroIds = new Set(listProjectMacros(projectId).map((macro) => macro.id));
+    for (const event of [...config.calendar, ...config.timelines.flatMap((timeline) => timeline.events)])
+        if (!macroIds.has(event.macroId))
+            throw new Error(`Automation references a macro that is not saved in this project (${event.macroId}).`);
+    const json = JSON.stringify(config);
+    if (Buffer.byteLength(json, 'utf8') > 250000)
+        throw new Error('Automation schedule exceeds the 250 KB limit.');
+    db_1.db.prepare('INSERT INTO show_project_automation (project_id, config_json) VALUES (?, ?) ON CONFLICT(project_id) DO UPDATE SET config_json = excluded.config_json').run(projectId, json);
+    return config;
+}
 function listProjectMacros(projectId) {
     const rows = db_1.db.prepare('SELECT id, project_id, name, actions_json, created_at, updated_at FROM show_macros WHERE project_id = ? ORDER BY name COLLATE NOCASE, id').all(projectId);
     return rows.map((row) => ({ id: row.id, projectId: row.project_id, name: row.name, actions: parseJson(row.actions_json, []), createdAt: row.created_at, updatedAt: row.updated_at }));
@@ -568,6 +593,10 @@ function normalizeMacroActions(actionsInput) {
         if (!action || typeof action !== 'object' || Array.isArray(action) || typeof action.type !== 'string')
             throw new Error('Macro action is invalid.');
         const record = action;
+        if (record.type === 'midi.send')
+            return { ...record, ...(0, midiOutput_1.normalizeMidiOutputMessage)(record) };
+        if (record.type === 'dmx.send')
+            return { ...record, ...(0, dmx_1.normalizeDmxConfig)(record) };
         if (record.type !== 'osc.send')
             return record;
         const host = String(record.host || '').trim();
@@ -615,6 +644,9 @@ function saveProjectMacro(args) {
     return listProjectMacros(args.projectId).find((macro) => macro.id === Number(result.lastInsertRowid));
 }
 function deleteProjectMacro(projectId, macroId) {
+    const automation = getProjectAutomation(projectId);
+    if (automation.calendar.some((event) => event.macroId === macroId) || automation.timelines.some((timeline) => timeline.events.some((event) => event.macroId === macroId)))
+        throw new Error('This macro is referenced by automation; remove its calendar or timeline actions first.');
     db_1.db.prepare('DELETE FROM show_macros WHERE id = ? AND project_id = ?').run(macroId, projectId);
 }
 function timerFromRow(row) {
@@ -708,6 +740,7 @@ function captureProjectSnapshot(projectId) {
         projectId,
         project: select('SELECT id, name, created_at, updated_at FROM show_projects WHERE id = ? ORDER BY id'),
         projectTheme: select('SELECT project_id, theme_json, updated_at FROM show_project_themes WHERE project_id = ? ORDER BY project_id'),
+        automation: select('SELECT project_id, config_json FROM show_project_automation WHERE project_id = ? ORDER BY project_id'),
         playlists: select('SELECT id, project_id, name, order_num, legacy_schedule_id FROM show_playlists WHERE project_id = ? ORDER BY id'),
         legacyScheduleItems: select('SELECT id, schedule_id, item_type, content, order_num FROM schedule_items WHERE schedule_id IN (SELECT legacy_schedule_id FROM show_playlists WHERE project_id = ? AND legacy_schedule_id IS NOT NULL) ORDER BY id'),
         cues: select('SELECT id, playlist_id, cue_type, title, source_id, content_json, order_num, notes, transition_json, actions_json, legacy_schedule_item_id FROM show_cues WHERE playlist_id IN (SELECT id FROM show_playlists WHERE project_id = ?) ORDER BY id'),
@@ -726,12 +759,21 @@ function restoreProjectSnapshot(projectId, input) {
         throw new Error('Project history snapshot is invalid.');
     const snapshot = input;
     const tableKeys = ['project', 'projectTheme', 'playlists', 'legacyScheduleItems', 'cues', 'slides', 'layers', 'elements', 'looks', 'templates', 'macros', 'timers', 'stageLayouts'];
+    if (snapshot.automation !== undefined && !Array.isArray(snapshot.automation))
+        throw new Error('Project history automation data is invalid.');
     if (snapshot.version !== 1 || snapshot.projectId !== projectId || tableKeys.some((key) => !Array.isArray(snapshot[key]))) {
         throw new Error('Project history snapshot does not match this project or version.');
     }
     const data = snapshot;
     if (tableKeys.some((key) => data[key].length > 100000))
         throw new Error('Project history snapshot contains too many records.');
+    if (data.automation && data.automation.length > 1)
+        throw new Error('Project history automation data is invalid.');
+    const automation = data.automation === undefined ? getProjectAutomation(projectId) : (0, automationSchedule_1.normalizeAutomationSchedule)(parseJson(String(data.automation[0]?.config_json || '{}'), {}));
+    const macroIds = new Set(data.macros.map((row) => Number(row.id)));
+    for (const event of [...automation.calendar, ...automation.timelines.flatMap((timeline) => timeline.events)])
+        if (!macroIds.has(event.macroId))
+            throw new Error(`Project history would remove a macro referenced by automation (${event.macroId}).`);
     const project = data.project[0];
     if (!project || Number(project.id) !== projectId)
         throw new Error('Project history snapshot is missing its project row.');
@@ -748,6 +790,8 @@ function restoreProjectSnapshot(projectId, input) {
     db_1.db.prepare('DELETE FROM show_cues WHERE playlist_id IN (SELECT id FROM show_playlists WHERE project_id = ?)').run(projectId);
     db_1.db.prepare('DELETE FROM show_playlists WHERE project_id = ?').run(projectId);
     db_1.db.prepare('DELETE FROM show_project_themes WHERE project_id = ?').run(projectId);
+    if (data.automation !== undefined)
+        db_1.db.prepare('DELETE FROM show_project_automation WHERE project_id = ?').run(projectId);
     db_1.db.prepare('DELETE FROM show_looks WHERE project_id = ?').run(projectId);
     db_1.db.prepare('DELETE FROM show_templates WHERE project_id = ?').run(projectId);
     db_1.db.prepare('DELETE FROM show_macros WHERE project_id = ?').run(projectId);
@@ -763,6 +807,8 @@ function restoreProjectSnapshot(projectId, input) {
             statement.run(...columns.map((column) => row[column]));
     };
     insert('show_project_themes', ['project_id', 'theme_json', 'updated_at'], data.projectTheme);
+    if (data.automation !== undefined)
+        insert('show_project_automation', ['project_id', 'config_json'], data.automation);
     insert('show_playlists', ['id', 'project_id', 'name', 'order_num', 'legacy_schedule_id'], data.playlists);
     insert('schedule_items', ['id', 'schedule_id', 'item_type', 'content', 'order_num'], data.legacyScheduleItems);
     insert('show_cues', ['id', 'playlist_id', 'cue_type', 'title', 'source_id', 'content_json', 'order_num', 'notes', 'transition_json', 'actions_json', 'legacy_schedule_item_id'], data.cues);

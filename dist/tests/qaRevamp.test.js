@@ -66,7 +66,7 @@ describe('Scripture keyboard handling', () => {
         const verse = await react_1.screen.findByText(/In the beginning God created/i);
         await (0, react_1.act)(async () => { react_1.fireEvent.click(verse); });
         setState.mockClear();
-        const copyButton = await react_1.screen.findByRole('button', { name: /copy/i });
+        const copyButton = await react_1.screen.findByRole('button', { name: 'Copy' });
         await (0, react_1.act)(async () => { react_1.fireEvent.keyDown(copyButton, { key: 'Enter' }); });
         expect(setState).not.toHaveBeenCalled();
     });

@@ -7,9 +7,11 @@ const jsx_runtime_1 = require("react/jsx-runtime");
 const react_1 = __importDefault(require("react"));
 const client_1 = require("react-dom/client");
 const OutputView_1 = require("./components/OutputView");
+const liveSources_1 = require("../../shared/liveSources");
 require("./styles.css");
 const outputListeners = new Set();
 const outputStateCache = new Map();
+const sourceFrameListeners = new Set();
 const mediaActionListeners = new Set();
 const mediaPathKeys = new Set([
     'src', 'mediaPath', 'backgroundImage', 'poster', 'fillImagePath',
@@ -32,6 +34,7 @@ window.worship = {
             return () => outputListeners.delete(listener);
         },
         onOutputAction: () => () => undefined,
+        onSourceFrame: (listener) => { sourceFrameListeners.add(listener); return () => sourceFrameListeners.delete(listener); },
         onOutputMediaAction: (listener) => {
             mediaActionListeners.add(listener);
             return () => mediaActionListeners.delete(listener);
@@ -112,6 +115,10 @@ const BrowserOutputApp = () => {
                     const state = rewriteMediaPaths(message.payload.state, pairingToken, outId);
                     publishOutputState({ outputId: outId, state, sentAt: Date.now() });
                 }
+            }
+            else if (message.type === 'source-frame' && (0, liveSources_1.validSourceFrame)(message.payload)) {
+                if (message.payload.outputId === outputId)
+                    sourceFrameListeners.forEach((listener) => listener(message.payload));
             }
             else if (message.type === 'media-action') {
                 const actionOutputId = Number(message.payload?.outputId);

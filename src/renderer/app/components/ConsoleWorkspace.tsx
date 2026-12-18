@@ -1,10 +1,19 @@
 import React from 'react'
 import { AppIcon, Panel, SectionHeader, StatusBadge } from './ui'
+import { isStageOutputRole } from '../../../shared/outputRoles'
+import { ActionEditor } from './ActionEditor'
+import { ACTION_TRIGGERS, cueActionsForTrigger, normalizeCueActions } from '../../../shared/actions'
+import { ShowCue } from '../../../shared/presentation'
+import { sceneQuickEditTargets, defaultQuickEditTarget } from '../../../shared/sceneQuickEdit'
+import { addGeneratedSource, addNetworkSource, getCameraInputs, getRoutedSource, getSourceSnapshot, listScreenSources, openScreenSource, registerLiveSource, routeLiveSource, stopLiveSource, subscribeSources } from '../services/liveSources'
 import { FitText, richTextToPlainText } from './RichText'
-import { PresentationBackground, SceneRenderer } from './OutputView'
+import { PresentationBackground, RoutedSourcePreview, SceneRenderer } from './OutputView'
 import { browserOutputs } from '../services/browserOutput'
+import { browserRecordingSupported, downloadBrowserRecording, startBrowserRecording, BrowserRecordingSession } from '../services/browserRecording'
 import { DEFAULT_PRODUCTION_OVERLAYS, DEFAULT_STAGE_LAYOUT, presentationAssetName, presentationMediaType, OutputLook, PresentationScene, ProductionOverlayState, StageDisplayLayout } from '../../../shared/presentation'
 import { VideoPreloadStatus } from '../services/videoPreloader'
+import { GeneratedSourcePreset, RoutedSource, SourceComposition } from '../../../shared/liveSources'
+import { audioReactiveStatus, listAudioInputs, startAudioReactive, stopAudioReactive, subscribeAudioReactive } from '../services/audioReactive'
 
 declare const window: any
 
@@ -25,6 +34,7 @@ type StageTimer = { mode?: 'countdown' | 'elapsed'; label?: string; startedAt?: 
 type OutputMonitorState = {
   slideTitle?: string
   mode?: string
+  routedSource?: RoutedSource | null
   scene?: PresentationScene
   look?: OutputLook
   stageLayout?: StageDisplayLayout
@@ -99,6 +109,9 @@ type Props = {
   onPublishOverlay: (kind: keyof ProductionOverlayState, text: string) => void
   onClearProductionOverlays: () => void
   onQuickEdit: (text: string, targetKey?: string) => void
+  previewCue?: ShowCue | null
+  macros?: Array<{ id: number; name: string }>
+  onSaveCueActions?: (cueId: number, actions: Array<Record<string, unknown>>) => void
 }
 
 const OUTPUT_IDS = [1, 2, 3]
@@ -110,25 +123,6 @@ const CONSOLE_TABS = [
 ] as const
 
 const formatType = (type: string) => type.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
-
-type QuickEditTarget = { key: string; label: string; text: string; name: string }
-
-const sceneQuickEditTargets = (scene: PresentationScene | null): QuickEditTarget[] => scene
-  ? scene.layers.flatMap((layer, layerIndex) => layer.elements.flatMap((element, elementIndex) => {
-    if (element.type !== 'text' && element.type !== 'scripture' && element.type !== 'overlay') return []
-    const name = element.name?.trim() || (element.type === 'scripture' ? 'Scripture' : element.type === 'overlay' ? 'Overlay' : 'Text')
-    return [{
-      key: `${layerIndex}:${elementIndex}`,
-      label: `${name} · ${layer.name || `Layer ${layerIndex + 1}`}`,
-      name,
-      text: richTextToPlainText(String(element.content.text ?? '')),
-    }]
-  }))
-  : []
-
-const defaultQuickEditTarget = (targets: QuickEditTarget[]) => targets.find((target) => /lyrics|passage|body|content|text/i.test(target.name) && !/reference/i.test(target.name))
-  || targets.find((target) => !/reference/i.test(target.name))
-  || targets[0]
 
 const StageOutputTile: React.FC<{ state: OutputMonitorState }> = ({ state }) => {
   const [now, setNow] = React.useState(Date.now())
@@ -175,14 +169,42 @@ const CameraPreviewFeed: React.FC<{ input: ActiveCameraPreview; onStop: (id: str
   </div>
 }
 
-const CameraInputTile: React.FC = () => {
+const CameraInputTile: React.FC<{ outputIds: number[] }> = ({ outputIds }) => {
   const streamsRef = React.useRef(new Map<string, MediaStream>())
-  const [activeInputs, setActiveInputs] = React.useState<ActiveCameraPreview[]>([])
+  const [activeInputs, setActiveInputs] = React.useState<ActiveCameraPreview[]>(getCameraInputs)
   const [devices, setDevices] = React.useState<Array<{ id: string; label: string }>>([])
   const [selectedDeviceId, setSelectedDeviceId] = React.useState('')
   const [defaultDeviceId, setDefaultDeviceId] = React.useState('')
   const [starting, setStarting] = React.useState(false)
   const [error, setError] = React.useState('')
+  const [sources, setSources] = React.useState(getSourceSnapshot)
+  const [sourceId, setSourceId] = React.useState('')
+  const [routeOutput, setRouteOutput] = React.useState(String(outputIds[0] || 1))
+  const [routeLayout, setRouteLayout] = React.useState<'full' | 'pip'>('full')
+  const [composition, setComposition] = React.useState<SourceComposition>({ x: 70, y: 69, width: 28, height: 28, opacity: 100, z: 'above', fit: 'contain' })
+  const [networkUrl, setNetworkUrl] = React.useState('')
+  const [generatorPreset, setGeneratorPreset] = React.useState<GeneratedSourcePreset>('gradient')
+  const [generatorColor, setGeneratorColor] = React.useState('#214f9a')
+  const [generatorSecondary, setGeneratorSecondary] = React.useState('#8b5cf6')
+  const [generatorAnimated, setGeneratorAnimated] = React.useState(false)
+  const [generatorSpeed, setGeneratorSpeed] = React.useState(8)
+  const [generatorReactive, setGeneratorReactive] = React.useState(false)
+  const [generatorSensitivity, setGeneratorSensitivity] = React.useState(1)
+  const [generatorSmoothing, setGeneratorSmoothing] = React.useState(0.7)
+  const [audioStatus, setAudioStatus] = React.useState(audioReactiveStatus)
+  const [audioDevices, setAudioDevices] = React.useState<Array<{ id: string; label: string }>>([])
+  const [audioDeviceId, setAudioDeviceId] = React.useState('')
+  const [audioBusy, setAudioBusy] = React.useState(false)
+  const [screenId, setScreenId] = React.useState('')
+  const [screens, setScreens] = React.useState<Array<{ id: string; name: string }>>([])
+  React.useEffect(() => subscribeSources((next) => { setSources(next); setActiveInputs(getCameraInputs()) }), [])
+  React.useEffect(() => subscribeAudioReactive(setAudioStatus), [])
+  const refreshAudioDevices = async () => { try { setAudioDevices(await listAudioInputs()) } catch { setAudioDevices([]) } }
+  const toggleAudio = async () => {
+    if (audioStatus.active) { stopAudioReactive(); return }
+    setAudioBusy(true)
+    try { await startAudioReactive(audioDeviceId); await refreshAudioDevices() } catch { /* status contains actionable error */ } finally { setAudioBusy(false) }
+  }
 
   const refreshDevices = async (): Promise<Array<{ id: string; label: string }>> => {
     if (!navigator.mediaDevices?.enumerateDevices) {
@@ -203,9 +225,8 @@ const CameraInputTile: React.FC = () => {
 
   const stopInput = (inputId: string, disconnected = false) => {
     const stream = streamsRef.current.get(inputId)
-    if (!stream) return
-    streamsRef.current.delete(inputId)
-    stream.getTracks().forEach((track) => track.stop())
+    if (stream) streamsRef.current.delete(inputId)
+    stopLiveSource(inputId)
     setActiveInputs((current) => current.filter((input) => input.id !== inputId))
     if (disconnected) setError('A camera input stopped or disconnected.')
   }
@@ -240,7 +261,9 @@ const CameraInputTile: React.FC = () => {
       }
       const input: ActiveCameraPreview = { id: inputId, deviceId: resolvedDeviceId || inputId, label: cameraName, stream }
       streamsRef.current.set(input.id, stream)
-      setActiveInputs((current) => [...current, input])
+      registerLiveSource({ id: input.id, kind: 'camera', label: cameraName, deviceId: input.deviceId }, stream)
+      setActiveInputs((current) => current.some((item) => item.id === input.id) ? current : [...current, input])
+      setSourceId(input.id)
       track?.addEventListener('ended', () => stopInput(input.id, true), { once: true })
       setError('')
       const refreshedDevices = await refreshDevices()
@@ -261,13 +284,7 @@ const CameraInputTile: React.FC = () => {
     }
   }
 
-  React.useEffect(() => {
-    void refreshDevices()
-    return () => {
-      streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop()))
-      streamsRef.current.clear()
-    }
-  }, [])
+  React.useEffect(() => { void refreshDevices(); void refreshAudioDevices(); void listScreenSources().then(setScreens).catch(() => undefined) }, [])
 
   const activeDeviceIds = new Set(activeInputs.map((input) => input.deviceId))
   const defaultAlreadyActive = Boolean(defaultDeviceId && activeDeviceIds.has(defaultDeviceId))
@@ -280,7 +297,7 @@ const CameraInputTile: React.FC = () => {
       {activeInputs.map((input) => <CameraPreviewFeed key={input.id} input={input} onStop={stopInput} />)}
       {!activeInputs.length && <span>{starting ? 'Starting camera…' : 'Camera previews are stopped'}</span>}
     </div>
-    <small className="output-tile-meta">Up to four local previews · feeds are not routed to audience outputs</small>
+    <small className="output-tile-meta">Up to four camera previews · explicitly route a source to each output</small>
     {error && <small className="camera-input-error" role="status">{error}</small>}
     <div className="toolbar-inline output-tile-actions camera-input-actions">
       <select className="input camera-input-select" value={selectedDeviceId} disabled={starting || devices.length === 0 || activeInputs.length >= 4} aria-label="Camera device to add" onChange={(event) => setSelectedDeviceId(event.target.value)}>
@@ -290,7 +307,54 @@ const CameraInputTile: React.FC = () => {
       <button className="soft-button" onClick={() => { void refreshDevices() }} disabled={starting}>Refresh</button>
       <button className="soft-button" onClick={() => { void startPreview() }} disabled={starting || activeInputs.length >= 4 || selectionAlreadyActive}>{starting ? 'Starting…' : activeInputs.length ? 'Add input' : 'Start preview'}</button>
     </div>
+    <div className="source-routing-controls">
+      <div><button className="soft-button" disabled={starting || !navigator.mediaDevices?.getDisplayMedia && !(window.worship?.sources?.listScreens)} onClick={async () => { try { const source = await openScreenSource(screenId || undefined); setSourceId(source.id); setError('') } catch (error) { setError(String(error)) } }}>Share screen / window</button>{screens.length > 0 && <select aria-label="Screen to share" value={screenId} onChange={(event) => setScreenId(event.target.value)}><option value="">First available</option>{screens.map((screen) => <option key={screen.id} value={screen.id}>{screen.name}</option>)}</select>}</div>
+      <div><input aria-label="Network media URL" placeholder="https://example.com/live.mp4" value={networkUrl} onChange={(event) => setNetworkUrl(event.target.value)} /><button className="soft-button" disabled={!networkUrl.trim()} onClick={() => { try { const source = addNetworkSource('Network media', networkUrl); setSourceId(source.id); setNetworkUrl(''); setError('') } catch (error) { setError(String(error)) } }}>Add network source</button></div>
+      <div><select aria-label="Generated visual" value={generatorPreset} onChange={(event) => setGeneratorPreset(event.target.value as GeneratedSourcePreset)}><option value="color">Solid color</option><option value="gradient">Gradient</option><option value="bars">Color bars</option><option value="grid">Grid</option></select><input type="color" aria-label="Generated primary color" value={generatorColor} onChange={(event) => setGeneratorColor(event.target.value)} /><input type="color" aria-label="Generated secondary color" value={generatorSecondary} onChange={(event) => setGeneratorSecondary(event.target.value)} /><label><input type="checkbox" aria-label="Animate generated source" checked={generatorAnimated} onChange={(event) => setGeneratorAnimated(event.target.checked)} /> Animate</label>{generatorAnimated && <input type="number" min={1} max={60} aria-label="Generated animation seconds" value={generatorSpeed} onChange={(event) => setGeneratorSpeed(Number(event.target.value))} />}<label><input type="checkbox" aria-label="Audio-reactive generated source" checked={generatorReactive} onChange={(event) => setGeneratorReactive(event.target.checked)} /> Audio reactive</label><button className="soft-button" onClick={() => { const source = addGeneratedSource(generatorPreset, generatorColor, generatorSecondary, generatorAnimated, generatorSpeed, { reactive: generatorReactive, ...(generatorReactive ? { sensitivity: generatorSensitivity, smoothing: generatorSmoothing } : {}) }); setSourceId(source.id); setError('') }}>Add generated visual</button></div>
+      {generatorReactive && <div><label>Sensitivity <input aria-label="Audio reactive sensitivity" type="number" min={0.25} max={4} step={0.25} value={generatorSensitivity} onChange={(event) => setGeneratorSensitivity(Number(event.target.value))} /></label><label>Smoothing <input aria-label="Audio reactive smoothing" type="number" min={0} max={0.95} step={0.05} value={generatorSmoothing} onChange={(event) => setGeneratorSmoothing(Number(event.target.value))} /></label></div>}
+      <div><select aria-label="Audio reactive input device" value={audioDeviceId} disabled={audioBusy || audioStatus.active} onChange={(event) => setAudioDeviceId(event.target.value)}><option value="">System default audio input</option>{audioDevices.map((device) => <option key={device.id || device.label} value={device.id}>{device.label}</option>)}</select><button className="soft-button" onClick={() => { void refreshAudioDevices() }} disabled={audioBusy}>Refresh audio inputs</button><button className="soft-button" onClick={() => { void toggleAudio() }} disabled={audioBusy || !navigator.mediaDevices?.getUserMedia}>{audioBusy ? 'Starting audio…' : audioStatus.active ? 'Stop audio input' : 'Start audio input'}</button><meter aria-label="Audio reactive input level" min={0} max={1} value={audioStatus.level} /></div>
+      <small role="status">{audioStatus.error || (audioStatus.active ? 'Audio input active · only amplitude is sent to reactive outputs; audio is not recorded or broadcast.' : !navigator.mediaDevices?.getUserMedia ? 'Audio input is unavailable in this environment.' : 'Audio input is off. Start it explicitly to drive reactive generated sources; no audio is recorded or broadcast.')}</small>
+      <div><select aria-label="Source to route" value={sourceId} onChange={(event) => setSourceId(event.target.value)}><option value="">Select source</option>{sources.sources.map((source) => <option key={source.id} value={source.id}>{source.label} · {source.kind}</option>)}</select><select aria-label="Route to output" value={routeOutput} onChange={(event) => setRouteOutput(event.target.value)}>{outputIds.map((id) => <option key={id} value={id}>Output {id}</option>)}</select><select aria-label="Source layout" value={routeLayout} onChange={(event) => setRouteLayout(event.target.value as 'full' | 'pip')}><option value="full">Full frame</option><option value="pip">Picture in picture</option></select><button className="soft-button" disabled={!sourceId} onClick={() => { try { routeLiveSource(Number(routeOutput), sourceId, routeLayout, composition); setError('') } catch (error) { setError(String(error)) } }}>Route source</button><button className="text-button danger" disabled={!sources.routes[Number(routeOutput)]} onClick={() => routeLiveSource(Number(routeOutput), null)}>Clear route</button></div>
+      <div><label>Layer <select aria-label="Source layer" value={composition.z || 'above'} onChange={(event) => setComposition((current) => ({ ...current, z: event.target.value as 'above' | 'behind' }))}><option value="above">Above slide</option><option value="behind">Behind slide graphics</option></select></label><label>Fit <select aria-label="Source fit" value={composition.fit || 'contain'} onChange={(event) => setComposition((current) => ({ ...current, fit: event.target.value as 'contain' | 'cover' }))}><option value="contain">Contain</option><option value="cover">Cover</option></select></label><label>Opacity <input aria-label="Source opacity" type="number" min={0} max={100} value={composition.opacity ?? 100} onChange={(event) => setComposition((current) => ({ ...current, opacity: Number(event.target.value) }))} /></label></div>
+      {routeLayout === 'pip' && <div><label>Position <select aria-label="Source position" onChange={(event) => { const width = composition.width ?? 28, height = composition.height ?? 28; const [x, y] = event.target.value === 'top-left' ? [2, 3] : event.target.value === 'top-right' ? [98 - width, 3] : event.target.value === 'bottom-left' ? [2, 97 - height] : [98 - width, 97 - height]; setComposition((current) => ({ ...current, x, y })) }} defaultValue="bottom-right"><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option><option value="top-right">Top right</option><option value="top-left">Top left</option></select></label><label>Width % <input aria-label="Source width" type="number" min={5} max={100} value={composition.width ?? 28} onChange={(event) => setComposition((current) => ({ ...current, width: Number(event.target.value) }))} /></label><label>Height % <input aria-label="Source height" type="number" min={5} max={100} value={composition.height ?? 28} onChange={(event) => setComposition((current) => ({ ...current, height: Number(event.target.value) }))} /></label></div>}
+      <small>{Object.entries(sources.routes).map(([id, source]) => `Output ${id}: ${sources.sources.find((item) => item.id === source)?.label || source}`).join(' · ') || 'No sources routed.'}</small>
+    </div>
   </div>
+}
+
+export const BrowserRecordingPanel: React.FC<{ outputIds: number[] }> = ({ outputIds }) => {
+  const [outputId, setOutputId] = React.useState(outputIds[0] || 1)
+  const [session, setSession] = React.useState<BrowserRecordingSession | null>(null)
+  const [status, setStatus] = React.useState('Silent WebM/MP4 recording; choose the matching output tab in the browser prompt.')
+  const [busy, setBusy] = React.useState(false)
+  const [elapsed, setElapsed] = React.useState(0)
+  const active = React.useRef<BrowserRecordingSession | null>(null)
+  const started = React.useRef(0)
+  const stopped = React.useRef(false)
+  React.useEffect(() => () => { active.current?.cancel() }, [])
+  React.useEffect(() => { if (!session) return; const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - started.current) / 1000)), 1000); return () => window.clearInterval(timer) }, [session])
+  const finish = (blob: Blob, reason: string) => {
+    if (stopped.current) return
+    stopped.current = true
+    if (blob.size) { try { downloadBrowserRecording(blob, active.current?.outputId || outputId); setStatus(`Recording saved · ${Math.round(blob.size / 1024)} KB${reason === 'stopped' ? '' : ` · ${reason}`}`) } catch (error) { setStatus(String(error)) } }
+    else setStatus('No recording data was captured.')
+    active.current = null; setSession(null)
+  }
+  const start = async () => {
+    setBusy(true); setStatus('Choose the matching output tab in the browser sharing prompt.')
+    try {
+      const estimate = await navigator.storage?.estimate?.().catch(() => undefined)
+      if (estimate && typeof estimate.quota === 'number' && typeof estimate.usage === 'number' && estimate.quota - estimate.usage < 500 * 1024 * 1024) setStatus('Low browser storage: recordings may be limited; select a short capture.')
+      const next = await startBrowserRecording(outputId)
+      stopped.current = false; started.current = Date.now(); active.current = next; setElapsed(0); setSession(next)
+      next.onEnded(finish)
+      next.onError((error) => setStatus(`Recording error: ${error.message}`))
+      setStatus(`Recording output ${outputId} · share the tab named WorshipPresenter · Output ${outputId}`)
+    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+  const stop = async () => { const current = active.current; if (!current) return; setBusy(true); try { finish(await current.stop(), 'stopped') } finally { setBusy(false) } }
+  return <div className="output-tile browser-recording-tile"><div className="output-tile-heading"><strong>Browser recording</strong><span className={`output-tile-status ${session ? 'warning' : 'offline'}`}><span className={`connected-dot ${session ? 'warning' : 'offline'}`} />{session ? `REC · ${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}` : 'Stopped'}</span></div><div className="browser-recording-content"><p>Choose the output tab named <strong>WorshipPresenter · Output {outputId}</strong>. Audio is not captured. Recordings stop at 60 minutes or 500 MB.</p><div className="toolbar-inline"><select aria-label="Output to record" value={outputId} disabled={Boolean(session) || busy} onChange={(event) => setOutputId(Number(event.target.value))}>{outputIds.map((id) => <option key={id} value={id}>Output {id}</option>)}</select><button className="soft-button" onClick={() => { void start() }} disabled={Boolean(session) || busy || !browserRecordingSupported()}>Record output</button><button className="soft-button danger" onClick={() => { void stop() }} disabled={!session || busy}>Stop &amp; download</button></div><small role="status" aria-live="polite">{status}</small></div></div>
 }
 
 export const ConsoleWorkspace: React.FC<Props> = ({
@@ -335,8 +399,13 @@ export const ConsoleWorkspace: React.FC<Props> = ({
   onPublishOverlay,
   onClearProductionOverlays,
   onQuickEdit,
+  previewCue,
+  macros = [],
+  onSaveCueActions,
 }) => {
   const [outputWindowList, setOutputWindowList] = React.useState(activeOutputWindows)
+  const [, setSourceRoutes] = React.useState(getSourceSnapshot)
+  React.useEffect(() => subscribeSources(setSourceRoutes), [])
   const [healthNow, setHealthNow] = React.useState(Date.now())
   const [consoleTab, setConsoleTab] = React.useState<'preview' | 'live' | 'stage'>('live')
   const liveStartedAtRef = React.useRef<number | null>(null)
@@ -351,7 +420,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
   const defaultTarget = defaultQuickEditTarget(quickEditTargets)
   const [quickEditTargetKey, setQuickEditTargetKey] = React.useState(defaultTarget?.key || '')
   const selectedQuickEditTarget = quickEditTargets.find((target) => target.key === quickEditTargetKey) || defaultTarget
-  const quickEditSource = activePreviewScene ? selectedQuickEditTarget?.text || '' : richTextToPlainText(currentSlide)
+  const quickEditSource = activePreviewScene ? (selectedQuickEditTarget?.kind === 'text' ? richTextToPlainText(selectedQuickEditTarget.text) : selectedQuickEditTarget?.text || '') : richTextToPlainText(currentSlide)
   const [quickEditDraft, setQuickEditDraft] = React.useState(quickEditSource)
   React.useEffect(() => setQuickEditTargetKey(defaultTarget?.key || ''), [activePreviewScene?.id, currentSlide])
   React.useEffect(() => setQuickEditDraft(quickEditSource), [quickEditSource, activePreviewScene?.id, currentSlide])
@@ -468,6 +537,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
           </div>
           <span className="schedule-count">{schedule.length} items</span>
         </div>
+        {previewCue && onSaveCueActions && <details className="cue-actions-panel"><summary>Cue actions · {previewCue.title}</summary><p>Actions run when this cue is previewed, goes live, or is replaced. Select a cue in the service order to edit it.</p>{ACTION_TRIGGERS.map((trigger) => <ActionEditor key={trigger} label={trigger === 'live' ? 'Cue on live' : trigger === 'preview' ? 'Cue on preview' : 'Cue on end'} value={cueActionsForTrigger(previewCue.actions, trigger)} macros={macros} layers={previewScene?.layers.map((layer) => layer.name)} onChange={(actions) => onSaveCueActions(previewCue.id, [...normalizeCueActions(previewCue.actions).filter((action) => (action.trigger || 'live') !== trigger), ...actions.map((action) => ({ ...action, trigger }))])} />)}</details>}
         <div className="schedule-list">
           {schedule.length ? schedule.map((item, index) => (
             <div
@@ -580,11 +650,11 @@ export const ConsoleWorkspace: React.FC<Props> = ({
               })
             })}</div>}
             <details className="quick-edit-panel">
-              <summary><strong>Quick edit preview</strong><span>{quickEditAvailable ? 'Edit this slide’s text without opening the designer' : 'This media slide has no editable text element'}</span></summary>
+              <summary><strong>Quick edit preview</strong><span>{quickEditAvailable ? 'Edit text, media sources, timer labels or the slide title' : 'This slide has no editable elements'}</span></summary>
               <div className="quick-edit-content">
-                {activePreviewScene && <label className="scene-field quick-edit-target"><span>Text element</span><select aria-label="Quick edit text element" value={selectedQuickEditTarget?.key || ''} onChange={(event) => { const target = quickEditTargets.find((item) => item.key === event.target.value); setQuickEditTargetKey(event.target.value); setQuickEditDraft(target?.text || '') }}>{quickEditTargets.map((target) => <option key={target.key} value={target.key}>{target.label}</option>)}</select></label>}
+                {activePreviewScene && <label className="scene-field quick-edit-target"><span>Editable field</span><select aria-label="Quick edit text element" value={selectedQuickEditTarget?.key || ''} onChange={(event) => { const target = quickEditTargets.find((item) => item.key === event.target.value); setQuickEditTargetKey(event.target.value); setQuickEditDraft(target?.kind === 'text' ? richTextToPlainText(target.text) : target?.text || '') }}>{quickEditTargets.map((target) => <option key={target.key} value={target.key}>{target.label}</option>)}</select></label>}
                 <textarea aria-label="Quick edit preview text" rows={3} maxLength={5000} value={quickEditDraft} disabled={!quickEditAvailable} onChange={(event) => setQuickEditDraft(event.target.value)} />
-                <div><small>Plain text edit · existing element styling is retained</small><button className="soft-button" disabled={!quickEditAvailable || (!activePreviewScene && !quickEditDraft.trim()) || quickEditDraft === quickEditSource} onClick={() => onQuickEdit(quickEditDraft, activePreviewScene ? selectedQuickEditTarget?.key : undefined)}>Apply to Preview</button></div>
+                <div><small>Plain text edit · existing styling is retained; sources accept a file path or URL</small><button className="soft-button" disabled={!quickEditAvailable || (!activePreviewScene && !quickEditDraft.trim()) || quickEditDraft === quickEditSource} onClick={() => onQuickEdit(quickEditDraft, activePreviewScene ? selectedQuickEditTarget?.key : undefined)}>Apply to Preview</button></div>
               </div>
             </details>
           </Panel>
@@ -712,8 +782,9 @@ export const ConsoleWorkspace: React.FC<Props> = ({
         <Panel id="console-output-matrix" className="output-preview-panel" style={{ minHeight: paneSizes.consoleBottom }}>
           <SectionHeader title="Output Preview Matrix" meta="Secondary windows" />
           <div className="output-preview-grid">
-            {OUTPUT_IDS.map((id) => {
+            {[...new Set([...OUTPUT_IDS, ...outputConfigs.map((item) => item.id), ...activeOutputWindows.map((item) => item.id)])].sort((a, b) => a - b).map((id) => {
               const state = outputStates[id] || {}
+              const routedSource = getRoutedSource(id) || state.routedSource
               const outputConfig = outputConfigs.find((output) => output.id === id)
               const outputWindow = outputWindowList.find((output) => output.id === id)
               const connected = Boolean(outputWindow)
@@ -727,7 +798,7 @@ export const ConsoleWorkspace: React.FC<Props> = ({
               const performanceLabel = performance
                 ? `Render ${performance.framesPerSecond ?? '—'} FPS${performance.renderLatencyMs == null ? '' : ` · ${Math.round(performance.renderLatencyMs)} ms latency`}`
                 : 'Measuring output performance…'
-              const isStageOutput = outputConfig?.role === 'stage'
+              const isStageOutput = isStageOutputRole(outputConfig?.role)
               const isLocked = lockedOutputIds.includes(id)
               const label = state.mode === 'black'
                 ? 'BLACK'
@@ -740,9 +811,10 @@ export const ConsoleWorkspace: React.FC<Props> = ({
                   <div className="output-tile-scene">
                     {isStageOutput
                       ? <StageOutputTile state={state} />
-                      : state.scene ? <SceneRenderer scene={state.scene} mode={state.mode} look={state.look || looks[id]} /> : <span>{label}</span>}
+                      : state.scene ? <SceneRenderer scene={state.scene} mode={state.mode} look={state.look || looks[id]} sourceBehind={routedSource?.composition?.z === 'behind'} /> : <span style={routedSource?.composition?.z === 'behind' ? { zIndex: 2 } : undefined}>{label}</span>}
+                    {routedSource && !isStageOutput && state.mode !== 'black' && state.mode !== 'logo' && <RoutedSourcePreview source={routedSource} outputId={id} />}
                   </div>
-                  <small className="output-tile-meta">{outputConfig?.resolution || '1920x1080'} · {formatType(outputConfig?.role || 'extended')}</small>
+                  <small className="output-tile-meta">{outputConfig?.resolution || '1920x1080'} · {formatType(outputConfig?.role || 'extended')}{routedSource ? ` · ${routedSource.label}` : ''}</small>
                   <small className="output-tile-health-meta" title={outputWindow?.health?.lastError || undefined}>{connected ? `${stateSyncLabel} · ${performanceLabel}` : 'Output window is closed'}</small>
                   <div className="toolbar-inline output-tile-actions">
                     <button className={`soft-button output-lock-button ${isLocked ? 'locked' : ''}`} aria-pressed={isLocked} onClick={() => onToggleOutputLock(id)}>{isLocked ? 'Unlock' : 'Lock'}</button>
@@ -752,7 +824,8 @@ export const ConsoleWorkspace: React.FC<Props> = ({
                 </div>
               )
             })}
-            <CameraInputTile />
+            <CameraInputTile outputIds={[...new Set([...OUTPUT_IDS, ...outputConfigs.map((item) => item.id), ...activeOutputWindows.map((item) => item.id)])].sort((a, b) => a - b)} />
+            {!window.worship && <BrowserRecordingPanel outputIds={[...new Set([...OUTPUT_IDS, ...outputConfigs.map((item) => item.id), ...activeOutputWindows.map((item) => item.id)])].sort((a, b) => a - b)} />}
           </div>
         </Panel>
       </section>

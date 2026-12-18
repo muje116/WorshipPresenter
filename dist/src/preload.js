@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 const electron_1 = require("electron");
 const api = {
+    clipboard: { writeText: (text) => electron_1.ipcRenderer.invoke('clipboard.writeText', text) },
     presentations: {
         getHistoryStatus: (projectId) => electron_1.ipcRenderer.invoke('projects.history.getStatus', projectId),
         undoProject: (projectId) => electron_1.ipcRenderer.invoke('projects.history.undo', projectId),
@@ -10,6 +11,8 @@ const api = {
         createProject: (name) => electron_1.ipcRenderer.invoke('projects.create', { name }),
         getWorkspace: (projectId) => electron_1.ipcRenderer.invoke('projects.getWorkspace', projectId),
         getProjectTheme: (projectId) => electron_1.ipcRenderer.invoke('projects.getTheme', projectId),
+        getAutomation: (projectId) => electron_1.ipcRenderer.invoke('projects.getAutomation', projectId),
+        saveAutomation: (projectId, config) => electron_1.ipcRenderer.invoke('projects.saveAutomation', { projectId, config }),
         saveProjectTheme: (projectId, theme) => electron_1.ipcRenderer.invoke('projects.saveTheme', { projectId, theme }),
         exportBundle: (projectId) => electron_1.ipcRenderer.invoke('projects.exportBundle', projectId),
         exportText: (projectId) => electron_1.ipcRenderer.invoke('projects.exportText', projectId),
@@ -85,7 +88,7 @@ const api = {
             media: (action, seconds) => electron_1.ipcRenderer.invoke('outputs.mediaControl', { action, seconds })
         },
         windowControl: (outId, action, bounds) => electron_1.ipcRenderer.send('output-window-control', { outId, action, bounds }),
-        createWindow: (displayId, fullScreen, outId) => electron_1.ipcRenderer.invoke('outputs.createWindow', { displayId, fullScreen }),
+        createWindow: (displayId, fullScreen, outId) => electron_1.ipcRenderer.invoke('outputs.createWindow', { displayId, fullScreen, outId }),
         createForDisplays: (displayIds, fullScreen) => electron_1.ipcRenderer.invoke('outputs.createForDisplays', { displayIds, fullScreen }),
         destroyWindow: (outId) => electron_1.ipcRenderer.invoke('outputs.destroyWindow', outId),
         list: () => electron_1.ipcRenderer.invoke('outputs.list'),
@@ -94,6 +97,7 @@ const api = {
         saveConfig: (config) => electron_1.ipcRenderer.invoke('outputs.saveConfig', config),
     },
     devices: {
+        sendDmx: (config) => electron_1.ipcRenderer.invoke('devices.dmx.send', config),
         sendOsc: (args) => electron_1.ipcRenderer.invoke('devices.osc.send', args),
         getOscInputConfig: () => electron_1.ipcRenderer.invoke('devices.osc.input.getConfig'),
         getOscInputStatus: () => electron_1.ipcRenderer.invoke('devices.osc.input.getStatus'),
@@ -104,8 +108,11 @@ const api = {
         testOscFeedback: () => electron_1.ipcRenderer.invoke('devices.osc.feedback.test'),
         getMidiInputConfig: () => electron_1.ipcRenderer.invoke('devices.midi.getConfig'),
         configureMidiInput: (config) => electron_1.ipcRenderer.invoke('devices.midi.configure', config),
+        getMidiOutputConfig: () => electron_1.ipcRenderer.invoke('devices.midi.output.getConfig'),
+        configureMidiOutput: (config) => electron_1.ipcRenderer.invoke('devices.midi.output.configure', config),
         triggerMidiAction: (action) => electron_1.ipcRenderer.invoke('devices.midi.triggerAction', action),
     },
+    sources: { listScreens: () => electron_1.ipcRenderer.invoke('sources.listScreens'), route: (outId, source) => electron_1.ipcRenderer.send('sources.route', { outId, source }), publishFrame: (frame) => electron_1.ipcRenderer.send('sources.frame', frame) },
     looks: {
         getAll: (projectId) => electron_1.ipcRenderer.invoke('looks.getAll', projectId),
         save: (outputId, look, projectId) => electron_1.ipcRenderer.invoke('looks.save', { outputId, look, projectId }),
@@ -194,6 +201,8 @@ const api = {
         },
     },
     app: {
+        exportDiagnostics: (input) => electron_1.ipcRenderer.invoke('diagnostics.export', input),
+        getPdfAsset: (category, name) => electron_1.ipcRenderer.invoke('pdf.asset', { category, name }),
         getVersion: () => electron_1.ipcRenderer.invoke('app.getVersion'),
         getInfo: () => electron_1.ipcRenderer.invoke('app.getInfo'),
     },

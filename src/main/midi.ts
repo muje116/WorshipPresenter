@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { app } from 'electron'
 import { MidiInputConfig, MidiInputMapping, MidiMessageType } from '../shared/midi'
+import { DEFAULT_MIDI_OUTPUT_CONFIG, MidiOutputConfig, normalizeMidiOutputConfig } from '../shared/midiOutput'
 
 const DEFAULT_MIDI_INPUT_CONFIG: MidiInputConfig = {
   enabled: false,
@@ -60,6 +61,21 @@ export function writeMidiInputConfig(value: unknown): MidiInputConfig {
   const config = normalizeMidiInputConfig(value)
   const target = midiInputConfigPath()
   const temporary = `${target}.tmp`
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  fs.writeFileSync(temporary, JSON.stringify(config, null, 2), 'utf8')
+  fs.renameSync(temporary, target)
+  return config
+}
+
+const midiOutputConfigPath = () => path.join(app.getPath('userData'), 'midi-output.json')
+
+export function readMidiOutputConfig(): MidiOutputConfig {
+  try { return normalizeMidiOutputConfig(JSON.parse(fs.readFileSync(midiOutputConfigPath(), 'utf8'))) } catch { return { ...DEFAULT_MIDI_OUTPUT_CONFIG, message: { ...DEFAULT_MIDI_OUTPUT_CONFIG.message } } }
+}
+
+export function writeMidiOutputConfig(value: unknown): MidiOutputConfig {
+  const config = normalizeMidiOutputConfig(value)
+  const target = midiOutputConfigPath(), temporary = `${target}.tmp`
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.writeFileSync(temporary, JSON.stringify(config, null, 2), 'utf8')
   fs.renameSync(temporary, target)

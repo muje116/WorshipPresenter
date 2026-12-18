@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, screen, session } from 'electron'
 import path from 'path'
 import { initDB } from './db'
 import { registerOperatorWindow, registerOutputWindows, setupIPC } from './ipc'
-import { createOutputWindow, getOutputWindowsArray, getDisplayInfo, createOrShowOutputOnDisplay, recoverDisconnectedOutputs } from './windowManager'
+import { createOutputWindow, getOutputWindowsArray, getDisplayInfo, createOrShowOutputOnDisplay, recoverDisconnectedOutputs, onOutputWindowsChanged } from './windowManager'
 import { stopOscInput } from './osc'
 import { stopSpeechEngine } from './liveScripture'
 import { getOutputConfigs } from './presentationRepository'
@@ -94,6 +94,7 @@ async function createWindows() {
 
   mainWindow.loadFile(rendererEntryPath)
   registerOperatorWindow(mainWindow)
+  onOutputWindowsChanged(() => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('output-windows-changed') })
 
   mainWindow.on('ready-to-show', () => {
     mainWindow?.show()
@@ -120,8 +121,8 @@ async function createWindows() {
       if (!usedDisplays.has(display.id)) createOrShowOutputOnDisplay(display.id, true)
     }
   } else if (!configured.length) {
-    createOutputWindow(null)
-    createOutputWindow(null)
+    const audience = getOutputConfigs().find((config) => config.active && config.role !== 'stage')
+    createOutputWindow(null, { outId: audience?.id })
   }
   if (configured.length && !configured.some((config) => config.role !== 'stage') && !nonPrimary.some((display) => !usedDisplays.has(display.id))) {
     const audience = getOutputConfigs().find((config) => config.active && config.role !== 'stage' && config.displayId == null)
@@ -154,8 +155,8 @@ app.whenReady().then(async () => {
     }
     mainWindow?.webContents.send('displays-changed', getDisplayInfo())
   })
-  screen.on('display-removed', () => {
-    const recovered = recoverDisconnectedOutputs()
+  screen.on('display-removed', (_event, display) => {
+    const recovered = recoverDisconnectedOutputs(display.id)
     if (recovered.length) console.log(`Recovered output windows after display removal: ${recovered.join(', ')}`)
     mainWindow?.webContents.send('displays-changed', getDisplayInfo())
   })

@@ -50,3 +50,22 @@ test('output Look can explicitly override or reset to the scene background', () 
   fireEvent.click(within(look).getByRole('button', { name: 'Scene' }))
   expect(p.onUpdateLook).toHaveBeenCalledWith(1, { background: undefined, backgroundOverride: false })
 })
+
+
+test('without a secondary display the all-displays action opens a windowed primary output and exposes window controls', async () => {
+  const control = jest.fn(); const p = props()
+  p.displays = [p.displays[0]]
+  p.activeOutputWindows = [{ id: 1, displayId: 10 }]
+  ;(window as any).worship = { outputs: { windowControl: control } }
+  const { container } = render(<SettingsWorkspace {...p as any} />)
+  expect(screen.getByText(/No secondary display detected/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /Go Live on All Secondary/ }))
+  await waitFor(() => expect(control).toHaveBeenCalledWith(1, 'show'))
+  expect(control).not.toHaveBeenCalledWith(1, 'toggle-fullscreen')
+  const row = container.querySelector('.output-window-row') as HTMLElement
+  fireEvent.click(within(row).getByRole('button', { name: 'Minimize' }))
+  expect(control).toHaveBeenCalledWith(1, 'minimize', undefined)
+  expect(within(row).getByRole('button', { name: 'Close' })).toBeTruthy()
+  fireEvent.change(row.querySelector('.output-resize-select')!, { target: { value: '1280x720' } })
+  expect(control).toHaveBeenCalledWith(1, 'resize', { width: 1280, height: 720 })
+})

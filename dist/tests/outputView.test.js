@@ -79,3 +79,20 @@ test('scene background wins over the default Look while explicit output override
     rerender((0, jsx_runtime_1.jsx)(SceneRenderer, { scene: scene, look: { background: '#abcdef', backgroundOverride: false } }));
     expect(react_1.screen.getByTestId('scene-output').style.background).toBe('rgb(18, 52, 86)');
 });
+test('routed-source full frame and PiP accept only matching frames and clear with source changes', () => {
+    let stateListener;
+    let frameListener;
+    window.worship = { outputs: { onOutputState: (cb) => { stateListener = cb; return () => { }; }, onSourceFrame: (cb) => { frameListener = cb; return () => { }; }, ready: () => { } } };
+    const { container } = (0, react_1.render)((0, jsx_runtime_1.jsx)(OutputView_1.OutputView, { outId: 1 }));
+    const source = { id: 'camera', kind: 'camera', label: 'Camera', layout: 'full' };
+    (0, react_1.act)(() => { stateListener?.({ outputId: 1, state: { slideTitle: 'Slide', role: 'primary', routedSource: source } }); });
+    expect(react_1.screen.getByText('Waiting for Camera…')).toBeTruthy();
+    (0, react_1.act)(() => { frameListener?.({ outputId: 2, sourceId: 'camera', data: 'data:image/jpeg;base64,YQ==', sentAt: 1 }); frameListener?.({ outputId: 1, sourceId: 'other', data: 'data:image/jpeg;base64,YQ==', sentAt: 1 }); });
+    expect(react_1.screen.getByText('Waiting for Camera…')).toBeTruthy();
+    (0, react_1.act)(() => { frameListener?.({ outputId: 1, sourceId: 'camera', data: 'data:image/jpeg;base64,YQ==', sentAt: 2 }); });
+    expect(container.querySelector('.routed-source.full img')?.getAttribute('src')).toBe('data:image/jpeg;base64,YQ==');
+    (0, react_1.act)(() => { stateListener?.({ outputId: 1, state: { slideTitle: 'Slide', role: 'primary', routedSource: { ...source, layout: 'pip' } } }); });
+    expect(container.querySelector('.routed-source.pip img')).toBeTruthy();
+    (0, react_1.act)(() => { stateListener?.({ outputId: 1, state: { slideTitle: 'Slide', role: 'primary', routedSource: null } }); });
+    expect(container.querySelector('.routed-source')).toBeNull();
+});

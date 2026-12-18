@@ -2,11 +2,18 @@ import React from 'react'
 import { presentationService } from '../services/presentations'
 import { AUDIO_BUSES, AudioBus, PresentationElement, PresentationElementType, PresentationFillLayer, PresentationGradientStop, PresentationScene, PresentationSceneSummary, PresentationTemplate, presentationAssetUrl, presentationAssetName, presentationMediaType, presentationElementFilter, presentationFillLayers, presentationGradientStops, presentationMaskClipPath, ShowCue, withTemplateElementKeys } from '../../../shared/presentation'
 import { DynamicText, PresentationBackground, SceneShapeFill, SceneVideoElement } from './OutputView'
+import { LutImage } from './LutMedia'
+import { EFFECT_TYPES, EffectStep, EffectType, effectRange, normalizeCubeLut, normalizeEffectChain, parseCubeLut } from '../../../shared/effects'
 import { browserMedia, pickBrowserMedia } from '../services/browserMedia'
 import { browserScenes } from '../services/browserScenes'
 import { browserOutputs } from '../services/browserOutput'
 import { richTextToPlainText } from './RichText'
 import { AppIcon } from './ui'
+import { importSlides } from '../services/slideImports'
+import { repairTemplateLink } from '../../../shared/templateRepair'
+import { ActionEditor } from './ActionEditor'
+import { ACTION_TRIGGERS, normalizeSlideActions } from '../../../shared/actions'
+import { downloadSceneVideo, renderSceneVideo, sceneVideoSupported } from '../services/sceneVideoExport'
 
 declare const window: any
 
@@ -14,7 +21,7 @@ type Props = {
   projectId: number | null
   cues: ShowCue[]
   onPreview?: (scene: PresentationScene) => void
-  onSendLive?: (scene: PresentationScene) => boolean | void
+  onSendLive?: (scene: PresentationScene) => boolean | void | Promise<boolean | void>
 }
 
 const DEFAULT_CANVAS = { width: 1920, height: 1080 }
@@ -100,8 +107,16 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
   const [projectHistory, setProjectHistory] = React.useState<{ canUndo: boolean; canRedo: boolean; undoLabel: string | null; redoLabel: string | null }>({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null })
   const [busy, setBusy] = React.useState(false)
   const [status, setStatus] = React.useState('')
+  const [videoDuration, setVideoDuration] = React.useState(10)
+  const [exportingVideo, setExportingVideo] = React.useState(false)
+  const videoExportRef = React.useRef<AbortController | null>(null)
+  React.useEffect(() => () => videoExportRef.current?.abort(), [])
+  const [macros, setMacros] = React.useState<Array<{ id: number; name: string }>>([])
+  React.useEffect(() => { if (projectId) presentationService.listMacros(projectId).then(setMacros).catch(() => setMacros([])); else setMacros([]) }, [projectId])
   const [templateUpdateReview, setTemplateUpdateReview] = React.useState<TemplateUpdateReview | null>(null)
   const canvasRef = React.useRef<HTMLDivElement | null>(null)
+  const importRef = React.useRef<HTMLInputElement | null>(null)
+  const lutRef = React.useRef<HTMLInputElement | null>(null)
   const sceneRef = React.useRef<PresentationScene | null>(null)
   const persistedSceneJson = React.useRef<string | null>(null)
 
@@ -226,6 +241,22 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
     } finally {
       setBusy(false)
     }
+  }
+
+  const importSlideFile = async (file?: File) => {
+    if (!file || (!projectId && !browserDrafts)) return
+    setBusy(true)
+    try {
+      const result = await importSlides(file, projectId || 0)
+      if (!result.scenes.length) throw new Error(result.warnings.join(" ") || "No slides could be imported.")
+      let saved: PresentationScene[] = []
+      const existingOrder = selectedCueId == null ? 0 : scenes.filter((item) => item.cueId === selectedCueId).reduce((maximum, item) => Math.max(maximum, item.order || 0), 0)
+      if (browserDrafts) { for (const imported of result.scenes) saved.push(await browserScenes.save(imported)) }
+      else saved = await presentationService.saveSceneSet(result.scenes.map((imported, index) => ({ ...imported, cueId: selectedCueId, metadata: { ...imported.metadata, generatedSlideOrder: existingOrder + index + 1 } })))
+      await refreshScenes()
+      if (saved[0]) { replaceScene(saved[0]); persistedSceneJson.current = JSON.stringify(saved[0]); setSelectedSceneId(saved[0].id || null); setSelectedLayerIndex(0); setSelectedElementId(null); setSelectedElementIds([]) }
+      setStatus(`Imported ${saved.length} slide${saved.length === 1 ? '' : 's'}.${result.warnings.length ? ` ${result.warnings.join(' ')}` : ''}`)
+    } catch (error) { setStatus(`Slide import failed: ${String(error)}`) } finally { setBusy(false); if (importRef.current) importRef.current.value = '' }
   }
 
   const finishElementGesture = () => {
@@ -469,9 +500,18 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
     }
   }
 
+  const exportVideo = async () => {
+    if (!scene) return
+    const controller = new AbortController(); videoExportRef.current = controller
+    setExportingVideo(true); setStatus('Rendering video…')
+    try { const blob = await renderSceneVideo(scene, { durationSeconds: videoDuration, signal: controller.signal, onProgress: (progress) => setStatus(`Rendering video… ${progress}%`) }); downloadSceneVideo(blob, scene.title); setStatus(`Video exported · ${Math.round(blob.size / 1024)} KB · silent WebM/MP4`) }
+    catch (error) { setStatus(`Video export failed: ${String(error)}`) }
+    finally { setExportingVideo(false); videoExportRef.current = null }
+  }
+
   const sendLive = async () => {
     if (!scene || (!projectId && !browserDrafts)) return
-    if (onSendLive) { if (onSendLive({ ...scene, projectId: projectId || 0, cueId: selectedCueId }) === false) { setStatus('Presentation paused'); return } setStatus('Sent live to outputs'); return }
+    if (onSendLive) { const result = onSendLive({ ...scene, projectId: projectId || 0, cueId: selectedCueId }); if (result instanceof Promise) { if (await result === false) { setStatus('Presentation paused'); return } } else if (result === false) { setStatus('Presentation paused'); return } setStatus('Sent live to outputs'); return }
     if (browserDrafts) { const ids = browserOutputs.list().map((item) => item.id); (ids.length ? ids : [1, 2]).forEach((id) => browserOutputs.setState(id, { scene, slideTitle: scene.title, theme: scene.theme, role: id === 3 ? 'stage' : 'audience' })); setStatus('Sent live to browser outputs'); return }
     setBusy(true)
     try {
@@ -537,6 +577,21 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
     const startY = (event.clientY - bounds.top) / bounds.height * (scene?.canvas.height || DEFAULT_CANVAS.height)
     setDragSession({ mode, startX, startY, initial: targets, before: scene, layerIndex })
     event.currentTarget.setPointerCapture?.(event.pointerId)
+  }
+
+  const handleElementKey = (event: React.KeyboardEvent<HTMLDivElement>, element: PresentationElement, layerIndex: number) => {
+    if (event.target !== event.currentTarget) return
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedLayerIndex(layerIndex); selectElement(element, event.shiftKey); return }
+    if (event.key === 'Escape') { event.preventDefault(); setSelectedElementId(null); setSelectedElementIds([]); return }
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
+    event.preventDefault()
+    const layer = scene?.layers[layerIndex]
+    if (!scene || !layer || layer.locked || element.locked || element.id == null) return
+    const amount = event.shiftKey ? 10 : 1
+    const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0
+    const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0
+    const group = element.groupId ? layer.elements.filter((item) => item.groupId === element.groupId && !item.locked).map((item) => item.id) : [element.id]
+    updateScene((current) => ({ ...current, layers: current.layers.map((item, index) => index !== layerIndex ? item : { ...item, elements: item.elements.map((target) => group.includes(target.id) ? { ...target, x: Math.max(0, Math.min(current.canvas.width - 1, target.x + dx)), y: Math.max(0, Math.min(current.canvas.height - 1, target.y + dy)) } : target) }) }))
   }
 
   const deleteSelectedElement = () => {
@@ -701,19 +756,27 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
   const applyTemplate = (templateId: number) => {
     const template = templates.find((item) => item.id === templateId)
     if (!template || !scene) return
-    const keyedTemplate = withTemplateElementKeys(template.scene)
-    updateScene((current) => ({
-      ...keyedTemplate,
-      id: current.id,
-      projectId: current.projectId,
-      cueId: selectedCueId,
-      title: current.title,
-      metadata: { ...current.metadata, templateId },
-      layers: keyedTemplate.layers.map((layer) => ({ ...layer, id: undefined, elements: layer.elements.map((element) => ({ ...element, id: undefined })) })),
-    }))
+    const result = repairTemplateLink(scene, template)
+    updateScene(() => ({ ...result.scene, cueId: selectedCueId }))
     setSelectedElementId(null)
     setSelectedElementIds([])
-    setStatus(`Applied template: ${template.name}`)
+    setSelectedLayerIndex(0)
+    setStatus(`Linked “${template.name}”: ${result.matched} matched, ${result.added} added, ${result.preserved} existing elements preserved. Save to keep the repair.`)
+  }
+
+  const addOverlayComposition = () => {
+    if (!scene) return
+    const groupId = `overlay-${Date.now()}`
+    const id = Math.max(0, ...scene.layers.flatMap((layer) => layer.elements.map((element) => element.id || 0))) + 1
+    const base = { groupId, rotation: 0, visible: true, locked: false, opacity: 1 }
+    const elements: PresentationElement[] = [
+      { ...base, id, type: 'shape', name: 'Overlay background', x: 120, y: 820, width: 1680, height: 150, content: { fillType: 'solid', fillColor: '#111827dd', borderRadius: 18 } },
+      { ...base, id: id + 1, type: 'overlay', name: 'Overlay title', x: 155, y: 830, width: 1100, height: 70, content: { text: 'Overlay title', color: '#ffffff', fontSize: 50, align: 'left', fontWeight: 700 } },
+      { ...base, id: id + 2, type: 'text', name: 'Overlay subtitle', x: 155, y: 900, width: 1100, height: 45, content: { text: 'Add supporting text', color: '#dbe5ff', fontSize: 28, align: 'left', fontWeight: 400 } },
+      { ...base, id: id + 3, type: 'image', name: 'Overlay image', x: 1400, y: 840, width: 340, height: 110, content: { src: '', fit: 'contain' } },
+    ]
+    updateScene((current) => ({ ...current, layers: [...current.layers, { name: 'Overlay composition', visible: true, locked: false, opacity: 1, blendMode: 'normal', elements }] }))
+    setSelectedLayerIndex(scene.layers.length); setSelectedElementId(id + 1); setSelectedElementIds([id + 1]); setStatus('Overlay composition added; select each element to edit it independently.')
   }
 
   const chooseMedia = async () => {
@@ -801,6 +864,22 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
     updateElementContents(selectedElement.id!, { fillLayers: layers.filter((_layer, layerIndex) => layerIndex !== index) })
   }
 
+  const effectChain = selectedElement ? normalizeEffectChain(selectedElement.content.effectChain) : []
+  const changeEffectChain = (chain: EffectStep[]) => { if (selectedElement?.id != null) updateElementContent(selectedElement.id, 'effectChain', chain) }
+  const addEffect = () => { if (effectChain.length < 12) changeEffectChain([...effectChain, { type: 'brightness', value: 100 }]) }
+  const moveEffect = (index: number, direction: number) => { const target = index + direction; if (target < 0 || target >= effectChain.length) return; const next = [...effectChain]; [next[index], next[target]] = [next[target], next[index]]; changeEffectChain(next) }
+  const importLut = async (file?: File) => {
+    if (!file || selectedElement?.id == null) return
+    if (!/\.cube$/i.test(file.name)) { setStatus('Choose a .cube 3D LUT file.'); return }
+    if (file.size > 4 * 1024 * 1024) { setStatus('3D LUT files must be 4 MB or smaller.'); return }
+    try {
+      const text = typeof file.text === 'function' ? await file.text() : await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || '')); reader.onerror = () => reject(reader.error); reader.readAsText(file) })
+      const lut = parseCubeLut(text)
+      updateElementContents(selectedElement.id, { lut: { ...lut, title: lut.title || file.name }, lutStrength: 100 })
+      setStatus(`Imported 3D LUT ${lut.title || file.name} (${lut.size}³).`)
+    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
+  }
+
   const getElementStyle = (element: PresentationElement): React.CSSProperties => {
     const style: React.CSSProperties = {
       position: 'absolute',
@@ -848,11 +927,15 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
             {scenes.map((item) => <option key={item.id} value={item.id}>{item.title || `Slide ${item.id}`}</option>)}
           </select>
           <button className="soft-button" onClick={() => { void autoLabelCueSlides() }} disabled={selectedCueId == null || busy} title="Generate titles from visible text or media for untitled slides linked to the selected cue">Auto-label cue slides</button>
+          <button className="soft-button" onClick={() => importRef.current?.click()} disabled={busy || (!projectId && !browserDrafts)}>Import PDF / PowerPoint</button>
+          <input ref={importRef} type="file" accept=".pdf,.pptx" hidden onChange={(event) => { void importSlideFile(event.target.files?.[0]) }} />
           <button className="soft-button" onClick={startNewScene} disabled={!projectId && !browserDrafts}><AppIcon name="plus" size={14} /> New Slide</button>
+          <button className="soft-button" disabled={!scene} onClick={addOverlayComposition}>Add overlay composition</button>
           <button className="soft-button" onClick={undoScene} disabled={!scene || !undoStack.length || busy} title="Undo unsaved slide edit · Ctrl+Z">Undo scene</button>
           <button className="soft-button" onClick={redoScene} disabled={!scene || !redoStack.length || busy} title="Redo unsaved slide edit · Ctrl+Y">Redo scene</button>
           <button className="soft-button" onClick={() => void applyProjectHistory('undo')} disabled={!projectHistory.canUndo || busy || hasUnsavedSceneChanges} title={hasUnsavedSceneChanges ? 'Save or discard the current slide edit first' : projectHistory.undoLabel ? `Undo saved project change: ${projectHistory.undoLabel}` : 'Undo last saved project change'}>Undo saved</button>
           <button className="soft-button" onClick={() => void applyProjectHistory('redo')} disabled={!projectHistory.canRedo || busy || hasUnsavedSceneChanges} title={hasUnsavedSceneChanges ? 'Save or discard the current slide edit first' : projectHistory.redoLabel ? `Redo saved project change: ${projectHistory.redoLabel}` : 'Redo last saved project change'}>Redo saved</button>
+          <label className="scene-video-duration">Video seconds<input aria-label="Video duration seconds" type="number" min={1} max={300} value={videoDuration} disabled={exportingVideo} onChange={(event) => setVideoDuration(Number(event.target.value))} /></label><button className="soft-button" onClick={() => { void exportVideo() }} disabled={!scene || busy || exportingVideo || !sceneVideoSupported()} title="Render visible slide text, shapes, images and video as silent WebM/MP4; duration is 1–300 seconds">Export video</button>{exportingVideo && <button className="soft-button danger" onClick={() => videoExportRef.current?.abort()}>Cancel video export</button>}
           <button className="soft-button" onClick={() => { void save() }} disabled={!scene || busy}><AppIcon name="check" size={14} /> {busy ? 'Working…' : 'Save'}</button>
           <button className="soft-button" onClick={() => { void saveAsTemplate() }} disabled={!scene || busy || !projectId} title={!projectId ? 'Open a desktop project to save a reusable scene template' : undefined}>Save Template</button>
           {scene && templates.some((item) => item.id === Number(scene.metadata?.templateId)) && <button className="soft-button" onClick={() => { void beginTemplateUpdate() }} disabled={busy}>Update linked template</button>}
@@ -877,11 +960,12 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
             <label className="scene-field"><span>Background color or CSS gradient</span><input value={String(scene.theme?.bg || '#101a2b')} onChange={(event) => updateScene((current) => ({ ...current, theme: { ...current.theme, bg: event.target.value } }))} placeholder="#101a2b or linear-gradient(...)" /></label>
             <label className="scene-field"><span>Background image or video</span><input aria-label="Slide background path" value={String(scene.theme?.backgroundImage || '').startsWith('data:') ? 'Imported browser media' : String(scene.theme?.backgroundImage || '')} readOnly={String(scene.theme?.backgroundImage || '').startsWith('data:')} onChange={(event) => updateScene((current) => ({ ...current, theme: { ...current.theme, backgroundImage: event.target.value, backgroundType: presentationMediaType(event.target.value) } }))} placeholder="File path or URL" /></label><button className="soft-button" onClick={() => { void chooseBackground() }}>Choose background…</button>
             <label className="scene-field"><span>Reusable template</span>
-              <select value="" disabled={!templates.length} title={!projectId ? 'Reusable scene templates require a desktop project' : undefined} onChange={(event) => event.target.value && applyTemplate(Number(event.target.value))}>
-                <option value="">Apply template…</option>
+              <select aria-label="Reusable template" value="" disabled={!templates.length} title={!projectId ? 'Reusable scene templates require a desktop project' : undefined} onChange={(event) => event.target.value && applyTemplate(Number(event.target.value))}>
+                <option value="">{scene.metadata?.templateId ? 'Repair / change template link…' : 'Link or repair template…'}</option>
                 {templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>
+            {projectId && (!scene.metadata?.templateId || !templates.some((item) => item.id === Number(scene.metadata?.templateId))) && <small className="scene-status">{scene.metadata?.templateId ? 'The linked template is missing. Choose a replacement to preserve slide content.' : 'This slide has no template link. Choose a template to repair it without losing slide text or media.'}</small>}
             <label className="scene-field"><span>Transition</span>
               <select value={scene.transition?.type || 'cut'} onChange={(event) => updateScene((current) => ({ ...current, transition: { ...current.transition, type: event.target.value, durationMs: current.transition?.durationMs ?? 350 } }))}>
                 <option value="cut">Cut</option><option value="fade">Fade</option><option value="dissolve">Dissolve</option><option value="slide">Slide</option>
@@ -897,12 +981,14 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
             <div className="scene-layer-list">
               {scene.layers.map((layer, index) => <div key={layer.id ?? index} className={`scene-layer-item ${selectedLayerIndex === index ? 'active' : ''}`}>
                 <button className="scene-layer-select" onClick={() => { setSelectedLayerIndex(index); setSelectedElementId(null); setSelectedElementIds([]) }}><span>{layer.name}</span><small>{layer.elements.length}</small></button>
-                <button className="scene-layer-toggle" title={layer.visible ? 'Hide layer' : 'Show layer'} onClick={() => updateLayer(index, { visible: !layer.visible })}>{layer.visible ? '◉' : '○'}</button>
-                <button className="scene-layer-toggle" title={layer.locked ? 'Unlock layer' : 'Lock layer'} onClick={() => updateLayer(index, { locked: !layer.locked })}>{layer.locked ? '🔒' : '↔'}</button>
-                <button className="scene-layer-toggle" title="Move layer up" disabled={index === 0} onClick={() => moveLayer(index, index - 1)}>↑</button>
-                <button className="scene-layer-toggle" title="Move layer down" disabled={index === scene.layers.length - 1} onClick={() => moveLayer(index, index + 1)}>↓</button>
+                <button className="scene-layer-toggle" title={layer.visible ? 'Hide layer' : 'Show layer'} aria-label={`${layer.visible ? 'Hide' : 'Show'} ${layer.name} layer`} onClick={() => updateLayer(index, { visible: !layer.visible })}>{layer.visible ? '◉' : '○'}</button>
+                <button className="scene-layer-toggle" title={layer.locked ? 'Unlock layer' : 'Lock layer'} aria-label={`${layer.locked ? 'Unlock' : 'Lock'} ${layer.name} layer`} onClick={() => updateLayer(index, { locked: !layer.locked })}>{layer.locked ? '🔒' : '↔'}</button>
+                <button className="scene-layer-toggle" title="Move layer up" aria-label={`Move ${layer.name} layer up`} disabled={index === 0} onClick={() => moveLayer(index, index - 1)}>↑</button>
+                <button className="scene-layer-toggle" title="Move layer down" aria-label={`Move ${layer.name} layer down`} disabled={index === scene.layers.length - 1} onClick={() => moveLayer(index, index + 1)}>↓</button>
               </div>)}
             </div>
+            <div className="scene-panel-label scene-panel-spaced">ELEMENTS · KEYBOARD NAVIGATION</div>
+            <div className="scene-element-list" aria-label="Slide elements">{scene.layers[selectedLayerIndex]?.elements.map((element, index) => <button key={element.id ?? index} className={`scene-element-select ${selectedElementIds.includes(element.id ?? -1) ? 'active' : ''}`} aria-pressed={selectedElementIds.includes(element.id ?? -1)} onClick={() => selectElement(element, false)}>{element.name || element.type}{!element.visible ? ' · hidden' : ''}</button>)}</div>
           </aside>
 
           <section className="scene-canvas-stage">
@@ -910,16 +996,19 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
             <div
               ref={canvasRef}
               className="scene-canvas"
+              role="group" aria-label="Slide canvas"
               style={{ background: String(scene.theme?.bg || '#101a2b') }}
               onPointerMove={moveElement}
               onPointerUp={finishElementGesture}
               onPointerCancel={cancelElementGesture}
             >
               <PresentationBackground source={String(scene.theme?.backgroundImage || '')} type={scene.theme?.backgroundType} gradient={typeof scene.theme?.gradient === 'string' ? scene.theme.gradient : undefined} opacity={typeof scene.theme?.opacity === 'number' ? scene.theme.opacity : 100} blur={typeof scene.theme?.blur === 'number' ? scene.theme.blur : 0} poster={typeof scene.theme?.poster === 'string' ? scene.theme.poster : undefined} />
-              {scene.layers.map((layer, layerIndex) => layer.visible ? <div key={layer.id ?? layerIndex} data-testid={`scene-layer-${layerIndex}`} style={{ position: 'absolute', inset: 0, opacity: layer.opacity, mixBlendMode: layer.blendMode as React.CSSProperties['mixBlendMode'], pointerEvents: 'none' }}>
+              {scene.layers.map((layer, layerIndex) => layer.visible ? <div key={layer.id ?? layerIndex} data-testid={`scene-layer-${layerIndex}`} role="group" aria-label={`${layer.name} layer`} style={{ position: 'absolute', inset: 0, opacity: layer.opacity, mixBlendMode: layer.blendMode as React.CSSProperties['mixBlendMode'], pointerEvents: 'none' }}>
                 {layer.elements.filter((element) => element.visible).map((element, index) => <div
                   key={element.id ?? index}
                   data-element-type={element.type}
+                  tabIndex={0} role="group" aria-label={`${element.name || element.type}, ${element.type} element`} aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+                  onKeyDown={(event) => handleElementKey(event, element, layerIndex)}
                   style={{ ...getElementStyle(element), pointerEvents: 'auto', border: element.id === selectedElementId && layerIndex === selectedLayerIndex ? '2px solid #9aaaff' : '1px solid transparent' }}
                   onPointerDown={(event) => {
                     if (layerIndex !== selectedLayerIndex) { setSelectedLayerIndex(layerIndex); setSelectedElementId(element.id ?? null); setSelectedElementIds(element.id == null ? [] : [element.id]) }
@@ -929,7 +1018,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
                   }}
                 >
                   {element.type === 'image' && readString(element, 'src')
-                    ? <img src={presentationAssetUrl(readString(element, 'src'))} alt="" style={{ width: '100%', height: '100%', objectFit: readString(element, 'fit', 'cover') as any, pointerEvents: 'none' }} />
+                    ? <LutImage source={presentationAssetUrl(readString(element, 'src')) || ''} alt="" style={{ width: '100%', height: '100%', objectFit: readString(element, 'fit', 'cover') as any, pointerEvents: 'none' }} lut={element.content.lut} strength={readNumber(element, 'lutStrength', 100)} />
                     : element.type === 'video' && readString(element, 'src')
                       ? <SceneVideoElement element={element} style={{ width: '100%', height: '100%', pointerEvents: 'none' }} />
                       : element.type === 'audio'
@@ -1009,7 +1098,26 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
                 <label className="scene-field"><span>Saturation · {readEffectValue(selectedElement, 'saturation', 100, 0, 200)}%</span><input type="range" min={0} max={200} step={5} value={readEffectValue(selectedElement, 'saturation', 100, 0, 200)} onChange={(event) => updateElementContent(selectedElement.id!, 'saturation', Number(event.target.value))} /></label>
                 <label className="scene-field"><span>Hue · {readEffectValue(selectedElement, 'hue', 0, 0, 360)}°</span><input type="range" min={0} max={360} step={5} value={readEffectValue(selectedElement, 'hue', 0, 0, 360)} onChange={(event) => updateElementContent(selectedElement.id!, 'hue', Number(event.target.value))} /></label>
                 <label className="scene-field"><span>Blur · {readEffectValue(selectedElement, 'blur', 0, 0, 20)} px</span><input type="range" min={0} max={20} step={0.5} value={readEffectValue(selectedElement, 'blur', 0, 0, 20)} onChange={(event) => updateElementContent(selectedElement.id!, 'blur', Number(event.target.value))} /></label>
-                <button className="soft-button" onClick={() => updateElementContents(selectedElement.id!, { brightness: 100, contrast: 100, saturation: 100, hue: 0, blur: 0 })}>Reset render effects</button>
+                <div className="scene-panel-label scene-panel-spaced">ORDERED EFFECT CHAIN</div>
+                <small className="scene-fill-layer-help">Quick effects run first, followed by this chain in order. Each effect can be repeated.</small>
+                {effectChain.map((step, index) => { const [min, max] = effectRange(step.type); return <div className="scene-effect-step" key={index}>
+                  <label className="scene-field"><span>Effect {index + 1}</span><select aria-label={`Effect ${index + 1} type`} value={step.type} onChange={(event) => { const type = event.target.value as EffectType; changeEffectChain(effectChain.map((item, position) => position === index ? { type, value: effectRange(type)[2] } : item)) }}>{EFFECT_TYPES.map((type) => <option key={type} value={type}>{type === 'hue' ? 'Hue rotation' : type.charAt(0).toUpperCase() + type.slice(1)}</option>)}</select></label>
+                  <label className="scene-field"><span>{step.type === 'hue' ? 'Degrees' : step.type === 'blur' ? 'Pixels' : 'Percent'} · {step.value}</span><input aria-label={`Effect ${index + 1} value`} type="range" min={min} max={max} step={step.type === 'blur' ? 0.5 : 1} value={step.value} onChange={(event) => changeEffectChain(effectChain.map((item, position) => position === index ? { ...item, value: Number(event.target.value) } : item))} /></label>
+                  <div className="scene-effect-actions"><button className="text-button" aria-label={`Move effect ${index + 1} up`} disabled={index === 0} onClick={() => moveEffect(index, -1)}>↑</button><button className="text-button" aria-label={`Move effect ${index + 1} down`} disabled={index === effectChain.length - 1} onClick={() => moveEffect(index, 1)}>↓</button><button className="text-button danger" aria-label={`Remove effect ${index + 1}`} onClick={() => changeEffectChain(effectChain.filter((_item, position) => position !== index))}>Remove</button></div>
+                </div> })}
+                <button className="soft-button" disabled={effectChain.length >= 12} onClick={addEffect}>Add effect</button>
+                <button className="soft-button" onClick={() => updateElementContents(selectedElement.id!, { brightness: 100, contrast: 100, saturation: 100, hue: 0, blur: 0, effectChain: [] })}>Reset render effects</button>
+              </>}
+              {(selectedElement.type === 'image' || selectedElement.type === 'video') && <>
+                <div className="scene-panel-label scene-panel-spaced">3D LUT · MEDIA ONLY</div>
+                <small className="scene-fill-layer-help">Applied before quick and ordered effects. Use a 3D .cube file (2–33); remote media must allow CORS.</small>
+                <input ref={lutRef} type="file" accept=".cube" hidden aria-label="3D LUT file" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void importLut(file) }} />
+                <button className="soft-button" onClick={() => lutRef.current?.click()}>Import 3D LUT</button>
+                {normalizeCubeLut(selectedElement.content.lut) && <>
+                  <small className="scene-fill-layer-help">{normalizeCubeLut(selectedElement.content.lut)?.title || '3D LUT'} · {normalizeCubeLut(selectedElement.content.lut)?.size}³</small>
+                  <label className="scene-field"><span>LUT strength · {readEffectValue(selectedElement, 'lutStrength', 100, 0, 100)}%</span><input aria-label="LUT strength" type="range" min={0} max={100} value={readEffectValue(selectedElement, 'lutStrength', 100, 0, 100)} onChange={(event) => updateElementContent(selectedElement.id!, 'lutStrength', Number(event.target.value))} /></label>
+                  <button className="soft-button danger" onClick={() => updateElementContents(selectedElement.id!, { lut: null, lutStrength: 100 })}>Remove 3D LUT</button>
+                </>}
               </>}
               {(selectedElement.type === 'image' || selectedElement.type === 'video' || selectedElement.type === 'audio') && <button className="soft-button" onClick={() => { void chooseMedia() }}>Browse media…</button>}
               {(selectedElement.type === 'image' || selectedElement.type === 'video') && <label className="scene-field"><span>Fit / crop</span><select value={readString(selectedElement, 'fit', 'cover')} onChange={(event) => updateElementContent(selectedElement.id!, 'fit', event.target.value)}><option value="cover">Fill frame</option><option value="contain">Fit inside</option><option value="fill">Stretch</option><option value="none">Original size</option></select></label>}
@@ -1027,6 +1135,7 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
                 <label className="scene-field"><span>Fade out · {readNumber(selectedElement, 'fadeOutMs', 0)} ms</span><input type="range" min={0} max={10000} step={250} value={readNumber(selectedElement, 'fadeOutMs', 0)} onChange={(event) => updateElementContent(selectedElement.id!, 'fadeOutMs', Number(event.target.value))} /></label>
               </>}
               {selectedElement.type === 'audio' && <>
+                <label className="scene-field"><span>Slide-linked playback</span><select value={readString(selectedElement, 'slideTrigger', 'auto')} onChange={(event) => updateElementContent(selectedElement.id!, 'slideTrigger', event.target.value)}><option value="auto">Play when slide goes live</option><option value="manual">Manual / macro control</option><option value="pause">Pause when slide goes live</option></select></label>
                 <label className="scene-field"><span>Loop</span><select value={selectedElement.content.loop === true ? 'true' : 'false'} onChange={(event) => updateElementContent(selectedElement.id!, 'loop', event.target.value === 'true')}><option value="false">Play once</option><option value="true">Loop track</option></select></label>
                 <label className="scene-field"><span>Audio</span><select value={selectedElement.content.muted === true ? 'true' : 'false'} onChange={(event) => updateElementContent(selectedElement.id!, 'muted', event.target.value === 'true')}><option value="false">Play audio</option><option value="true">Muted</option></select></label>
                 <label className="scene-field"><span>Audio bus</span><select value={readString(selectedElement, 'audioBus', 'program')} onChange={(event) => updateElementContent(selectedElement.id!, 'audioBus', event.target.value as AudioBus)}>{AUDIO_BUSES.map((bus) => <option key={bus} value={bus}>{bus.charAt(0).toUpperCase() + bus.slice(1)}</option>)}</select></label>
@@ -1051,7 +1160,8 @@ export const SceneDesigner: React.FC<Props> = ({ projectId, cues, onPreview, onS
                 <button className="soft-button danger" onClick={deleteSelectedElement}>Delete element</button>
               </div>
             </>}
-            <div className="scene-status">{status || 'Changes save to the current project.'}</div>
+            {scene && <details className="scene-action-panel"><summary>Slide actions</summary><p>Run actions when this slide is previewed, goes live, or is replaced. Audio elements can also be configured to play or pause when the slide goes live.</p>{ACTION_TRIGGERS.map((trigger) => <ActionEditor key={trigger} label={trigger === 'live' ? 'On live' : trigger === 'preview' ? 'On preview' : 'On end'} value={normalizeSlideActions(scene.metadata?.slideActions)[trigger]} layers={scene.layers.map((layer) => layer.name)} macros={macros} cues={cues} onChange={(actions) => updateScene((current) => ({ ...current, metadata: { ...current.metadata, slideActions: { ...normalizeSlideActions(current.metadata?.slideActions), [trigger]: actions } } }))} />)}</details>}
+            <div className="scene-status" role="status" aria-live="polite">{status || 'Changes save to the current project.'}</div>
           </aside>
         </div>
       )}

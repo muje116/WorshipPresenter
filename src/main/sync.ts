@@ -1,4 +1,6 @@
 import { createServer, IncomingMessage, ServerResponse } from 'http'
+import { isStageOutputRole } from '../shared/outputRoles'
+import { SourceAudioLevel, SourceFrame, validSourceFrame, validSourceAudioLevel } from '../shared/liveSources'
 import { networkInterfaces } from 'os'
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { EventEmitter } from 'events'
@@ -6,11 +8,19 @@ import { RawData, WebSocketServer, WebSocket } from 'ws'
 import fs from 'fs'
 import path from 'path'
 import { localMediaPath, isLocalMediaPath } from './mediaPaths'
+import { remotePage } from './remotePage'
+import { EMPTY_REMOTE_WORKSPACE, RemoteWorkspace } from '../shared/remote'
 
 export type RemoteRole = 'operator' | 'stage' | 'monitor'
 export type RemoteStatus = { enabled: boolean; lanEnabled: boolean; port: number; token: string; roleTokens: Record<RemoteRole, string>; addresses: string[] }
 
-const CONTROL_ACTION_PATTERN = /^(cue\.(?:next|previous|live)|macro\.run:\d{1,10}|output\.(?:black|logo|clear)|timer\.stop|timer\.start:\d{1,6}|stage\.message:.{1,500})$/
+const CONTROL_ACTION_PATTERN = /^(cue\.(?:next|previous|live)|cue\.select:\d{1,10}|playlist\.select:\d{1,10}|macro\.run:\d{1,10}|output\.(?:black|logo|clear)|timer\.stop|timer\.start:\d{1,6}|stage\.message:.{1,500})$/
+const rendererAssetPath = (...segments: string[]): string => {
+  const compiled = path.resolve(__dirname, '../../renderer/app', ...segments)
+  if (fs.existsSync(compiled)) return compiled
+  return path.resolve(__dirname, '../renderer/app', ...segments)
+}
+
 const BROWSER_MEDIA_KEYS = new Set(['src', 'mediaPath', 'backgroundImage', 'poster', 'fillImagePath', 'announcementImagePath', 'propsImagePath', 'lowerThirdImagePath', 'alertImagePath'])
 const BROWSER_MEDIA_TYPES: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp',
@@ -22,19 +32,6 @@ function isAllowedControlAction(action: string): boolean {
   return action.length <= 512 && CONTROL_ACTION_PATTERN.test(action)
 }
 
-const remotePage = `<!doctype html>
-<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>WorshipPresenter Remote</title>
-<style>
-:root{color-scheme:dark;font-family:system-ui,Segoe UI,sans-serif;background:#0a1220;color:#eef3ff}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:18px}.app{width:min(720px,100%);border:1px solid #263754;border-radius:18px;background:#111d30;padding:22px;box-shadow:0 22px 70px #0008}h1{font-size:1.35rem;margin:0 0 4px}.sub{color:#9aaccc;font-size:.82rem;margin-bottom:20px}.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}input,select,button{border:1px solid #334666;border-radius:9px;padding:12px;background:#0b1627;color:#eef3ff;font:inherit}input{flex:1;min-width:150px}button{cursor:pointer;background:#1c2c46}button.primary{background:#475bce;border-color:#7384ee}.controls{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin-top:20px}.controls button{min-height:64px;font-weight:700}.controls .danger{background:#702d38}.status{border-radius:9px;background:#0b1627;color:#a9bad6;padding:11px;font-size:.78rem}.view{margin-top:16px;padding:18px;border-radius:12px;background:#0b1627;white-space:pre-wrap;min-height:100px}.hide{display:none}.chip{color:#a9bad6;font-size:.75rem}.nextrow{display:flex;gap:8px}.nextrow>*{flex:1}
-</style></head><body><main class="app"><h1>WorshipPresenter Remote</h1><div class="sub">Pair this device with the operator console.</div>
-<section id="pair"><div class="row"><input id="token" type="password" placeholder="Pairing token" autocomplete="off"><select id="role"><option value="operator">Operator</option><option value="stage">Stage view</option><option value="monitor">Read-only monitor</option></select><button class="primary" id="connect">Connect</button></div></section>
-<div class="status" id="status">Disconnected</div><div id="remote" class="hide"><div class="chip" id="roleBadge"></div><div id="operator" class="controls"><button id="prev">Previous cue</button><button id="next">Next cue</button><button id="live" class="primary">Take preview live</button><button id="clear">Clear override</button><button id="black" class="danger">Black screen</button><button id="logo">Show logo</button><button id="msg">Stage message</button><button id="timer">Start 5 min timer</button><button id="stopTimer">Stop timer</button></div><div id="view" class="view">Waiting for live state…</div><div class="nextrow"><div class="view"><small>CURRENT</small><div id="current"></div></div><div class="view"><small>NEXT</small><div id="nextCue"></div></div></div></div>
-</main><script>
-let socket=null,role='operator';const $=id=>document.getElementById(id),status=$('status'),remote=$('remote'),send=action=>{if(socket&&socket.readyState===1)socket.send(JSON.stringify({type:'control',action}))};
-$('connect').onclick=()=>{const token=$('token').value.trim();role=$('role').value;if(!token){status.textContent='Enter a pairing token first.';return}socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);socket.onopen=()=>socket.send(JSON.stringify({type:'pair',token,role}));socket.onmessage=e=>{let msg;try{msg=JSON.parse(e.data)}catch{return}if(msg.type==='paired'){status.textContent='Connected as '+msg.role;remote.classList.remove('hide');$('operator').classList.toggle('hide',msg.role!=='operator');$('roleBadge').textContent='ROLE · '+msg.role.toUpperCase()}else if(msg.type==='error'){status.textContent=msg.message||'Pairing failed'}else if(msg.type==='state'){const s=msg.payload?.state||msg.payload||{};$('current').textContent=s.slideTitle||'—';$('nextCue').textContent=s.stage?.nextText||'—';$('view').textContent=[s.stage?.currentText||s.slideTitle||'Waiting for live state…',s.stage?.notes?'NOTES · '+s.stage.notes:'',s.stage?.message?'STAGE MESSAGE · '+s.stage.message:''].filter(Boolean).join('\\n\\n')}};socket.onclose=()=>{status.textContent='Disconnected';remote.classList.add('hide')};socket.onerror=()=>{status.textContent='Connection failed'}};
-$('prev').onclick=()=>send('cue.previous');$('next').onclick=()=>send('cue.next');$('live').onclick=()=>send('cue.live');$('clear').onclick=()=>send('output.clear');$('black').onclick=()=>send('output.black');$('logo').onclick=()=>send('output.logo');$('msg').onclick=()=>{const text=prompt('Stage-only message');if(text)send('stage.message:'+text)};$('timer').onclick=()=>send('timer.start:300');$('stopTimer').onclick=()=>send('timer.stop');
-</script></body></html>`
-
 export class SyncServer extends EventEmitter {
   private static _instance: SyncServer | null = null
   private httpServer = createServer((request, response) => this.handleHttp(request, response))
@@ -43,11 +40,13 @@ export class SyncServer extends EventEmitter {
   private lanEnabled: boolean
   private port: number
   private currentStates = new Map<number, any>()
+  private sourceAudioLevels = new Map<number, SourceAudioLevel>()
   ready: Promise<void> = Promise.resolve()
   private pairedRoles = new Map<WebSocket, 'operator' | 'stage' | 'monitor'>()
   private browserOutputSubscriptions = new Map<WebSocket, number>()
   private macroListProvider: () => Array<{ id: number; projectId: number; name: string; actionCount: number }> = () => []
   private outputHealthProvider: () => Array<Record<string, unknown>> = () => []
+  private workspaceProvider: () => RemoteWorkspace = () => EMPTY_REMOTE_WORKSPACE
 
   private constructor(port: number, lanEnabled: boolean) {
     super()
@@ -79,13 +78,17 @@ export class SyncServer extends EventEmitter {
           }
           clearTimeout(authTimeout)
           ws.send(JSON.stringify({ type: 'paired', role }))
+          if (role === 'operator') ws.send(JSON.stringify({ type: 'workspace', payload: this.workspaceProvider() }))
+          ws.send(JSON.stringify({ type: 'health', payload: this.healthForRole(role) }))
           for (const [outId, state] of this.currentStates) {
             const subscribedOutputId = this.browserOutputSubscriptions.get(ws)
             if (subscribedOutputId !== undefined && outId !== subscribedOutputId) continue
-            if (role !== 'stage' || state?.role === 'stage') ws.send(JSON.stringify({ type: 'state', payload: { outId, state } }))
+            if (this.canReceive(role, state)) { ws.send(JSON.stringify({ type: 'state', payload: { outId, state } })); const level = this.sourceAudioLevels.get(outId); if (level && level.sourceId === state?.routedSource?.id) ws.send(JSON.stringify({ type: 'source-audio-level', payload: level })) }
           }
           return
         }
+        if (msg?.type === 'workspace' && role === 'operator') { ws.send(JSON.stringify({ type: 'workspace', payload: this.workspaceProvider() })); return }
+        if (msg?.type === 'health') { ws.send(JSON.stringify({ type: 'health', payload: this.healthForRole(role) })); return }
         if (msg?.type === 'control') {
           if (role !== 'operator') { ws.send(JSON.stringify({ type: 'error', message: 'This paired role is read-only.' })); return }
           const action = String(msg.action || '')
@@ -109,6 +112,21 @@ export class SyncServer extends EventEmitter {
       this.httpServer.once('listening', onListening)
       this.httpServer.listen(this.port, this.lanEnabled ? '0.0.0.0' : '127.0.0.1')
     })
+  }
+
+  private canReceive(role: RemoteRole | null | undefined, state: any): boolean {
+    if (role === 'operator') return true
+    if (role === 'stage') return isStageOutputRole(state?.role)
+    if (role === 'monitor') return !isStageOutputRole(state?.role)
+    return false
+  }
+
+  private healthForRole(role: RemoteRole | null): Array<Record<string, unknown>> {
+    const rows = this.outputHealthProvider()
+    if (role === 'operator') return rows
+    if (role === 'stage') return rows.filter((row) => isStageOutputRole(row.role))
+    if (role === 'monitor') return rows.filter((row) => !isStageOutputRole(row.role))
+    return []
   }
 
   private tokenMatches(candidate: unknown, expected: string): boolean {
@@ -140,7 +158,7 @@ export class SyncServer extends EventEmitter {
     }
     for (const [outId, state] of this.currentStates) {
       if (outId !== outputId) continue
-      if (role === 'stage' && state?.role !== 'stage') continue
+      if (!this.canReceive(role, state)) continue
       visit(state)
     }
     return paths
@@ -252,9 +270,9 @@ export class SyncServer extends EventEmitter {
     const requestUrl = new URL(request.url || '/', 'http://localhost')
     if (request.method === 'GET' && requestUrl.pathname === '/browser-output') {
       try {
-        const htmlPath = path.join(__dirname, '../renderer/app/browser-output.html')
+        const html = await fs.promises.readFile(rendererAssetPath('browser-output.html'))
         response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
-        response.end(await fs.promises.readFile(htmlPath))
+        response.end(html)
       } catch {
         this.sendJson(response, 503, { error: 'Browser output assets are unavailable in this build.' })
       }
@@ -267,9 +285,9 @@ export class SyncServer extends EventEmitter {
     const browserAsset = browserAssets[requestUrl.pathname]
     if (request.method === 'GET' && browserAsset) {
       try {
-        const assetPath = path.join(__dirname, '../renderer/app', browserAsset.filename)
+        const asset = await fs.promises.readFile(rendererAssetPath(browserAsset.filename))
         response.writeHead(200, { 'content-type': browserAsset.contentType, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
-        response.end(await fs.promises.readFile(assetPath))
+        response.end(asset)
       } catch {
         response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
         response.end('Browser output asset not found')
@@ -303,6 +321,10 @@ export class SyncServer extends EventEmitter {
         lanEnabled: this.lanEnabled,
         outputs: Array.from(this.currentStates, ([outId, state]) => ({ outId, state })),
       })
+      return
+    }
+    if (request.method === 'GET' && (requestUrl.pathname === '/api/v1/playlists' || requestUrl.pathname === '/api/v1/workspace')) {
+      this.sendJson(response, 200, { apiVersion: 1, workspace: this.workspaceProvider() })
       return
     }
     if (request.method === 'GET' && requestUrl.pathname === '/api/v1/macros') {
@@ -341,6 +363,14 @@ export class SyncServer extends EventEmitter {
     this.outputHealthProvider = provider
   }
 
+  setWorkspaceProvider(provider: () => RemoteWorkspace) { this.workspaceProvider = provider }
+
+  broadcastWorkspace(): void {
+    const payload = this.workspaceProvider()
+    const message = JSON.stringify({ type: 'workspace', payload })
+    this.wss.clients.forEach((client) => { if (client.readyState === WebSocket.OPEN && this.pairedRoles.get(client) === 'operator') client.send(message) })
+  }
+
   static start(port = 9090, lanEnabled = false): SyncServer {
     const previous = this._instance
     const next = new SyncServer(port, lanEnabled)
@@ -368,22 +398,45 @@ export class SyncServer extends EventEmitter {
 
   broadcast(type: string, payload: any) {
     const outputId = Number(payload?.outId)
-    if (type === 'state' && Number.isSafeInteger(outputId)) this.currentStates.set(outputId, payload.state)
+    if (type === 'state' && Number.isSafeInteger(outputId)) { this.currentStates.set(outputId, payload.state); const level = this.sourceAudioLevels.get(outputId); if (level && level.sourceId !== payload.state?.routedSource?.id) this.sourceAudioLevels.delete(outputId) }
     const message = JSON.stringify({ type, payload })
     this.wss.clients.forEach((client: WebSocket) => {
       if (client.readyState !== WebSocket.OPEN) return
       const subscribedOutputId = this.browserOutputSubscriptions.get(client)
       if (type === 'state' && subscribedOutputId !== undefined && subscribedOutputId !== outputId) return
-      if (type === 'state' && this.pairedRoles.get(client) === 'stage' && payload?.state?.role !== 'stage') return
+      if (type === 'state' && !this.canReceive(this.pairedRoles.get(client), payload?.state)) return
       client.send(message)
     })
+  }
+
+  broadcastSourceFrame(frame: SourceFrame): void {
+    if (!validSourceFrame(frame)) return
+    const state = this.currentStates.get(frame.outputId)
+    if (state?.routedSource?.id !== frame.sourceId) return
+    for (const [client, outputId] of this.browserOutputSubscriptions) {
+      if (outputId !== frame.outputId || client.readyState !== WebSocket.OPEN) continue
+      if (!this.canReceive(this.pairedRoles.get(client), state)) continue
+      if (client.bufferedAmount > 2 * 1024 * 1024) continue
+      client.send(JSON.stringify({ type: 'source-frame', payload: frame }))
+    }
+  }
+
+  broadcastSourceAudioLevel(level: SourceAudioLevel): void {
+    if (!validSourceAudioLevel(level)) return
+    const state = this.currentStates.get(level.outputId)
+    if (state?.routedSource?.id !== level.sourceId || state.routedSource?.kind !== 'generated' || !state.routedSource.generator?.reactive) return
+    this.sourceAudioLevels.set(level.outputId, level)
+    for (const [client, outputId] of this.browserOutputSubscriptions) {
+      if (outputId !== level.outputId || client.readyState !== WebSocket.OPEN || !this.canReceive(this.pairedRoles.get(client), state) || client.bufferedAmount > 2 * 1024 * 1024) continue
+      client.send(JSON.stringify({ type: 'source-audio-level', payload: level }))
+    }
   }
 
   broadcastMediaAction(payload: { action: string; seconds?: number }): number {
     let outputCount = 0
     for (const [client, outputId] of this.browserOutputSubscriptions) {
       if (client.readyState !== WebSocket.OPEN) continue
-      if (this.pairedRoles.get(client) === 'stage' && this.currentStates.get(outputId)?.role !== 'stage') continue
+      if (!this.canReceive(this.pairedRoles.get(client), this.currentStates.get(outputId))) continue
       client.send(JSON.stringify({ type: 'media-action', payload: { ...payload, outputId } }))
       outputCount += 1
     }
@@ -406,3 +459,6 @@ export function getSyncStatus(): RemoteStatus {
 }
 export function broadcastState(state: any) { SyncServer.instance?.broadcast('state', state) }
 export function broadcastMediaAction(payload: { action: string; seconds?: number }) { return SyncServer.instance?.broadcastMediaAction(payload) || 0 }
+
+export function broadcastSourceFrame(frame: SourceFrame) { SyncServer.instance?.broadcastSourceFrame(frame) }
+export function broadcastSourceAudioLevel(level: SourceAudioLevel) { SyncServer.instance?.broadcastSourceAudioLevel(level) }

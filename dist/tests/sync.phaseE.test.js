@@ -2,30 +2,59 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 const sync_1 = require("../src/main/sync");
 const WebSocket = require('ws');
-describe('Phase E: SyncServer', () => {
-    test('broadcasts state to connected clients', async () => {
-        const port = 9099;
-        const server = (0, sync_1.startSyncServer)(port);
-        await new Promise((resolve, reject) => {
-            const client = new WebSocket(`ws://localhost:${port}`);
-            client.on('open', () => {
-                (0, sync_1.broadcastState)({ outId: 1, state: { slideTitle: 'Phase E Test' } });
-            });
-            client.on('message', (data) => {
-                try {
-                    const msg = JSON.parse(data.toString());
-                    expect(msg.type).toBe('state');
-                    expect(msg.payload.outId).toBe(1);
-                    client.close();
-                    server.close();
-                    resolve();
-                }
-                catch (e) {
-                    client.close();
-                    server.close();
-                    reject(e);
-                }
-            });
-        });
-    });
+const waitMessage = (client, type) => new Promise((resolve, reject) => { const timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${type}`)), 3000); const listener = (data) => { const message = JSON.parse(data.toString()); if (message.type === type) {
+    clearTimeout(timeout);
+    client.off('message', listener);
+    resolve(message);
+} }; client.on('message', listener); });
+const connect = (port) => new Promise((resolve, reject) => { const client = new WebSocket(`ws://localhost:${port}`); client.once('open', () => resolve(client)); client.once('error', reject); });
+const pair = async (client, role, token, outputId) => { const result = waitMessage(client, 'paired'); client.send(JSON.stringify({ type: 'pair', role, token, ...(outputId ? { outputId } : {}) })); return result; };
+afterEach(async () => { await (0, sync_1.stopSyncServer)(); });
+test('broadcasts state only to paired clients and isolates stage/confidence from monitor roles', async () => {
+    const port = 9099, server = (0, sync_1.startSyncServer)(port);
+    await server.ready;
+    const unpaired = await connect(port), monitor = await connect(port), stage = await connect(port), operator = await connect(port);
+    const unpairedMessages = [];
+    unpaired.on('message', (data) => unpairedMessages.push(JSON.parse(data.toString())));
+    await pair(monitor, 'monitor', server.status().roleTokens.monitor);
+    await pair(stage, 'stage', server.status().roleTokens.stage);
+    await pair(operator, 'operator', server.status().roleTokens.operator);
+    const monitorStates = [], stageStates = [];
+    monitor.on('message', (data) => { const message = JSON.parse(data.toString()); if (message.type === 'state')
+        monitorStates.push(message.payload); });
+    stage.on('message', (data) => { const message = JSON.parse(data.toString()); if (message.type === 'state')
+        stageStates.push(message.payload); });
+    const operatorState = waitMessage(operator, 'state');
+    (0, sync_1.broadcastState)({ outId: 1, state: { slideTitle: 'Audience', role: 'primary' } });
+    expect((await operatorState).payload.outId).toBe(1);
+    const stageState = waitMessage(stage, 'state');
+    (0, sync_1.broadcastState)({ outId: 3, state: { slideTitle: 'Private notes', role: 'confidence', stage: { notes: 'Private' } } });
+    expect((await stageState).payload.state.stage.notes).toBe('Private');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(unpairedMessages).toEqual([]);
+    expect(monitorStates.map((item) => item.outId)).toEqual([1]);
+    expect(stageStates.map((item) => item.outId)).toEqual([3]);
+    unpaired.close();
+    monitor.close();
+    stage.close();
+    operator.close();
+});
+test('source frames are sent only to the paired output and matching route', async () => {
+    const port = 9099, server = (0, sync_1.startSyncServer)(port);
+    await server.ready;
+    const monitor = await connect(port);
+    await pair(monitor, 'monitor', server.status().roleTokens.monitor, 1);
+    const received = [];
+    monitor.on('message', (data) => received.push(JSON.parse(data.toString())));
+    (0, sync_1.broadcastState)({ outId: 1, state: { role: 'primary', routedSource: { id: 'camera-1' } } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const frame = { outputId: 1, sourceId: 'camera-1', data: 'data:image/jpeg;base64,YQ==', sentAt: Date.now() };
+    const next = waitMessage(monitor, 'source-frame');
+    (0, sync_1.broadcastSourceFrame)(frame);
+    expect((await next).payload).toEqual(frame);
+    (0, sync_1.broadcastSourceFrame)({ ...frame, outputId: 2 });
+    (0, sync_1.broadcastSourceFrame)({ ...frame, sourceId: 'wrong' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(received.filter((item) => item.type === 'source-frame')).toHaveLength(1);
+    monitor.close();
 });

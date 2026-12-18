@@ -9,6 +9,14 @@ import { browserScenes } from './services/browserScenes'
 import { createGeneratedTextScene, createMediaScene } from '../../shared/presentationScenes'
 import { presentationAssetName, presentationMediaType } from '../../shared/presentation'
 import { displayNativeSize } from '../../shared/displays'
+import { normalizeOutputRole, isStageOutputRole } from '../../shared/outputRoles'
+import { applySceneQuickEdit } from '../../shared/sceneQuickEdit'
+import { ActionTrigger, actionsForTrigger, cueActionsForTrigger, normalizeCueActions, sceneWithLayerVisibility, TriggerAction } from '../../shared/actions'
+import { restoreMidiOutput, sendMidiOutput } from './services/midiOutput'
+import { subscribeMidiTimecode } from './services/midiInput'
+import { setAutomationProject, setAutomationRunner, setAutomationTimecode } from './services/automationScheduler'
+import { getRoutedSource } from './services/liveSources'
+import { audioReactiveStatus, subscribeAudioReactive } from './services/audioReactive'
 import { presentationService } from './services/presentations'
 import { useUpcomingVideoPreloads } from './services/videoPreloader'
 import { DEFAULT_PRODUCTION_OVERLAYS, DEFAULT_STAGE_LAYOUT, MediaPlaybackSettings, OutputLook, PresentationScene, ProductionOverlayState, ProjectWorkspace, ShowCue, ShowMacro, ShowProject, ShowTimer, StageDisplayLayout } from '../../shared/presentation'
@@ -392,6 +400,7 @@ const AppInner: React.FC = () => {
   const [activeProjectId, setActiveProjectId] = React.useState<number | null>(null)
   const [themeLoadedProjectId, setThemeLoadedProjectId] = React.useState<number | null>(null)
   const [projectWorkspace, setProjectWorkspace] = React.useState<ProjectWorkspace | null>(null)
+  const [projectMacros, setProjectMacros] = React.useState<Array<{ id: number; name: string }>>([])
   const [activePlaylistId, setActivePlaylistId] = React.useState<number | null>(null)
   const [previewCueId, setPreviewCueId] = React.useState<number | null>(null)
   const [liveCueId, setLiveCueId] = React.useState<number | null>(null)
@@ -420,6 +429,8 @@ const AppInner: React.FC = () => {
   const [isOnAir, setIsOnAir] = React.useState(false)
   const [presentationPaused, setPresentationPaused] = React.useState(false)
   const [speechState, setSpeechState] = React.useState<SpeechState>('idle')
+  const [reactiveAudioActive, setReactiveAudioActive] = React.useState(() => audioReactiveStatus().active)
+  React.useEffect(() => subscribeAudioReactive((status) => setReactiveAudioActive(status.active)), [])
   const [mediaType, setMediaType] = React.useState<'image' | 'video'>('image')
   const [mediaAssets, setMediaAssets] = React.useState<MediaAsset[]>([])
   const [mediaSearchQuery, setMediaSearchQuery] = React.useState('')
@@ -467,6 +478,20 @@ const AppInner: React.FC = () => {
   })
   const [appVersion, setAppVersion] = React.useState('')
   const goLiveRef = React.useRef<() => void>(() => {})
+  const liveSceneRef = React.useRef<PresentationScene | null>(null)
+  liveSceneRef.current = liveScene
+  const liveSlideRef = React.useRef(liveSlide)
+  liveSlideRef.current = liveSlide
+  const liveRevisionRef = React.useRef(0)
+  const liveTransitionRef = React.useRef(false)
+  const activeTriggersRef = React.useRef(new Set<string>())
+  const previewSelectionRef = React.useRef(0)
+  const previewSceneRef = React.useRef<PresentationScene | null>(null)
+  previewSceneRef.current = previewScene
+  const previewCueIdRef = React.useRef<number | null>(previewCueId)
+  previewCueIdRef.current = previewCueId
+  const currentSlideRef = React.useRef(currentSlide)
+  currentSlideRef.current = currentSlide
   const activeProjectIdRef = React.useRef<number | null>(activeProjectId)
   activeProjectIdRef.current = activeProjectId
   const activePlaylistIdRef = React.useRef<number | null>(activePlaylistId)
@@ -476,20 +501,22 @@ const AppInner: React.FC = () => {
   const presentationPausedRef = React.useRef(presentationPaused)
   presentationPausedRef.current = presentationPaused
   const autoAdvanceSecondsRef = React.useRef(0)
-  const runMacroRef = React.useRef<(macro: ShowMacro, depth?: number, silent?: boolean, expectedLiveCueId?: number) => Promise<void>>(async () => {})
+  const runMacroRef = React.useRef<(macro: ShowMacro, depth?: number, silent?: boolean, expectedLiveCueId?: number, triggerContext?: { trigger: ActionTrigger; scene: PresentationScene | null }) => Promise<void>>(async () => {})
   const selectScheduleCueRef = React.useRef<(content: string, cueId?: number) => void>(() => {})
 
   const loadProjectWorkspace = React.useCallback(async (projectId: number, playlistId?: number) => {
+    const projectChanged = activeProjectIdRef.current !== projectId
     const next = await presentationService.getWorkspace(projectId)
     const selectedPlaylist = next.playlists.find((item) => item.id === playlistId) || next.playlists[0]
     setProjectWorkspace(next)
     setThemeLoadedProjectId(null)
-    setStageTimer(null)
+    if (projectChanged) setStageTimer(null)
     setActiveProjectId(projectId)
     void window.worship?.remote?.setProjectId?.(projectId)
     setActivePlaylistId(selectedPlaylist?.id ?? null)
-    setPreviewCueId(null)
-    setPreviewScene(null)
+    activePlaylistIdRef.current = selectedPlaylist?.id ?? null
+    setPreviewCueId((current) => selectedPlaylist?.cues.some((cue) => cue.id === current) ? current : null)
+    setPreviewScene((current) => selectedPlaylist?.cues.some((cue) => cue.id === current?.cueId) ? current : null)
     try { localStorage.setItem('worship-active-project-id', String(projectId)) } catch { /* ignore */ }
     useStore.setState({
       schedule: (selectedPlaylist?.cues || []).map((cue) => ({
@@ -500,12 +527,14 @@ const AppInner: React.FC = () => {
         autoAdvanceSeconds: cueAutoAdvanceSeconds(cue),
       })),
     })
-    const [projectLooks, projectStageLayouts, projectTheme, projectTimers] = await Promise.all([
+    const [projectLooks, projectStageLayouts, projectTheme, projectTimers, macros] = await Promise.all([
       dbService.outputs.getLooks(projectId).catch(() => ({})),
       dbService.stageLayouts.getAll(projectId).catch(() => ({})),
       presentationService.getProjectTheme(projectId).catch(() => ({})),
       presentationService.listTimers(projectId).catch(() => []),
+      presentationService.listMacros(projectId).catch(() => []),
     ])
+    setProjectMacros(macros.map((macro) => ({ id: macro.id, name: macro.name })))
     useStore.setState({ looks: projectLooks })
     const stageLayoutsByOutput = projectStageLayouts as Record<number, StageDisplayLayout>
     setStageLayouts({ ...stageLayoutsByOutput, 3: stageLayoutsByOutput[3] || DEFAULT_STAGE_LAYOUT })
@@ -515,7 +544,7 @@ const AppInner: React.FC = () => {
       textBoxWidth: 90, textBoxHeight: 70, ...state.theme, ...projectTheme,
     } }))
     const activeTimer = (projectTimers as ShowTimer[]).find((timer) => timer.active)
-    setStageTimer(activeTimer ? {
+    if (projectChanged) setStageTimer(activeTimer ? {
       mode: activeTimer.mode,
       label: activeTimer.name,
       startedAt: Date.parse(activeTimer.startedAt || '') || Date.now(),
@@ -749,6 +778,14 @@ const AppInner: React.FC = () => {
     if (!window.worship) return browserOutputs.onState(onState)
   }, [isOutput])
 
+  React.useEffect(() => { if (!isOutput) void setAutomationProject(activeProjectId) }, [isOutput, activeProjectId])
+  React.useEffect(() => { if (!isOutput) return subscribeMidiTimecode(setAutomationTimecode) }, [isOutput])
+
+  React.useEffect(() => {
+    if (isOutput) return
+    void restoreMidiOutput().catch((error) => console.warn('Saved MIDI output could not reconnect:', error))
+  }, [isOutput])
+
   React.useEffect(() => {
     if (isOutput) return
     window?.worship?.ndi?.status?.()
@@ -764,13 +801,6 @@ const AppInner: React.FC = () => {
     if (isOutput) return
     let cancelled = false
     const loadPersistentOutputSettings = async () => {
-      const normalizeRole = (role: string): 'primary' | 'extended' | 'stage' | 'key-fill' => {
-        if (role === 'stage') return 'stage'
-        if (role === 'key-fill') return 'key-fill'
-        if (role === 'stream' || role === 'extended') return 'extended'
-        return 'primary'
-      }
-
       try {
         let legacyConfigs: any[] = []
         try {
@@ -784,7 +814,7 @@ const AppInner: React.FC = () => {
         if (legacyConfigs.length) {
           await Promise.all(legacyConfigs.map((config) => dbService.outputs.saveConfig({
             id: Number(config.id),
-            role: normalizeRole(String(config.role || 'primary')),
+            role: normalizeOutputRole(config.role),
             resolution: String(config.resolution || '1920x1080'),
             active: Boolean(config.active),
           })))
@@ -799,7 +829,7 @@ const AppInner: React.FC = () => {
         ])
         if (cancelled) return
         if (storedConfigs.length) {
-          const configs = storedConfigs.map((config: any) => ({ ...config, role: normalizeRole(config.role) }))
+          const configs = storedConfigs.map((config: any) => ({ ...config, role: normalizeOutputRole(config.role) }))
           useStore.setState({ outputConfigs: configs })
           const selected = configs.find((config: any) => config.id === activeOutputId)
           if (selected?.resolution) setOutputResolution(selected.resolution)
@@ -970,6 +1000,7 @@ const AppInner: React.FC = () => {
       } catch {}
     }
     refresh()
+    return window.worship?.outputs?.onWindowsChanged?.(() => { void refresh() })
   }, [displays, isOutput])
 
   React.useEffect(() => {
@@ -996,6 +1027,16 @@ const AppInner: React.FC = () => {
     if (isOutput || !window.worship?.remote?.getStatus) return
     window.worship.remote.getStatus().then((status: any) => setRemoteStatus(status)).catch(() => {})
   }, [isOutput])
+
+  React.useEffect(() => {
+    if (isOutput || workspace !== 'console' || activeProjectId == null) return
+    void presentationService.listMacros(activeProjectId).then((rows) => setProjectMacros(rows.map((macro) => ({ id: macro.id, name: macro.name })))).catch(() => undefined)
+  }, [isOutput, workspace, activeProjectId])
+
+  React.useEffect(() => {
+    if (isOutput || !window.worship?.remote?.setSelection) return
+    void window.worship.remote.setSelection({ activePlaylistId, previewCueId, liveCueId }).catch(() => undefined)
+  }, [isOutput, activeProjectId, activePlaylistId, previewCueId, liveCueId])
 
   if (isOutput) return <OutputView outId={outId} logoImage={logoImage} />
 
@@ -1026,6 +1067,8 @@ const AppInner: React.FC = () => {
     const timer = stageOverride && 'timer' in stageOverride ? stageOverride.timer : stageTimer
     const state: Record<string, unknown> = {
       slideTitle: richTextToPlainText(slideTitle),
+      liveRevision: liveRevisionRef.current,
+      cueId,
       ...(slideHtml ? { slideHtml } : {}),
       mediaPath: '',
       mediaType: undefined,
@@ -1044,10 +1087,12 @@ const AppInner: React.FC = () => {
     }
     targetOutputIds.forEach((id) => {
       const config = outputConfigs.find((item) => item.id === id)
-      const role = config?.role === 'stage' ? 'stage' : config?.role === 'key-fill' ? 'key-fill' : 'audience'
+      const role = normalizeOutputRole(config?.role, id === 3 ? 'stage' : 'primary')
+      const routedSource = getRoutedSource(id)
       const outputState: Record<string, unknown> = {
         ...state,
         role,
+        ...(routedSource || !window.worship ? { routedSource } : {}),
         look: looks[id],
         geometry: {
           aspectRatio: config?.aspectRatio || '16:9',
@@ -1055,7 +1100,7 @@ const AppInner: React.FC = () => {
           resolution: config?.resolution || '1920x1080',
         },
       }
-      if (role === 'stage') {
+      if (isStageOutputRole(role)) {
         outputState.stageLayout = stageLayouts[id] || stageLayouts[3] || DEFAULT_STAGE_LAYOUT
         delete outputState.announcementText
         delete outputState.propsText
@@ -1078,7 +1123,7 @@ const AppInner: React.FC = () => {
       ? activeOutputWindows.map((item: any) => Number(item.id)).filter(Boolean)
       : outputConfigs.filter((item) => item.active).map((item) => item.id).length ? outputConfigs.filter((item) => item.active).map((item) => item.id) : OUTPUT_IDS
     targetOutputIds.forEach((id) => {
-      const role = outputConfigs.find((item) => item.id === id)?.role || 'audience'
+      const role = normalizeOutputRole(outputConfigs.find((item) => item.id === id)?.role, id === 3 ? 'stage' : 'primary')
       if (window?.worship?.outputs?.setOverlayState) window.worship.outputs.setOverlayState(id, { role, look: looks[id], overlays })
       else if (!window.worship) { const current = browserOutputs.getState(id)?.state || {}; browserOutputs.setState(id, { ...current, role, look: looks[id], ...overlays }) }
     })
@@ -1099,11 +1144,11 @@ const AppInner: React.FC = () => {
     if (isOutput || activeProjectId == null || !activeOutputWindows.length) return
     const activeWindowIds = new Set(activeOutputWindows.map((item: any) => Number(item.id)))
     for (const config of outputConfigs) {
-      if (config.role !== 'stage' || !activeWindowIds.has(config.id)) continue
+      if (!isStageOutputRole(config.role) || !activeWindowIds.has(config.id)) continue
       const previous = (outputStates[config.id] || {}) as any
       window?.worship?.outputs?.setState?.(config.id, {
         ...previous,
-        role: 'stage',
+        role: config.role,
         theme: previous.theme || theme,
         look: looks[config.id],
         stageLayout: stageLayouts[config.id] || stageLayouts[3] || DEFAULT_STAGE_LAYOUT,
@@ -1118,19 +1163,41 @@ const AppInner: React.FC = () => {
     window.setTimeout(() => setToasts((prev) => prev.filter((item) => item.id !== id)), 4200)
   }
 
-  const goLive = () => {
-    if (workspace === 'editor') { sendEditorSectionLive(); return }
+  const dispatchTrigger = async (trigger: ActionTrigger, scene: PresentationScene | null, cueId?: number | null): Promise<void> => {
+    const cue = projectWorkspace?.playlists.flatMap((playlist) => playlist.cues).find((item) => item.id === cueId)
+    const actions = [...actionsForTrigger(scene?.metadata?.slideActions, trigger), ...cueActionsForTrigger(cue?.actions, trigger)]
+    const key = `${trigger}:${cueId ?? ''}:${scene?.id ?? scene?.title ?? ''}`
+    if (!actions.length || activeTriggersRef.current.has(key)) return
+    activeTriggersRef.current.add(key)
+    try { await runMacroRef.current({ id: -10, projectId: activeProjectId || 1, name: `${trigger} actions`, actions, createdAt: '', updatedAt: '' }, 0, true, undefined, { trigger, scene }) }
+    catch (error) { notify('Slide or cue action failed', String(error), 'warn') }
+    finally { activeTriggersRef.current.delete(key) }
+  }
+
+  const goLivePreview = async () => {
     if (presentationPaused) {
       notify('Presentation paused', 'Resume the live feed before sending a new slide', 'warn')
       return
     }
-    const scene = previewScene?.title === currentSlide ? previewScene : null
+    if (liveTransitionRef.current) return
+    const scene = previewSceneRef.current?.title === currentSlideRef.current ? previewSceneRef.current : null
+    liveTransitionRef.current = true
+    await dispatchTrigger('end', liveSceneRef.current, liveCueIdRef.current)
+    liveTransitionRef.current = false
+    liveRevisionRef.current += 1
+    liveSceneRef.current = scene; liveCueIdRef.current = previewCueIdRef.current; liveSlideRef.current = currentSlideRef.current
     setLiveScene(scene)
-    setLiveCueId(previewCueId)
-    setLiveSlide(currentSlide)
-    sendLiveState(currentSlide, scene, previewCueId)
+    setLiveCueId(previewCueIdRef.current)
+    setLiveSlide(currentSlideRef.current)
+    sendLiveState(currentSlideRef.current, scene, previewCueIdRef.current)
+    void dispatchTrigger('live', scene, previewCueIdRef.current)
     setIsOnAir(true)
     notify('Live updated', 'Preview pushed to all outputs', 'success')
+  }
+
+  const goLive = async () => {
+    if (workspace === 'editor') { sendEditorSectionLive(); return }
+    await goLivePreview()
   }
 
   const detectedScriptureScene = (match: VerseMatch, translation: string): PresentationScene => createGeneratedTextScene({
@@ -1140,22 +1207,27 @@ const AppInner: React.FC = () => {
 
   const previewDetectedScripture = (match: VerseMatch, translation: string) => {
     const scene = detectedScriptureScene(match, translation)
-    setCurrentSlide(match.reference)
-    setPreviewCueId(null)
-    setPreviewScene(scene)
+    previewSelectionRef.current += 1
+    setCurrentSlide(match.reference); currentSlideRef.current = match.reference
+    setPreviewCueId(null); previewCueIdRef.current = null
+    setPreviewScene(scene); previewSceneRef.current = scene
     return true
   }
 
   const presentDetectedScripture = (match: VerseMatch, translation: string) => {
     if (presentationPaused) return false
+    void dispatchTrigger('end', liveSceneRef.current, liveCueIdRef.current)
+    liveRevisionRef.current += 1
     const scene = detectedScriptureScene(match, translation)
-    setCurrentSlide(match.reference)
-    setPreviewCueId(null)
-    setPreviewScene(scene)
-    setLiveScene(scene)
-    setLiveCueId(null)
-    setLiveSlide(match.reference)
+    previewSelectionRef.current += 1
+    setCurrentSlide(match.reference); currentSlideRef.current = match.reference
+    setPreviewCueId(null); previewCueIdRef.current = null
+    setPreviewScene(scene); previewSceneRef.current = scene
+    setLiveScene(scene); liveSceneRef.current = scene
+    setLiveCueId(null); liveCueIdRef.current = null
+    setLiveSlide(match.reference); liveSlideRef.current = match.reference
     sendLiveState(match.reference, scene, null)
+    void dispatchTrigger('live', scene, null)
     setIsOnAir(true)
     return true
   }
@@ -1165,42 +1237,21 @@ const AppInner: React.FC = () => {
     const scene = previewScene?.title === currentSlide ? previewScene : null
     if (!scene) {
       if (!text.trim()) return
-      setPreviewScene(null)
-      setCurrentSlide(text)
+      setPreviewScene(null); previewSceneRef.current = null
+      setCurrentSlide(text); currentSlideRef.current = text
       notify('Preview text updated', 'Review it in Preview, then send it live when ready', 'success')
       return
     }
 
-    const textTargets = scene.layers.flatMap((layer, layerIndex) => layer.elements.flatMap((element, elementIndex) =>
-      element.type === 'text' || element.type === 'scripture' || element.type === 'overlay'
-        ? [{ key: `${layerIndex}:${elementIndex}`, layerIndex, elementIndex, element }]
-        : []))
-    const target = textTargets.find((item) => item.key === targetKey)
-      || textTargets.find((item) => /lyrics|passage|body|content|text/i.test(item.element.name || '') && !/reference/i.test(item.element.name || ''))
-      || textTargets.find((item) => !/reference/i.test(item.element.name || ''))
-      || textTargets[0]
-    if (!target) {
-      notify('This slide cannot be quick edited', 'Open it in Slide Designer to add a text element', 'warn')
-      return
-    }
-
-    const updatedScene: PresentationScene = {
-      ...scene,
-      layers: scene.layers.map((layer, layerIndex) => ({
-        ...layer,
-        elements: layer.elements.map((element, elementIndex) => {
-          if (layerIndex === target.layerIndex && elementIndex === target.elementIndex) {
-            return { ...element, content: { ...element.content, text } }
-          }
-          return element
-        }),
-      })),
-    }
-    setPreviewScene(updatedScene)
+    const updatedScene = applySceneQuickEdit(scene, text, targetKey)
+    if (!updatedScene) { notify('This slide cannot be quick edited', 'Open it in Slide Designer to add an editable element', 'warn'); return }
+    setPreviewScene(updatedScene); previewSceneRef.current = updatedScene
+    if (updatedScene.title !== scene.title) { setCurrentSlide(updatedScene.title); currentSlideRef.current = updatedScene.title }
     try {
       if (!window.worship) { if (scene.projectId === 0 && scene.id) await browserScenes.save(updatedScene); notify('Preview text updated', scene.projectId === 0 && scene.id ? 'Browser slide saved. Send it live when ready' : 'Send it live when ready; this is a browser preview draft', 'success'); return }
       const savedScene = await presentationService.saveScene(updatedScene)
-      setPreviewScene((current) => current?.title === savedScene.title && current?.cueId === savedScene.cueId ? savedScene : current)
+      if (previewSceneRef.current?.title === updatedScene.title && previewSceneRef.current?.cueId === savedScene.cueId) { setPreviewScene(savedScene); previewSceneRef.current = savedScene }
+      if (updatedScene.title !== scene.title && currentSlideRef.current === updatedScene.title) { setCurrentSlide(savedScene.title); currentSlideRef.current = savedScene.title }
       notify('Preview text updated', 'Scene saved. Send it live when ready', 'success')
     } catch (error) {
       notify('Preview updated but not saved', String(error), 'warn')
@@ -1228,7 +1279,7 @@ const AppInner: React.FC = () => {
   const onClear = () => {
     if (window?.worship?.outputs?.actions?.clear) window.worship.outputs.actions.clear()
     else if (!window.worship) browserOutputs.action('CLEAR')
-    sendLiveState(liveSlide, liveScene, liveCueId)
+    sendLiveState(liveSlideRef.current, liveSceneRef.current, liveCueIdRef.current)
     notify('Cleared output mode', 'Live slide restored', 'success')
   }
 
@@ -1240,12 +1291,21 @@ const AppInner: React.FC = () => {
     })
   }
 
-  const endLive = () => {
-    onClear()
+  const endLive = async () => {
+    if (liveTransitionRef.current) return
+    liveTransitionRef.current = true
+    try { await dispatchTrigger('end', liveSceneRef.current, liveCueIdRef.current) } finally { liveTransitionRef.current = false }
+    if (window?.worship?.outputs?.actions?.standby) window.worship.outputs.actions.standby()
+    else if (!window.worship) browserOutputs.action('STANDBY')
     setIsOnAir(false)
     setPresentationPaused(false)
     setLiveScene(null)
     setLiveCueId(null)
+    setLiveSlide('Idle')
+    setStageMessage('')
+    setStageTimer(null)
+    setProductionOverlays(DEFAULT_PRODUCTION_OVERLAYS)
+    liveSceneRef.current = null; liveCueIdRef.current = null; liveSlideRef.current = 'Idle'
     notify('Live session ended', 'Outputs returned to standby', 'info')
   }
 
@@ -1254,12 +1314,12 @@ const AppInner: React.FC = () => {
     const section = selectedSong.sections.find((item) => item.id === sectionId)
     if (!section) return
     setSelectedSectionId(section.id)
-    setPreviewCueId(null)
+    setPreviewCueId(null); previewCueIdRef.current = null
     const transposed = transposeChordMarkup(section.text, transposeSteps)
     const rendered = showChords ? transposed : stripChordMarkup(transposed)
-    setPreviewScene(null)
+    setPreviewScene(null); previewSceneRef.current = null
     pushSlideUndo(currentSlide)
-    setCurrentSlide(rendered)
+    setCurrentSlide(rendered); currentSlideRef.current = rendered
     if (live) {
       if (presentationPaused) { notify('Presentation paused', 'Resume before sending a song section', 'warn'); return }
       const scene = createGeneratedTextScene({
@@ -1267,7 +1327,8 @@ const AppInner: React.FC = () => {
         theme: theme as unknown as Record<string, unknown>, order: 1, kind: 'song', sectionId,
         slideIndex: selectedSong.sections.findIndex((item) => item.id === sectionId) + 1,
       })
-      setPreviewScene(scene); setLiveScene(scene); setLiveCueId(null); setLiveSlide(selectedSong.title)
+      void dispatchTrigger('end', liveSceneRef.current, liveCueIdRef.current); liveRevisionRef.current += 1
+      setPreviewScene(scene); previewSceneRef.current = scene; setLiveScene(scene); liveSceneRef.current = scene; setLiveCueId(null); liveCueIdRef.current = null; setLiveSlide(selectedSong.title); liveSlideRef.current = selectedSong.title
       sendLiveState(selectedSong.title, scene, null); setIsOnAir(true)
     }
   }
@@ -1276,9 +1337,10 @@ const AppInner: React.FC = () => {
     if (!selectedSong || selectedSectionId === null) return
     updateSongSection(selectedSong.id, selectedSectionId, { type: editorType, text: editorText })
     const transposed = transposeChordMarkup(editorText, transposeSteps)
-    setPreviewScene(null)
+    setPreviewScene(null); previewSceneRef.current = null
     pushSlideUndo(currentSlide)
-    setCurrentSlide(showChords ? transposed : stripChordMarkup(transposed))
+    const nextSlide = showChords ? transposed : stripChordMarkup(transposed)
+    setCurrentSlide(nextSlide); currentSlideRef.current = nextSlide
   }
 
   const editorPreviewText = showChords
@@ -1295,11 +1357,12 @@ const AppInner: React.FC = () => {
       order: 1, kind: 'song', sectionId: selectedSectionId,
       slideIndex: Math.max(1, selectedSong.sections.findIndex((section) => section.id === selectedSectionId) + 1),
     })
-    setPreviewScene(scene)
-    setLiveScene(scene)
-    setPreviewCueId(null)
-    setLiveCueId(null)
-    setLiveSlide(selectedSong.title)
+    void dispatchTrigger('end', liveSceneRef.current, liveCueIdRef.current); liveRevisionRef.current += 1
+    setPreviewScene(scene); previewSceneRef.current = scene
+    setLiveScene(scene); liveSceneRef.current = scene
+    setPreviewCueId(null); previewCueIdRef.current = null
+    setLiveCueId(null); liveCueIdRef.current = null
+    setLiveSlide(selectedSong.title); liveSlideRef.current = selectedSong.title
     sendLiveState(selectedSong.title, scene, null)
     setIsOnAir(true)
     notify('Song sent live', selectedSong.title, 'success')
@@ -1641,19 +1704,26 @@ const AppInner: React.FC = () => {
   }
 
   const selectCueForPreview = async (cue: ShowCue, fallbackContent?: string) => {
-    setPreviewScene(null)
-    setPreviewCueId(cue.id)
+    const selection = ++previewSelectionRef.current
+    setPreviewScene(null); previewSceneRef.current = null
+    setPreviewCueId(cue.id); previewCueIdRef.current = cue.id
     try {
       const scene = await presentationService.getSceneForCue(cue.id) || await ensureCueSlideSet(cue)
+      if (selection !== previewSelectionRef.current) return
       if (scene) {
-        setPreviewScene(scene)
-        setCurrentSlide(scene.title)
+        setPreviewScene(scene); previewSceneRef.current = scene
+        setCurrentSlide(scene.title); currentSlideRef.current = scene.title
+        await dispatchTrigger('preview', scene, cue.id)
         return
       }
     } catch (error) {
+      if (selection !== previewSelectionRef.current) return
       notify('Saved slide unavailable', String(error), 'warn')
     }
-    setCurrentSlide(fallbackContent || String(cue.content.text || cue.title))
+    if (selection !== previewSelectionRef.current) return
+    const fallback = fallbackContent || String(cue.content.text || cue.title)
+    setCurrentSlide(fallback); currentSlideRef.current = fallback
+    await dispatchTrigger('preview', null, cue.id)
   }
 
   const selectScheduleCue = async (content: string, cueId?: number) => {
@@ -1664,9 +1734,10 @@ const AppInner: React.FC = () => {
         return
       }
     }
-    setPreviewScene(null)
-    setPreviewCueId(cueId ?? null)
-    setCurrentSlide(content)
+    previewSelectionRef.current += 1
+    setPreviewScene(null); previewSceneRef.current = null
+    setPreviewCueId(cueId ?? null); previewCueIdRef.current = cueId ?? null
+    setCurrentSlide(content); currentSlideRef.current = content
   }
 
   goLiveRef.current = goLive
@@ -1676,23 +1747,25 @@ const AppInner: React.FC = () => {
     if (slideId != null) {
       try {
         const scene = await presentationService.getScene(slideId)
-        setPreviewScene(scene)
-        setCurrentSlide(scene.title)
+        setPreviewScene(scene); previewSceneRef.current = scene
+        setCurrentSlide(scene.title); currentSlideRef.current = scene.title
+        dispatchTrigger('preview', scene, scene.cueId ?? previewCueId)
         return
       } catch (error) {
         notify('Generated slide unavailable', String(error), 'warn')
       }
     }
-    setPreviewScene(null)
+    setPreviewScene(null); previewSceneRef.current = null
     const transposed = transposeChordMarkup(section.text, transposeSteps)
-    setCurrentSlide(showChords ? transposed : stripChordMarkup(transposed))
+    const nextSlide = showChords ? transposed : stripChordMarkup(transposed)
+    setCurrentSlide(nextSlide); currentSlideRef.current = nextSlide
   }
 
   const sendStageMessage = async () => {
     const message = await showDialog({ type: 'prompt', title: 'Stage-only Message', defaultValue: stageMessage, confirmLabel: 'Send' })
     if (typeof message !== 'string') return
     setStageMessage(message.trim())
-    sendLiveState(liveSlide, liveScene, liveCueId, { message: message.trim() })
+    sendLiveState(liveSlideRef.current, liveSceneRef.current, liveCueIdRef.current, { message: message.trim() })
     notify('Stage message sent', 'The message appears on stage outputs only', 'success')
   }
 
@@ -1708,14 +1781,14 @@ const AppInner: React.FC = () => {
     const timer = { mode: 'countdown' as const, label: 'COUNTDOWN', startedAt, expiresAt: startedAt + Math.round(minutes * 60_000) }
     setStageTimer(timer)
     if (activeProjectId != null) void presentationService.stopTimers(activeProjectId).catch((error) => console.warn('Existing project timer could not be stopped:', error))
-    sendLiveState(liveSlide, liveScene, liveCueId, { timer })
+    sendLiveState(liveSlideRef.current, liveSceneRef.current, liveCueIdRef.current, { timer })
     notify('Stage timer started', `${minutes} minute countdown`, 'success')
   }
 
   const stopStageTimer = () => {
     setStageTimer(null)
     if (activeProjectId != null) void presentationService.stopTimers(activeProjectId).catch((error) => notify('Timer could not be stopped', String(error), 'warn'))
-    sendLiveState(liveSlide, liveScene, liveCueId, { timer: null })
+    sendLiveState(liveSlideRef.current, liveSceneRef.current, liveCueIdRef.current, { timer: null })
     notify('Stage timer stopped', undefined, 'info')
   }
 
@@ -1727,32 +1800,52 @@ const AppInner: React.FC = () => {
       ...(saved.deadlineAt ? { expiresAt: Date.parse(saved.deadlineAt) } : {}),
     } : null
     setStageTimer(timer)
-    sendLiveState(liveSlide, liveScene, liveCueId, { timer })
+    sendLiveState(liveSlideRef.current, liveSceneRef.current, liveCueIdRef.current, { timer })
   }
 
-  const runMacro = async (macro: ShowMacro, depth = 0, silent = false, expectedLiveCueId?: number): Promise<void> => {
+  const runMacro = async (macro: ShowMacro, depth = 0, silent = false, expectedLiveCueId?: number, triggerContext?: { trigger: ActionTrigger; scene: PresentationScene | null }): Promise<void> => {
     if (depth >= 8) {
-      if (!silent) notify('Macro stopped', 'Nested macros exceeded the 8-level safety limit', 'warn')
-      return
+      const error = new Error('Nested macros exceeded the 8-level safety limit')
+      if (!silent) { notify('Macro stopped', error.message, 'warn'); return }
+      throw error
     }
     const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId)
     try {
       for (const action of macro.actions) {
+        if (macro.id > 0 && activeProjectIdRef.current !== macro.projectId) throw new Error('Macro stopped because the project changed.')
         const [type, ...embeddedValue] = String(action.type || '').split(':')
         const value = action.value ?? (embeddedValue.length ? embeddedValue.join(':') : undefined)
         if (type === 'delay') {
           const ms = Math.max(0, Math.min(10_000, Number(value) || 0))
           await new Promise((resolve) => window.setTimeout(resolve, ms))
+        } else if (type === 'layer.visibility') {
+          const layer = String(action.layer || action.value || '').trim()
+          const visible = action.visible !== false && action.value !== false
+          if (!layer) throw new Error('Choose a layer name for layer visibility.')
+          const scene = triggerContext ? triggerContext.scene : liveSceneRef.current
+          if (scene && scene.layers.some((item) => item.name.trim().toLowerCase() === layer.toLowerCase())) {
+            const next = sceneWithLayerVisibility(scene, layer, visible)
+            if (triggerContext) triggerContext.scene = next
+            if (triggerContext?.trigger === 'preview') { setPreviewScene(next); previewSceneRef.current = next }
+            else { setLiveScene(next); liveSceneRef.current = next; sendLiveState(liveSlideRef.current, next, liveCueIdRef.current) }
+          } else throw new Error(`Layer “${layer}” is not on the ${triggerContext?.trigger === 'preview' ? 'preview' : 'live'} slide.`)
         } else if (type === 'cue.select') {
-          const cue = playlist?.cues.find((item) => item.id === Number(value))
-          if (cue) await selectScheduleCue(typeof cue.content.text === 'string' ? cue.content.text : cue.title, cue.id)
+          const cue = projectWorkspace?.playlists.flatMap((item) => item.cues).find((item) => item.id === Number(value))
+          if (!cue) throw new Error(`Cue ${String(value)} is unavailable in this project.`)
+          if (cue.playlistId !== activePlaylistIdRef.current) await changePlaylist(cue.playlistId)
+          await selectCueForPreview(cue)
+        } else if (type === 'playlist.select') {
+          const target = projectWorkspace?.playlists.find((item) => item.id === Number(value))
+          if (!target) throw new Error(`Playlist ${String(value)} is unavailable in this project.`)
+          await changePlaylist(target.id)
         } else if (type === 'cue.live') {
-          goLive()
+          if (triggerContext?.trigger === 'live' && previewCueIdRef.current === liveCueIdRef.current && previewSceneRef.current?.id === liveSceneRef.current?.id) continue
+          await goLivePreview()
         } else if (type === 'macro.run') {
           const macros = await presentationService.listMacros(activeProjectId || macro.projectId)
           const nested = macros.find((item) => item.id === Number(value))
           if (!nested) throw new Error(`Macro ${String(value)} is unavailable in this project.`)
-          await runMacro(nested, depth + 1, silent, expectedLiveCueId)
+          await runMacro(nested, depth + 1, true, expectedLiveCueId, triggerContext)
         } else if (type === 'osc.send') {
           const result = await window?.worship?.devices?.sendOsc?.({
             host: String(action.host || ''),
@@ -1762,31 +1855,43 @@ const AppInner: React.FC = () => {
             value: action.value as string | number | boolean | null | undefined,
           })
           if (!result?.sent) throw new Error('OSC message could not be sent.')
+        } else if (type === 'dmx.send') {
+          const result = await window?.worship?.devices?.sendDmx?.(action)
+          if (!result?.sent) throw new Error('DMX requires the desktop app and an Art-Net receiver.')
+        } else if (type === 'midi.send') {
+          await sendMidiOutput({ messageType: action.messageType, channel: action.channel, number: action.number, value: action.value })
         } else if (type === 'cue.next' || type === 'cue.previous') {
           if (!playlist?.cues.length) continue
-          const currentIndex = playlist.cues.findIndex((cue) => cue.id === liveCueId)
+          const currentIndex = playlist.cues.findIndex((cue) => cue.id === liveCueIdRef.current)
           const targetIndex = type === 'cue.next' ? Math.min(playlist.cues.length - 1, currentIndex + 1) : Math.max(0, (currentIndex < 0 ? 0 : currentIndex) - 1)
           const cue = playlist.cues[targetIndex]
-          if (!cue) continue
+          if (!cue || cue.id === liveCueIdRef.current) continue
+          if (liveTransitionRef.current) continue
           if (expectedLiveCueId != null && liveCueIdRef.current !== expectedLiveCueId) continue
           const scene = await presentationService.getSceneForCue(cue.id).catch(() => null) || await ensureCueSlideSet(cue).catch(() => null)
           if (expectedLiveCueId != null && liveCueIdRef.current !== expectedLiveCueId) continue
           const slide = scene?.title || (typeof cue.content.text === 'string' ? cue.content.text : cue.title)
-          setPreviewCueId(cue.id)
+          liveTransitionRef.current = true
+          await dispatchTrigger('end', liveSceneRef.current, liveCueIdRef.current)
+          liveTransitionRef.current = false
+          liveRevisionRef.current += 1
+          liveSceneRef.current = scene; liveCueIdRef.current = cue.id; liveSlideRef.current = slide
+          setPreviewCueId(cue.id); previewCueIdRef.current = cue.id
           setLiveCueId(cue.id)
-          setPreviewScene(scene)
+          setPreviewScene(scene); previewSceneRef.current = scene
           setLiveScene(scene)
-          setCurrentSlide(slide)
+          setCurrentSlide(slide); currentSlideRef.current = slide
           setLiveSlide(slide)
           setIsOnAir(true)
           sendLiveState(slide, scene, cue.id)
+          void dispatchTrigger('live', scene, cue.id)
         } else if (type.startsWith('media.')) {
           const mediaAction = type.slice('media.'.length)
           const allowedMediaActions = ['play', 'pause', 'stop', 'seek', 'mute', 'unmute'] as const
           if (!allowedMediaActions.includes(mediaAction as typeof allowedMediaActions[number])) throw new Error(`Unsupported media action: ${mediaAction}`)
           const seconds = type === 'media.seek' ? Number(value) : undefined
-          const result = await window?.worship?.outputs?.actions?.media?.(mediaAction, seconds)
-          if (!result?.outputCount) throw new Error('No output windows are open for media transport.')
+          if (window?.worship?.outputs?.actions?.media) { const result = await window.worship.outputs.actions.media(mediaAction, seconds); if (!result?.outputCount) throw new Error('No output windows are open for media transport.') }
+          else if (!window.worship) browserOutputs.action(`MEDIA_${mediaAction.toUpperCase()}`, undefined, seconds)
         } else if (type === 'output.black') {
           if (window?.worship?.outputs?.actions?.black) window.worship.outputs.actions.black()
           else if (!window.worship) browserOutputs.action('BLACK')
@@ -1796,22 +1901,22 @@ const AppInner: React.FC = () => {
         } else if (type === 'output.clear') {
           if (window?.worship?.outputs?.actions?.clear) window.worship.outputs.actions.clear()
           else if (!window.worship) browserOutputs.action('CLEAR')
-          sendLiveState(liveSlide, liveScene, liveCueId)
+          sendLiveState(liveSlideRef.current, liveSceneRef.current, liveCueIdRef.current)
         } else if (type === 'stage.message') {
           const message = String(value || '')
           setStageMessage(message)
-          sendLiveState(liveSlide, liveScene, liveCueId, { message })
+          sendLiveState(liveSlideRef.current, liveSceneRef.current, liveCueIdRef.current, { message })
         } else if (type === 'timer.start') {
           const seconds = Math.max(1, Math.min(86_400, Number(value) || 300))
           if (activeProjectId != null) await presentationService.stopTimers(activeProjectId)
           const startedAt = Date.now()
           const timer = { mode: 'countdown' as const, label: 'COUNTDOWN', startedAt, expiresAt: startedAt + seconds * 1000 }
           setStageTimer(timer)
-          sendLiveState(liveSlide, liveScene, liveCueId, { timer })
+          sendLiveState(liveSlideRef.current, liveSceneRef.current, liveCueIdRef.current, { timer })
         } else if (type === 'timer.stop') {
           setStageTimer(null)
           if (activeProjectId != null) await presentationService.stopTimers(activeProjectId)
-          sendLiveState(liveSlide, liveScene, liveCueId, { timer: null })
+          sendLiveState(liveSlideRef.current, liveSceneRef.current, liveCueIdRef.current, { timer: null })
         } else {
           throw new Error(`Unsupported macro action: ${type || '(empty)'}`)
         }
@@ -1819,10 +1924,20 @@ const AppInner: React.FC = () => {
       if (!silent) notify('Macro completed', macro.name, 'success')
     } catch (error) {
       if (!silent) notify('Macro stopped', String(error), 'warn')
+      else throw error
     }
   }
 
   runMacroRef.current = runMacro
+
+  setAutomationRunner(async (macroId) => {
+    const projectId = activeProjectId
+    if (projectId == null) throw new Error('Open a desktop project to run scheduled macros.')
+    const macro = (await presentationService.listMacros(projectId)).find((item) => item.id === macroId)
+    if (!macro) throw new Error(`Macro ${macroId} is unavailable in this project.`)
+    if (activeProjectIdRef.current !== projectId) throw new Error('The project changed before the macro could run.')
+    await runMacroRef.current(macro, 0, true)
+  })
 
   const liveCue = activePlaylist?.cues.find((cue) => cue.id === liveCueId)
   const liveCueIndex = activePlaylist?.cues.findIndex((cue) => cue.id === liveCueId) ?? -1
@@ -1866,12 +1981,12 @@ const AppInner: React.FC = () => {
     if (isOutput || !window.worship?.remote?.onAction) return
     return window.worship.remote.onAction((payload: { action: string; role: string }) => {
       if (payload.role !== 'operator') return
-      void runMacro({
+      void runMacroRef.current({
         id: -1, projectId: activeProjectId || 1, name: 'Remote action',
         actions: [{ type: payload.action }], createdAt: '', updatedAt: '',
       })
     })
-  }, [isOutput, runMacro, activeProjectId])
+  }, [isOutput])
 
   React.useEffect(() => {
     if (isOutput || !window.worship?.devices?.restoreOscInput) return
@@ -2048,6 +2163,12 @@ const AppInner: React.FC = () => {
     }
   }
 
+  const saveCueActions = async (cueId: number, actions: Array<Record<string, unknown>>) => {
+    if (!activeProjectId) return
+    try { const normalized = normalizeCueActions(actions); await presentationService.updateCue({ id: cueId, actions: normalized }); setProjectWorkspace((current) => current ? { ...current, playlists: current.playlists.map((playlist) => ({ ...playlist, cues: playlist.cues.map((cue) => cue.id === cueId ? { ...cue, actions: normalized } : cue) })) } : current); notify('Cue actions saved', 'Actions run when this cue is triggered', 'success') }
+    catch (error) { notify('Cue actions could not be saved', String(error), 'warn') }
+  }
+
   const setCueAutoAdvance = async (cueId: number, currentSeconds: number) => {
     if (activeProjectId == null || !activePlaylistId || !projectWorkspace) return
     const playlist = projectWorkspace.playlists.find((item) => item.id === activePlaylistId)
@@ -2103,9 +2224,9 @@ const AppInner: React.FC = () => {
       theme: theme as unknown as Record<string, unknown>,
       playback,
     })
-    setPreviewScene(scene)
-    setPreviewCueId(null)
-    setCurrentSlide(scene.title)
+    setPreviewScene(scene); previewSceneRef.current = scene
+    setPreviewCueId(null); previewCueIdRef.current = null
+    setCurrentSlide(scene.title); currentSlideRef.current = scene.title
     notify('Media to preview', asset.name || 'Preview media changed', 'info')
   }
 
@@ -2120,11 +2241,13 @@ const AppInner: React.FC = () => {
       theme: theme as unknown as Record<string, unknown>,
       playback,
     })
-    setPreviewScene(scene)
-    setLiveScene(scene)
-    setLiveCueId(null)
-    setCurrentSlide(scene.title)
-    setLiveSlide(scene.title)
+    void dispatchTrigger('end', liveSceneRef.current, liveCueIdRef.current); liveRevisionRef.current += 1
+    setPreviewScene(scene); previewSceneRef.current = scene
+    setLiveScene(scene); liveSceneRef.current = scene
+    setPreviewCueId(null); previewCueIdRef.current = null
+    setLiveCueId(null); liveCueIdRef.current = null
+    setCurrentSlide(scene.title); currentSlideRef.current = scene.title
+    setLiveSlide(scene.title); liveSlideRef.current = scene.title
     sendLiveState(scene.title, scene, null)
     setIsOnAir(true)
     notify('Media sent live', asset.name || 'Live outputs updated', 'success')
@@ -2243,6 +2366,7 @@ const AppInner: React.FC = () => {
     <header className="ribbon-compact">
       <strong>{PAGE_META[workspace].title}</strong>
       <span>{isOnAir ? 'ON AIR' : 'STANDBY'}</span>
+      {reactiveAudioActive && <button className="topbar-mic" onClick={() => setWorkspace('console')} title="Audio-reactive input is active; open Console to stop it"><AppIcon name="mic" size={13} /> AUDIO INPUT ON</button>}
       <button className="soft-button" onClick={() => setRibbonCollapsed(false)} aria-expanded={false}>Show workspace tools</button>
       <button className="live-button" onClick={goLive}>Send Live</button>
     </header>
@@ -2267,6 +2391,7 @@ const AppInner: React.FC = () => {
             {activeOutputWindows.length ? `${activeOutputWindows.length} output${activeOutputWindows.length === 1 ? '' : 's'} connected` : 'No output windows'}
           </span>
           {(speechState === 'listening' || speechState === 'reconnecting') && <button className="topbar-mic" onClick={() => setWorkspace('live-scripture')} title="Microphone is listening"><AppIcon name="mic" size={13} /> MIC ON</button>}
+          {reactiveAudioActive && <button className="topbar-mic" onClick={() => setWorkspace('console')} title="Audio-reactive input is active; open Console to stop it"><AppIcon name="mic" size={13} /> AUDIO INPUT ON</button>}
         </div>
         <div className="topbar-actions">
           <button className="palette-trigger" onClick={() => setShowPalette(true)} title="Command Palette (Ctrl+K)">
@@ -2447,6 +2572,9 @@ const AppInner: React.FC = () => {
               onPublishOverlay={updateProductionOverlay}
               onClearProductionOverlays={clearProductionOverlays}
               onQuickEdit={applyQuickEdit}
+              previewCue={previewCue}
+              macros={projectMacros}
+              onSaveCueActions={(cueId, actions) => { void saveCueActions(cueId, actions) }}
             />
           )}
 
@@ -2570,8 +2698,8 @@ const AppInner: React.FC = () => {
             <SceneDesigner
               projectId={activeProjectId}
               cues={projectWorkspace?.playlists.find((playlist) => playlist.id === activePlaylistId)?.cues || []}
-              onPreview={(scene) => { setPreviewScene(scene); setPreviewCueId(scene.cueId ?? null); setCurrentSlide(scene.title); notify('Slide sent to preview', scene.title, 'info') }}
-              onSendLive={(scene) => { if (presentationPaused) { notify('Presentation paused', 'Resume before sending this slide live', 'warn'); return false } setPreviewScene(scene); setPreviewCueId(scene.cueId ?? null); setCurrentSlide(scene.title); setLiveScene(scene); setLiveCueId(scene.cueId ?? null); setLiveSlide(scene.title); sendLiveState(scene.title, scene, scene.cueId ?? null); setIsOnAir(true); notify('Slide sent live', scene.title, 'success'); return true }}
+              onPreview={(scene) => { previewSelectionRef.current += 1; previewSceneRef.current = scene; previewCueIdRef.current = scene.cueId ?? null; currentSlideRef.current = scene.title; setPreviewScene(scene); setPreviewCueId(scene.cueId ?? null); setCurrentSlide(scene.title); dispatchTrigger('preview', scene, scene.cueId); notify('Slide sent to preview', scene.title, 'info') }}
+              onSendLive={async (scene) => { if (presentationPaused) { notify('Presentation paused', 'Resume before sending this slide live', 'warn'); return false } if (liveTransitionRef.current) return false; setPreviewScene(scene); previewSceneRef.current = scene; setPreviewCueId(scene.cueId ?? null); previewCueIdRef.current = scene.cueId ?? null; setCurrentSlide(scene.title); currentSlideRef.current = scene.title; liveTransitionRef.current = true; await dispatchTrigger('end', liveSceneRef.current, liveCueIdRef.current); liveTransitionRef.current = false; liveRevisionRef.current += 1; liveSceneRef.current = scene; liveCueIdRef.current = scene.cueId ?? null; liveSlideRef.current = scene.title; setLiveScene(scene); setLiveCueId(scene.cueId ?? null); setLiveSlide(scene.title); sendLiveState(scene.title, scene, scene.cueId ?? null); void dispatchTrigger('live', scene, scene.cueId); setIsOnAir(true); notify('Slide sent live', scene.title, 'success'); return true }}
             />
           )}
 
@@ -2642,7 +2770,7 @@ const AppInner: React.FC = () => {
                   songs,
                   outputConfigs: configs.map((config) => ({
                     ...config,
-                    role: config.role === 'stage' ? 'stage' : config.role === 'key-fill' ? 'key-fill' : config.role === 'stream' || config.role === 'extended' ? 'extended' : 'primary',
+                    role: normalizeOutputRole(config.role),
                   })),
                 })
                 setSelectedSongId((current) => songs.some((song) => song.id === current) ? current : songs[0]?.id || 0)
@@ -2670,12 +2798,15 @@ const AppInner: React.FC = () => {
               onApplyDisplayChanges={async () => {
                 const config = outputConfigs.find((item) => item.id === activeOutputId)
                 const target = activeOutputWindows.find((item) => item.id === activeOutputId)
-                if (target?.displayId != null && config?.displayId != null && target.displayId !== config.displayId) await window?.worship?.outputs?.assignToDisplay?.(activeOutputId, config.displayId)
-                if (window?.worship?.outputs?.windowControl && target) window.worship.outputs.windowControl(activeOutputId, 'fullscreen')
-                else if (window?.worship?.outputs?.createWindow && !target) { await window.worship.outputs.createWindow(config?.displayId ?? undefined, true, activeOutputId); const list = await window.worship.outputs.list(); setActiveOutputWindows(list || []) }
+                const assignedDisplay = displays.find((display) => display.id === config?.displayId)
+                const missingDisplay = config?.displayId != null && !assignedDisplay
+                const windowedFallback = missingDisplay || !displays.some((display) => !display.isPrimary)
+                if (target?.displayId != null && assignedDisplay && target.displayId !== assignedDisplay.id) await window?.worship?.outputs?.assignToDisplay?.(activeOutputId, assignedDisplay.id)
+                if (window?.worship?.outputs?.windowControl && target) window.worship.outputs.windowControl(activeOutputId, windowedFallback ? 'windowed' : 'fullscreen')
+                else if (window?.worship?.outputs?.createWindow && !target) { await window.worship.outputs.createWindow(config?.displayId ?? undefined, !windowedFallback, activeOutputId); const list = await window.worship.outputs.list(); setActiveOutputWindows(list || []) }
                 else if (!window.worship && !target) { if (browserOutputs.open(activeOutputId)) { browserOutputs.action('FULLSCREEN', activeOutputId); setActiveOutputWindows(browserOutputs.list()) } }
                 else if (!window.worship) browserOutputs.action('FULLSCREEN', activeOutputId)
-                if (liveSlide && liveScene) sendLiveState(liveSlide, liveScene, liveCueId)
+                if (liveSlide && liveScene) sendLiveState(liveSlideRef.current, liveSceneRef.current, liveCueIdRef.current)
                 notify('Display applied', `${outputResolution} ${aspectRatio} · Output ${activeOutputId}`, 'success')
               }}
               onLogoImageChange={setLogoImage}

@@ -1,6 +1,7 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { OutputView } from './components/OutputView'
+import { SourceFrame, SourceAudioLevel, validSourceFrame, validSourceAudioLevel } from '../../shared/liveSources'
 import './styles.css'
 
 type OutputPayload = { outputId: number; state: any; sentAt?: number }
@@ -8,6 +9,9 @@ type OutputListener = (payload: OutputPayload) => void
 
 const outputListeners = new Set<OutputListener>()
 const outputStateCache = new Map<number, OutputPayload>()
+const sourceFrameListeners = new Set<(frame: SourceFrame) => void>()
+const sourceAudioListeners = new Set<(level: SourceAudioLevel) => void>()
+const sourceAudioCache = new Map<number, SourceAudioLevel>()
 const mediaActionListeners = new Set<(payload: { action?: string; seconds?: number }) => void>()
 const mediaPathKeys = new Set([
   'src', 'mediaPath', 'backgroundImage', 'poster', 'fillImagePath',
@@ -19,6 +23,7 @@ function publishOutputState(payload: OutputPayload) {
   if (!Number.isSafeInteger(outputId) || outputId < 1 || !payload?.state) return
   const value = { ...payload, outputId, sentAt: payload.sentAt || Date.now() }
   outputStateCache.set(outputId, value)
+  const cachedAudio = sourceAudioCache.get(outputId); if (cachedAudio && cachedAudio.sourceId !== value.state?.routedSource?.id) sourceAudioCache.delete(outputId)
   outputListeners.forEach((listener) => listener(value))
 }
 
@@ -30,6 +35,8 @@ function publishOutputState(payload: OutputPayload) {
       return () => outputListeners.delete(listener)
     },
     onOutputAction: () => () => undefined,
+    onSourceFrame: (listener: (frame: SourceFrame) => void) => { sourceFrameListeners.add(listener); return () => sourceFrameListeners.delete(listener) },
+    onSourceAudioLevel: (listener: (level: SourceAudioLevel) => void) => { sourceAudioListeners.add(listener); sourceAudioCache.forEach((level) => listener(level)); return () => sourceAudioListeners.delete(listener) },
     onOutputMediaAction: (listener: (payload: { action?: string; seconds?: number }) => void) => {
       mediaActionListeners.add(listener)
       return () => mediaActionListeners.delete(listener)
@@ -69,9 +76,7 @@ const BrowserOutputApp: React.FC = () => {
 
   React.useEffect(() => () => socketRef.current?.close(), [])
 
-  const connect = (event: React.FormEvent) => {
-    event.preventDefault()
-    const pairingToken = token.trim()
+  const connectWithToken = (pairingToken: string) => {
     if (!pairingToken) {
       setConnectionError('Enter a pairing token.')
       return
@@ -105,6 +110,10 @@ const BrowserOutputApp: React.FC = () => {
           const state = rewriteMediaPaths(message.payload.state, pairingToken, outId)
           publishOutputState({ outputId: outId, state, sentAt: Date.now() })
         }
+      } else if (message.type === 'source-frame' && validSourceFrame(message.payload)) {
+        if (message.payload.outputId === outputId) sourceFrameListeners.forEach((listener) => listener(message.payload))
+      } else if (message.type === 'source-audio-level' && validSourceAudioLevel(message.payload)) {
+        if (message.payload.outputId === outputId) { sourceAudioCache.set(outputId, message.payload); sourceAudioListeners.forEach((listener) => listener(message.payload)) }
       } else if (message.type === 'media-action') {
         const actionOutputId = Number(message.payload?.outputId)
         if (actionOutputId === outputId) mediaActionListeners.forEach((listener) => listener(message.payload))
@@ -116,6 +125,20 @@ const BrowserOutputApp: React.FC = () => {
       setConnectionState('Disconnected from the operator.')
     }
   }
+
+  const connect = (event: React.FormEvent) => { event.preventDefault(); connectWithToken(token.trim()) }
+  const pairFromParent = React.useRef(connectWithToken)
+  pairFromParent.current = connectWithToken
+  React.useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.source !== window.parent || window.parent === window || event.data?.type !== 'worship-pair' || event.data.role !== 'monitor' || Number(event.data.outputId) !== outputId || typeof event.data.token !== 'string') return
+      if (socketRef.current?.readyState === WebSocket.OPEN || socketRef.current?.readyState === WebSocket.CONNECTING) return
+      setRole('monitor'); setToken(event.data.token); pairFromParent.current(event.data.token)
+    }
+    window.addEventListener('message', receive)
+    if (window.parent !== window) window.parent.postMessage({ type: 'worship-pair-ready', outputId }, window.location.origin)
+    return () => window.removeEventListener('message', receive)
+  }, [outputId])
 
   if (connectedRole) {
     return <div className="browser-output-root"><OutputView outId={outputId} /></div>

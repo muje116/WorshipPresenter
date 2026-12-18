@@ -97,8 +97,17 @@ const PrintProject: React.FC = () => {
 
   React.useEffect(() => {
     if (loading) return
-    if (error) document.body.dataset.exportError = error
-    document.body.dataset.exportStatus = error ? 'error' : 'ready'
+    if (error) { document.body.dataset.exportError = error; document.body.dataset.exportStatus = 'error'; return }
+    document.body.dataset.exportStatus = 'loading'
+    const started = Date.now()
+    const check = () => {
+      const lutPending = Array.from(document.querySelectorAll('[data-lut-status]')).some((element) => element.getAttribute('data-lut-status') === 'idle')
+      const imagesPending = Array.from(document.images).some((image) => image.getAttribute('src') && !image.complete)
+      if ((!lutPending && !imagesPending) || Date.now() - started >= 15000) { clearInterval(timer); document.body.dataset.exportStatus = 'ready' }
+    }
+    const timer = window.setInterval(check, 100)
+    check()
+    return () => window.clearInterval(timer)
   }, [loading, error, slides.length])
 
   if (loading) return <div className="print-export-status">Preparing slides for PDF…</div>

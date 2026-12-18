@@ -5,11 +5,11 @@ jest.mock('electron', () => ({
   screen: { getAllDisplays: () => mockDisplays, getPrimaryDisplay: () => mockDisplays[0], getDisplayNearestPoint: ({ x, y }: { x: number; y: number }) => mockDisplays.find((display) => x >= display.bounds.x && y >= display.bounds.y && x < display.bounds.x + display.bounds.width && y < display.bounds.y + display.bounds.height) || mockDisplays[0] },
   BrowserWindow: jest.fn().mockImplementation(() => {
     const instance: any = { webContents: { once: jest.fn(), on: jest.fn(), send: jest.fn(), isLoading: jest.fn(() => false) }, callbacks: {}, full: false, destroyed: false, bounds: { x: 0, y: 0, width: 800, height: 600 } }
-    instance.once = jest.fn((name, fn) => { instance.callbacks[name] = fn }); instance.on = jest.fn((name, fn) => { instance.callbacks[name] = fn }); instance.loadFile = jest.fn(async () => {}); instance.setBounds = jest.fn((bounds) => { instance.bounds = bounds }); instance.getBounds = jest.fn(() => instance.bounds); instance.setFullScreen = jest.fn((value) => { instance.full = value }); instance.isFullScreen = jest.fn(() => instance.full); instance.show = jest.fn(); instance.close = jest.fn(() => { instance.destroyed = true; instance.callbacks.closed?.() }); instance.isDestroyed = jest.fn(() => instance.destroyed)
+    instance.once = jest.fn((name, fn) => { instance.callbacks[name] = fn }); instance.on = jest.fn((name, fn) => { instance.callbacks[name] = fn }); instance.loadFile = jest.fn(async () => {}); instance.setBounds = jest.fn((bounds) => { instance.bounds = bounds }); instance.getBounds = jest.fn(() => instance.bounds); instance.setFullScreen = jest.fn((value) => { instance.full = value }); instance.isFullScreen = jest.fn(() => instance.full); instance.show = jest.fn(); instance.isMinimized = jest.fn(() => false); instance.restore = jest.fn(); instance.close = jest.fn(() => { instance.destroyed = true; instance.callbacks.closed?.() }); instance.isDestroyed = jest.fn(() => instance.destroyed)
     mockWindows.push(instance); return instance
   }),
 }))
-import { assignOutputToDisplay, createOutputWindow, destroyOutputWindow, getOutputWindowList } from '../src/main/windowManager'
+import { assignOutputToDisplay, createOutputWindow, destroyOutputWindow, getOutputWindowList, recoverDisconnectedOutputs } from '../src/main/windowManager'
 
 beforeEach(() => { mockDisplays = [{ id: 1, label: 'Primary', bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }, { id: 2, label: 'Projector', bounds: { x: 1920, y: 0, width: 1920, height: 1080 }, workArea: { x: 1920, y: 0, width: 1920, height: 1080 } }] })
 afterEach(() => { for (const output of getOutputWindowList()) destroyOutputWindow(output.id); mockWindows.length = 0 })
@@ -41,4 +41,33 @@ test('reports native secondary resolution and uses full secondary bounds for ful
   expect(BrowserWindow).toHaveBeenLastCalledWith(expect.objectContaining({ x: 1920, y: 0, width: 1920, height: 1080 }))
   mockWindows[0].callbacks['ready-to-show']?.()
   expect(mockWindows[0].setBounds).toHaveBeenCalledWith(mockDisplays[1].bounds)
+})
+
+
+test('missing saved display opens a controllable window on the actual primary work area', () => {
+  mockDisplays = [{ id: 1, label: 'Primary', bounds: { x: -1600, y: 50, width: 1600, height: 900 }, workArea: { x: -1600, y: 80, width: 1600, height: 870 } }]
+  const { BrowserWindow } = require('electron') as typeof import('electron')
+  createOutputWindow(99, { fullScreen: true, outId: 1 })
+  expect(BrowserWindow).toHaveBeenLastCalledWith(expect.objectContaining({ x: -1440, y: 167, width: 1280, height: 696, frame: true, resizable: true, minimizable: true, closable: true, webPreferences: expect.objectContaining({ autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false }) }))
+  expect(mockWindows[0].callbacks['ready-to-show']).toBeUndefined()
+})
+
+test('disconnecting a fullscreen projector recovers to a windowed primary display even if the OS already moved it', () => {
+  createOutputWindow(2, { fullScreen: true, outId: 1 })
+  const win = mockWindows[0]
+  win.full = true
+  mockDisplays = [mockDisplays[0]]
+  win.bounds = { x: 0, y: 0, width: 1920, height: 1080 }
+  win.callbacks.moved?.()
+  expect(recoverDisconnectedOutputs(2)).toEqual([1])
+  expect(win.full).toBe(false)
+  expect(win.setBounds).toHaveBeenLastCalledWith({ x: 192, y: 108, width: 1536, height: 864 })
+  expect(win.show).toHaveBeenCalled()
+})
+
+test('reopening a minimized configured output restores it', () => {
+  createOutputWindow(1, { outId: 1 })
+  mockWindows[0].isMinimized.mockReturnValue(true)
+  createOutputWindow(1, { outId: 1 })
+  expect(mockWindows[0].restore).toHaveBeenCalled()
 })

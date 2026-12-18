@@ -1,6 +1,6 @@
-import { ipcMain, BrowserWindow, app, clipboard, dialog, screen, type IpcMainInvokeEvent } from 'electron'
+import { ipcMain, BrowserWindow, app, clipboard, dialog, screen, desktopCapturer, type IpcMainInvokeEvent } from 'electron'
 import { db } from './db'
-import { broadcastMediaAction, broadcastState, getSyncStatus, startSyncServer, stopSyncServer, SyncServer } from './sync'
+import { broadcastMediaAction, broadcastState, broadcastSourceFrame, broadcastSourceAudioLevel, getSyncStatus, startSyncServer, stopSyncServer, SyncServer } from './sync'
 import { importOsisBibleFromFile } from './osisLoader'
 import { importEasyWorshipBibleFromFile } from './easyWorshipBibleLoader'
 import { importBibleXmlFromFile } from './bibleXmlLoader'
@@ -9,24 +9,35 @@ import { searchBibleVerses } from './bibleSearch'
 import { assertSpeechOperator, deleteLiveNotes, exportLiveNotes, getLiveNotes, invalidateScriptureMatcher, listLiveNotes, matchScripture, saveLiveNotes, setupSpeechEngine, speechStatus, startSpeechEngine, stopSpeechEngine, transcribeSpeech } from './liveScripture'
 import type { LiveNotesSession } from '../shared/liveScripture'
 import { createOutputWindow, destroyOutputWindow, getOutputWindowList, assignOutputToDisplay, getOutputWindowsArray, getOutputWindows, getDisplayInfo, createOrShowOutputOnDisplay, markOutputStateSent, updateOutputPerformance } from './windowManager'
-import { addLegacyScheduleCue, createCue, createPlaylist, createProject, deleteCue, deleteLegacyScheduleCue, deleteProjectMacro, deleteProjectTimer, exportProjectText, getOutputConfigs, getPresentationScene, getPresentationSceneForCue, getProjectHistoryStatus, getSharedHistoryStatus, getProjectLooks, getProjectTheme, getProjectWorkspace, getStageLayouts, listPresentationTemplates, listTemplateDependents, listProjectMacros, listProjectScenes, listProjectTimers, listProjects, moveCues, moveLegacyScheduleCues, redoProjectHistory, redoSharedHistory, saveOutputConfig, savePresentationScene, savePresentationSceneSet, savePresentationTemplate, updatePresentationTemplate, saveProjectLook, saveProjectMacro, saveProjectTheme, saveProjectTimer, saveStageLayout, startProjectTimer, stopProjectTimers, undoProjectHistory, undoSharedHistory, updateCue, updateLegacyScheduleCue, withProjectHistory, withSharedHistory } from './presentationRepository'
+import { addLegacyScheduleCue, createCue, createPlaylist, createProject, deleteCue, deleteLegacyScheduleCue, deleteProjectMacro, deleteProjectTimer, exportProjectText, getOutputConfigs, getPresentationScene, getPresentationSceneForCue, getProjectHistoryStatus, getSharedHistoryStatus, getProjectLooks, getProjectTheme, getProjectAutomation, saveProjectAutomation, getProjectWorkspace, getStageLayouts, listPresentationTemplates, listTemplateDependents, listProjectMacros, listProjectScenes, listProjectTimers, listProjects, moveCues, moveLegacyScheduleCues, redoProjectHistory, redoSharedHistory, saveOutputConfig, savePresentationScene, savePresentationSceneSet, savePresentationTemplate, updatePresentationTemplate, saveProjectLook, saveProjectMacro, saveProjectTheme, saveProjectTimer, saveStageLayout, startProjectTimer, stopProjectTimers, undoProjectHistory, undoSharedHistory, updateCue, updateLegacyScheduleCue, withProjectHistory, withSharedHistory } from './presentationRepository'
 import { randomUUID } from 'crypto'
 import { exportProjectBundle, importProjectBundle } from './projectBundle'
 import type { SharedHistoryTable } from './presentationRepository'
 import { getOscInputStatus, invalidateOscOutputFeedback, readOscInputConfig, sendOscFeedbackTest, sendOscMessage, sendOscOutputFeedback, startOscInput, stopOscInput, writeOscInputConfig } from './osc'
-import { isApprovedMidiAction, readMidiInputConfig, writeMidiInputConfig } from './midi'
+import { buildDiagnostics } from '../shared/diagnostics'
+import { readPdfAsset } from './pdfAssets'
+import { sendDmx } from './dmx'
+import { isApprovedMidiAction, readMidiInputConfig, readMidiOutputConfig, writeMidiInputConfig, writeMidiOutputConfig } from './midi'
 import path from 'path'
-import { mediaFileInfo } from './mediaPaths'
+import { isLocalMediaPath, localMediaPath, mediaFileInfo } from './mediaPaths'
 import { displayNativeSize } from '../shared/displays'
+import { normalizeOutputRole, isStageOutputRole } from '../shared/outputRoles'
+import { standbyOutputState } from '../shared/outputState'
+import { normalizeNetworkSource, normalizeSourceComposition, normalizeGeneratedSource, RoutedSource, SourceAudioLevel, validSourceFrame, validSourceAudioLevel } from '../shared/liveSources'
 import fs from 'fs'
+import { EMPTY_REMOTE_WORKSPACE, RemoteSelection, remoteWorkspace } from '../shared/remote'
 import https from 'https'
 
 let outputWindows: BrowserWindow[] = []
 let operatorWindow: BrowserWindow | null = null
+const printWindowContents = new Set<BrowserWindow['webContents']>()
 let ipcRegistered = false
 let activeRemoteProjectId: number | null = null
+let remoteSelection: RemoteSelection = {}
 const outputStateCache = new Map<number, any>()
 const lockedOutputIds = new Set<number>()
+const sourceFrames = new Map<number, { at: number; frame: unknown }>()
+const sourceAudioLevels = new Map<number, { at: number; level: SourceAudioLevel }>()
 let latestAudienceState: any = null
 const ndiUnavailableReason = 'Native NDI output is not available in this build because no NDI SDK adapter is installed.'
 let overrideAction: 'BLACK' | 'LOGO' | null = null
@@ -76,6 +87,12 @@ export function registerOperatorWindow(window: BrowserWindow | null) {
   operatorWindow = window
 }
 
+function emitOutputState(outId: number, target: BrowserWindow | undefined, state: any): void {
+  const payload = { outputId: outId, state, sentAt: Date.now() }
+  if (target && !target.isDestroyed()) target.webContents.send('output-state', payload)
+  if (operatorWindow && !operatorWindow.isDestroyed() && operatorWindow !== target) operatorWindow.webContents.send('output-state', payload)
+}
+
 export function setupIPC() {
   if (ipcRegistered) return
   ipcRegistered = true
@@ -98,6 +115,9 @@ export function setupIPC() {
   })
 
   ipcMain.handle('projects.getTheme', async (_ev, projectId: number) => getProjectTheme(Number(projectId)))
+
+  ipcMain.handle('projects.getAutomation', async (_ev, projectId: number) => getProjectAutomation(Number(projectId)))
+  ipcMain.handle('projects.saveAutomation', async (_ev, args: { projectId: number; config: unknown }) => trackProjectEdit(Number(args.projectId), 'Update automation schedule', () => saveProjectAutomation(Number(args.projectId), args.config)))
 
   ipcMain.handle('projects.saveTheme', async (_ev, args: { projectId: number; theme: Record<string, unknown> }) => trackProjectEdit(Number(args.projectId), 'Update project theme', () => saveProjectTheme(Number(args.projectId), args.theme || {})))
 
@@ -179,6 +199,8 @@ export function setupIPC() {
     return sendOscFeedbackTest()
   })
 
+  ipcMain.handle('devices.dmx.send', async (event, payload: unknown) => { assertOperatorSender(event); return sendDmx(payload) })
+
   ipcMain.handle('devices.midi.getConfig', async (event) => {
     assertOperatorSender(event)
     return readMidiInputConfig()
@@ -188,6 +210,9 @@ export function setupIPC() {
     assertOperatorSender(event)
     return writeMidiInputConfig(payload)
   })
+
+  ipcMain.handle('devices.midi.output.getConfig', async (event) => { assertOperatorSender(event); return readMidiOutputConfig() })
+  ipcMain.handle('devices.midi.output.configure', async (event, payload: unknown) => { assertOperatorSender(event); return writeMidiOutputConfig(payload) })
 
   ipcMain.handle('devices.midi.triggerAction', async (event, rawAction: unknown) => {
     assertOperatorSender(event)
@@ -200,7 +225,19 @@ export function setupIPC() {
   ipcMain.handle('remote.setProjectId', async (_ev, projectId: number | null) => {
     const id = Number(projectId)
     activeRemoteProjectId = Number.isSafeInteger(id) && id > 0 ? id : null
+    remoteSelection = {}
+    SyncServer.instance?.broadcastWorkspace()
     return activeRemoteProjectId
+  })
+
+  ipcMain.handle('remote.setSelection', async (event, selection: RemoteSelection) => {
+    assertOperatorSender(event)
+    const valid = (value: unknown) => value === null ? null : Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : undefined
+    const patch = selection && typeof selection === 'object' ? selection : {}
+    const next = { ...remoteSelection }
+    for (const key of ['activePlaylistId', 'previewCueId', 'liveCueId'] as const) if (Object.prototype.hasOwnProperty.call(patch, key)) { const value = valid(patch[key]); if (value !== undefined) next[key] = value }
+    remoteSelection = next
+    SyncServer.instance?.broadcastWorkspace()
   })
 
   ipcMain.handle('remote.enable', async (_ev, args: { port?: number; lanEnabled?: boolean }) => {
@@ -208,6 +245,10 @@ export function setupIPC() {
     if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Remote port must be between 1024 and 65535.')
     const remote = startSyncServer(port, Boolean(args?.lanEnabled))
     await remote.ready
+    remote.setWorkspaceProvider(() => {
+      if (activeRemoteProjectId == null) return EMPTY_REMOTE_WORKSPACE
+      try { const workspace = getProjectWorkspace(activeRemoteProjectId); return remoteWorkspace(activeRemoteProjectId, workspace.project.name, workspace.playlists, remoteSelection) } catch { return EMPTY_REMOTE_WORKSPACE }
+    })
     remote.setMacroListProvider(() => (activeRemoteProjectId == null ? [] : listProjectMacros(activeRemoteProjectId)).map((macro) => ({
       id: macro.id, projectId: macro.projectId, name: macro.name, actionCount: macro.actions.length,
     })))
@@ -324,6 +365,8 @@ export function setupIPC() {
       autoHideMenuBar: true,
       webPreferences: { preload: operatorPreloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true },
     })
+    const printContents = printWindow.webContents
+    printWindowContents.add(printContents)
     try {
       await printWindow.loadFile(printEntryPath, { query: { project: String(id) } })
       const exportState = await printWindow.webContents.executeJavaScript(`new Promise((resolve) => {
@@ -348,6 +391,7 @@ export function setupIPC() {
       fs.renameSync(pdfTempPath, choice.filePath)
       return choice.filePath
     } finally {
+      printWindowContents.delete(printContents)
       if (!printWindow.isDestroyed()) printWindow.destroy()
       try { fs.rmSync(pdfTempPath, { force: true }) } catch { /* ignore temporary-file cleanup errors */ }
     }
@@ -478,6 +522,7 @@ export function setupIPC() {
     const result = destroyOutputWindow(outId)
     outputWindows = getOutputWindowsArray()
     outputStateCache.delete(outId)
+    sourceAudioLevels.delete(outId)
     return { success: result }
   })
 
@@ -489,6 +534,21 @@ export function setupIPC() {
   // ── App Info ───────────────────────────────────────────────────────────────
   ipcMain.handle('app.getVersion', async () => {
     return app.getVersion()
+  })
+
+  ipcMain.handle('pdf.asset', async (event, input: { category?: unknown; name?: unknown }) => {
+    assertOperatorSender(event)
+    return readPdfAsset(path.join(app.getAppPath(), 'dist', 'renderer', 'app'), input?.category, input?.name)
+  })
+
+  ipcMain.handle('diagnostics.export', async (event, input: unknown) => {
+    assertOperatorSender(event)
+    const data = buildDiagnostics(input && typeof input === 'object' ? input as Parameters<typeof buildDiagnostics>[0] : {})
+    const choice = await dialog.showSaveDialog({ title: 'Export diagnostics', defaultPath: path.join(app.getPath('downloads'), 'worship-presenter-diagnostics.json'), filters: [{ name: 'JSON', extensions: ['json'] }] })
+    if (choice.canceled || !choice.filePath) return null
+    const temporary = `${choice.filePath}.${randomUUID()}.tmp`
+    try { fs.writeFileSync(temporary, JSON.stringify(data, null, 2), { encoding: 'utf8', flag: 'wx' }); fs.renameSync(temporary, choice.filePath) } finally { try { fs.rmSync(temporary, { force: true }) } catch { /* optional cleanup */ } }
+    return choice.filePath
   })
 
   ipcMain.handle('app.getInfo', async () => {
@@ -936,18 +996,44 @@ export function setupIPC() {
     } catch { return { exists: false, size: 0, modifiedAt: null } }
   })
 
+  ipcMain.handle('media.readCanvasAsset', async (event, value: unknown) => {
+    const localWindow = (operatorWindow && !operatorWindow.isDestroyed() && event.sender === operatorWindow.webContents)
+      || Array.from(getOutputWindows().values()).some((window) => !window.isDestroyed() && event.sender === window.webContents)
+      || (printWindowContents.has(event.sender) && (!event.senderFrame || event.senderFrame === event.sender.mainFrame))
+    if (!localWindow) throw new Error('Canvas media access is available only from local presentation windows.')
+    if (typeof value !== 'string' || value.length > 4096 || !isLocalMediaPath(value)) throw new Error('Canvas media must be a local file path.')
+    const local = localMediaPath(value)
+    const extension = path.extname(local).toLowerCase()
+    const mime: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.ogv': 'video/ogg', '.ogg': 'video/ogg' }
+    if (!mime[extension]) throw new Error('The canvas reader supports image and video files only.')
+    const handle = await fs.promises.open(local, 'r')
+    try {
+      const stat = await handle.stat()
+      if (!stat.isFile() || stat.size > 100 * 1024 * 1024) throw new Error('Canvas media must be a regular file no larger than 100 MB.')
+      const buffer = Buffer.alloc(stat.size + 1)
+      let offset = 0
+      while (offset < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset)
+        if (!bytesRead) break
+        offset += bytesRead
+      }
+      if (offset !== stat.size) throw new Error('The media file changed while being read; retry the operation.')
+      return { data: buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + offset), mime: mime[extension] }
+    } finally { await handle.close() }
+  })
+
   ipcMain.handle('media.deleteAsset', async (_ev, args: { id: number }) => {
     trackSharedEdit('Delete media asset', () => db.prepare('DELETE FROM media_assets WHERE id = ?').run(args.id), ['media_assets'])
   })
 
-  // Output control: BLACK/LOGO/CLEAR
+  // Output control: BLACK/LOGO/CLEAR/STANDBY
   ipcMain.on('output-action', (_ev, payload: { action: string }) => {
     const action = payload.action
-    if (action === 'CLEAR' || action === 'BLACK' || action === 'LOGO' || action === 'FADE_TO_BLACK') {
+    if (action === 'CLEAR' || action === 'STANDBY' || action === 'BLACK' || action === 'LOGO' || action === 'FADE_TO_BLACK') {
       if (outputFadeTimer) clearTimeout(outputFadeTimer)
       outputFadeTimer = null
     }
-    if (action === 'CLEAR') overrideAction = null
+    if (action === 'CLEAR' || action === 'STANDBY') overrideAction = null
     else if (action === 'BLACK' || action === 'FADE_TO_BLACK') overrideAction = 'BLACK'
     else if (action === 'LOGO') overrideAction = 'LOGO'
     for (const w of outputWindows) {
@@ -960,29 +1046,51 @@ export function setupIPC() {
       }
     }
 
-    if (action === 'BLACK' || action === 'LOGO' || action === 'CLEAR') {
-      getOutputWindows().forEach((w, outId) => {
-        if (w.isDestroyed()) return
+    const fallbackRole = (outId: number) => normalizeOutputRole(getOutputConfigs().find((item) => item.id === outId)?.role, outId === 3 ? 'stage' : 'primary')
+    if (action === 'STANDBY') {
+      latestAudienceState = null
+      sourceFrames.clear()
+      sourceAudioLevels.clear()
+      const outputIds = new Set([...outputStateCache.keys(), ...getOutputWindows().keys()])
+      for (const outId of outputIds) {
+        const previous = outputStateCache.get(outId) || {}
+        const state = standbyOutputState(previous, fallbackRole(outId))
+        outputStateCache.set(outId, state)
         markOutputStateSent(outId)
-        const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle' }
+        sendOscOutputFeedback(outId, state)
+        emitOutputState(outId, getOutputWindows().get(outId), state)
+        try { broadcastState({ outId, state }) } catch { /* remote not running */ }
+      }
+    }
+
+    if (action === 'BLACK' || action === 'LOGO' || action === 'CLEAR') {
+      const outputIds = new Set([...outputStateCache.keys(), ...getOutputWindows().keys()])
+      outputIds.forEach((outId) => {
+        const target = getOutputWindows().get(outId)
+        if (target?.isDestroyed()) return
+        markOutputStateSent(outId)
+        const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle', role: fallbackRole(outId) }
         const state = action === 'BLACK'
           ? { ...baseState, mode: 'black' }
           : action === 'LOGO'
             ? { ...baseState, mode: 'logo', slideTitle: 'Church Logo' }
             : { ...baseState, mode: undefined }
         sendOscOutputFeedback(outId, state)
-        w.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() })
+        emitOutputState(outId, target, state)
+        try { broadcastState({ outId, state }) } catch { /* remote not running */ }
       })
     }
 
     if (action === 'FADE_TO_BLACK') {
-      getOutputWindows().forEach((output, outId) => {
-        if (output.isDestroyed()) return
+      const outputIds = new Set([...outputStateCache.keys(), ...getOutputWindows().keys()])
+      outputIds.forEach((outId) => {
+        const output = getOutputWindows().get(outId)
+        if (output?.isDestroyed()) return
         markOutputStateSent(outId)
-        const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle' }
+        const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle', role: fallbackRole(outId) }
         const state = { ...baseState, mode: 'fade-to-black' }
         sendOscOutputFeedback(outId, state)
-        output.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() })
+        emitOutputState(outId, output, state)
         try {
           broadcastState({ outId, state })
         } catch {
@@ -992,13 +1100,14 @@ export function setupIPC() {
       outputFadeTimer = setTimeout(() => {
         outputFadeTimer = null
         if (overrideAction !== 'BLACK') return
-        getOutputWindows().forEach((output, outId) => {
-          if (output.isDestroyed()) return
+        outputIds.forEach((outId) => {
+          const output = getOutputWindows().get(outId)
+          if (output?.isDestroyed()) return
           markOutputStateSent(outId)
-          const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle' }
+          const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle', role: fallbackRole(outId) }
           const state = { ...baseState, mode: 'black' }
           sendOscOutputFeedback(outId, state)
-          output.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() })
+          emitOutputState(outId, output, state)
           try {
             broadcastState({ outId, state })
           } catch {
@@ -1037,11 +1146,12 @@ export function setupIPC() {
     else if (action === 'maximize') target.maximize()
     else if (action === 'restore') target.restore()
     else if (action === 'close') target.hide()
-    else if (action === 'show') target.show()
+    else if (action === 'show') { if (target.isMinimized()) target.restore(); target.show() }
     else if (action === 'toggle-fullscreen') target.setFullScreen(!target.isFullScreen())
     else if (action === 'fullscreen') target.setFullScreen(true)
     else if (action === 'windowed') target.setFullScreen(false)
     else if (action === 'resize' && payload.bounds?.width && payload.bounds?.height) {
+      if (target.isFullScreen()) target.setFullScreen(false)
       const [x, y] = target.getPosition()
       target.setBounds({
         x: payload.bounds.x ?? x,
@@ -1082,7 +1192,7 @@ export function setupIPC() {
     if (target && !target.isDestroyed()) {
       markOutputStateSent(outId)
       sendOscOutputFeedback(outId, visibleState)
-      target.webContents.send('output-state', { outputId: outId, state: visibleState, sentAt: Date.now() })
+      emitOutputState(outId, target, visibleState)
     }
     try {
       broadcastState({ outId, state: visibleState })
@@ -1097,29 +1207,86 @@ export function setupIPC() {
     if (!target || target.isDestroyed() || target.webContents.id !== event?.sender?.id) return
     let cached = outputStateCache.get(outId)
     if (!cached) {
-      const source = latestAudienceState || [...outputStateCache.values()].reverse().find((item) => item?.role !== 'stage' && item?.slideTitle && item.slideTitle !== 'Idle')
+      const source = latestAudienceState || [...outputStateCache.values()].reverse().find((item) => !isStageOutputRole(item?.role) && item?.slideTitle && item.slideTitle !== 'Idle')
       const config = getOutputConfigs().find((item) => item.id === outId)
-      const role = config?.role === 'stage' ? 'stage' : config?.role === 'key-fill' ? 'key-fill' : 'audience'
+      const role = normalizeOutputRole(config?.role, outId === 3 ? 'stage' : 'primary')
       cached = source ? { ...source, role, geometry: { aspectRatio: config?.aspectRatio || '16:9', overscanPercent: config?.overscanPercent || 0, resolution: config?.resolution || '1920x1080' } } : { slideTitle: 'Idle', role }
-      if (role === 'stage' && source) {
+      if (isStageOutputRole(role) && source) {
         const passage = source.scene?.metadata?.generatedBy === 'scripture' ? source.scene.layers?.flatMap((layer: any) => layer.elements || []).filter((element: any) => element.type === 'scripture' && element.name !== 'Reference').map((element: any) => String(element.content?.text || '')).join('\n') : ''
         cached.stage = source.stage || { currentText: passage ? `${source.slideTitle || ''}\n${passage}` : source.slideTitle || '' }
       }
-      if (role !== 'stage') { delete cached.stage; delete cached.stageLayout }
+      if (!isStageOutputRole(role)) { delete cached.stage; delete cached.stageLayout }
+      delete cached.routedSource
     }
     const state = overrideAction === 'BLACK' ? { ...cached, mode: 'black' } : overrideAction === 'LOGO' ? { ...cached, mode: 'logo', slideTitle: 'Church Logo' } : cached
-    target.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() })
+    emitOutputState(outId, target, state)
+    const frame = sourceFrames.get(outId)?.frame
+    if (frame && cached.routedSource?.id === (frame as any).sourceId && !lockedOutputIds.has(outId)) target.webContents.send('source-frame', frame)
+    const audio = sourceAudioLevels.get(outId)?.level
+    if (audio && cached.routedSource?.id === audio.sourceId && !lockedOutputIds.has(outId)) target.webContents.send('source-audio-level', audio)
   })
 
   // State updates to outputs (operator can push a new slide state)
+  ipcMain.handle('sources.listScreens', async (event) => {
+    assertOperatorSender(event)
+    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false })
+    return sources.map((source) => ({ id: source.id, name: source.name }))
+  })
+
+  ipcMain.on('sources.route', (event, payload: { outId: number; source: RoutedSource | null }) => {
+    if (!operatorWindow || operatorWindow.isDestroyed() || event.sender !== operatorWindow.webContents) return
+    const outId = Number(payload?.outId), source = payload?.source
+    if (!Number.isSafeInteger(outId) || outId < 1 || outId > 64) return
+    if (source !== null && (!source || !['camera', 'screen', 'network', 'generated'].includes(source.kind) || !source.id || source.id.length > 200 || typeof source.label !== 'string')) return
+    if (source?.kind === 'network') { try { source.url = normalizeNetworkSource(source.url) } catch { return } }
+    if (source?.kind === 'generated') { const generator = normalizeGeneratedSource(source.generator); if (!generator) return; source.generator = generator }
+    if (source && source.layout !== 'pip') source.layout = 'full'
+    if (source) { const composition = normalizeSourceComposition(source.composition); if (composition) source.composition = composition; else delete source.composition }
+    const config = getOutputConfigs().find((item) => item.id === outId)
+    const previous = outputStateCache.get(outId)
+    const state = { ...(previous || { slideTitle: 'Idle', role: normalizeOutputRole(config?.role, outId === 3 ? 'stage' : 'primary') }), routedSource: source }
+    outputStateCache.set(outId, state)
+    if (previous?.routedSource?.id !== source?.id) { sourceFrames.delete(outId); sourceAudioLevels.delete(outId) }
+    if (lockedOutputIds.has(outId)) return
+    const target = getOutputWindows().get(outId)
+    emitOutputState(outId, target, state)
+    try { broadcastState({ outId, state }) } catch { /* remote not running */ }
+  })
+
+  ipcMain.on('sources.frame', (event, frame: unknown) => {
+    if (!operatorWindow || operatorWindow.isDestroyed() || event.sender !== operatorWindow.webContents || !validSourceFrame(frame)) return
+    const route = outputStateCache.get(frame.outputId)?.routedSource
+    if (!route || route.id !== frame.sourceId || route.kind === 'network' || lockedOutputIds.has(frame.outputId)) return
+    const previous = sourceFrames.get(frame.outputId)
+    if (previous && frame.sentAt - previous.at < 70) return
+    sourceFrames.set(frame.outputId, { at: frame.sentAt, frame })
+    const target = getOutputWindows().get(frame.outputId)
+    if (target && !target.isDestroyed()) target.webContents.send('source-frame', frame)
+    try { broadcastSourceFrame(frame) } catch { /* remote not running */ }
+  })
+
+  ipcMain.on('sources.audioLevel', (event, level: unknown) => {
+    if (!operatorWindow || operatorWindow.isDestroyed() || event.sender !== operatorWindow.webContents || !validSourceAudioLevel(level)) return
+    const route = outputStateCache.get(level.outputId)?.routedSource
+    if (!route || route.id !== level.sourceId || route.kind !== 'generated' || !route.generator?.reactive || lockedOutputIds.has(level.outputId)) return
+    const previous = sourceAudioLevels.get(level.outputId)
+    if (previous && level.sentAt - previous.at < 70) return
+    sourceAudioLevels.set(level.outputId, { at: level.sentAt, level })
+    const target = getOutputWindows().get(level.outputId)
+    if (target && !target.isDestroyed()) target.webContents.send('source-audio-level', level)
+    try { broadcastSourceAudioLevel(level) } catch { /* remote not running */ }
+  })
+
   ipcMain.on('output-set-state', (_ev, payload: { outId: number; state: any }) => {
     if (!payload || !Number.isSafeInteger(Number(payload.outId)) || !payload.state) return
     const outId = Number(payload.outId)
     const windows = getOutputWindows()
     const target = windows.get(outId)
     if (target && !target.isDestroyed() && target.webContents.id === _ev?.sender?.id) return
+    const priorSource = outputStateCache.get(outId)?.routedSource
+    if (priorSource && !Object.prototype.hasOwnProperty.call(payload.state, 'routedSource')) payload.state = { ...payload.state, routedSource: priorSource }
     outputStateCache.set(outId, payload.state)
-    if (payload.state.role !== 'stage' && payload.state.slideTitle && payload.state.slideTitle !== 'Idle') latestAudienceState = payload.state
+    if (!isStageOutputRole(payload.state.role) && payload.state.slideTitle && payload.state.slideTitle !== 'Idle') latestAudienceState = payload.state
     if (lockedOutputIds.has(outId)) return
     markOutputStateSent(outId)
     const state = overrideAction === 'BLACK'
@@ -1130,7 +1297,7 @@ export function setupIPC() {
 
     if (target && !target.isDestroyed()) {
       sendOscOutputFeedback(outId, state)
-      target.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() })
+      emitOutputState(outId, target, state)
     }
 
     try {
@@ -1144,9 +1311,9 @@ export function setupIPC() {
   ipcMain.on('output-set-overlay-state', (_ev, payload: { outId: number; role?: string; look?: any; overlays?: Record<string, unknown> }) => {
     const existingState = outputStateCache.get(payload.outId) || { slideTitle: 'Idle' }
     const outputRole = existingState.role || payload.role || 'audience'
-    if (existingState.role === 'stage' || payload.role === 'stage' || outputRole === 'stage') return
+    if (isStageOutputRole(existingState.role) || isStageOutputRole(payload.role) || isStageOutputRole(outputRole)) return
 
-    const allowedOverlayKeys = ['announcementText', 'propsText', 'propsImagePath', 'lowerThirdText', 'lowerThirdImagePath', 'alertText'] as const
+    const allowedOverlayKeys = ['announcementText', 'announcementImagePath', 'propsText', 'propsImagePath', 'lowerThirdText', 'lowerThirdImagePath', 'alertText', 'alertImagePath'] as const
     const overlayUpdates: Record<string, string> = {}
     for (const key of allowedOverlayKeys) {
       const value = payload.overlays?.[key]
@@ -1174,7 +1341,7 @@ export function setupIPC() {
         : state
     if (target && !target.isDestroyed()) {
       sendOscOutputFeedback(payload.outId, visibleState)
-      target.webContents.send('output-state', { outputId: payload.outId, state: visibleState, sentAt: Date.now() })
+      emitOutputState(payload.outId, target, visibleState)
     }
     try {
       broadcastState({ outId: payload.outId, state: visibleState })

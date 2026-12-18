@@ -1,3 +1,5 @@
+import { effectChainFilter, normalizeCubeLut, normalizeEffectChain } from './effects'
+
 export const PRESENTATION_SCHEMA_VERSION = 1 as const
 
 export type PresentationElementType =
@@ -56,6 +58,7 @@ export function presentationElementFilter(content: Record<string, unknown>): str
     saturation !== 100 ? `saturate(${saturation}%)` : '',
     hue !== 0 ? `hue-rotate(${hue}deg)` : '',
     blur !== 0 ? `blur(${blur}px)` : '',
+    effectChainFilter(content.effectChain) || '',
   ].filter(Boolean)
   return filters.length ? filters.join(' ') : undefined
 }
@@ -491,6 +494,8 @@ export function assertPresentationScene(value: unknown): asserts value is Presen
       if (!isRecord(element) || !validTypes.includes(element.type as PresentationElementType) || !isFiniteNumber(element.x) || !isFiniteNumber(element.y) || !isFiniteNumber(element.width) || !isFiniteNumber(element.height) || !isFiniteNumber(element.rotation) || typeof element.visible !== 'boolean' || typeof element.locked !== 'boolean' || !isFiniteNumber(element.opacity) || element.opacity < 0 || element.opacity > 1 || !isRecord(element.content)) {
         throw new Error('Scene element is invalid.')
       }
+      if (element.content.effectChain != null && (!Array.isArray(element.content.effectChain) || element.content.effectChain.length > 12 || normalizeEffectChain(element.content.effectChain).length !== element.content.effectChain.length)) throw new Error('Scene effect chain must contain up to 12 valid effects.')
+      if (element.content.lut != null && (element.type !== 'image' && element.type !== 'video' || !normalizeCubeLut(element.content.lut))) throw new Error('Scene 3D LUT must be valid and attached to image or video media.')
     }
   }
 

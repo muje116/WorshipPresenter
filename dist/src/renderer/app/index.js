@@ -15,6 +15,12 @@ const browserScenes_1 = require("./services/browserScenes");
 const presentationScenes_1 = require("../../shared/presentationScenes");
 const presentation_1 = require("../../shared/presentation");
 const displays_1 = require("../../shared/displays");
+const outputRoles_1 = require("../../shared/outputRoles");
+const sceneQuickEdit_1 = require("../../shared/sceneQuickEdit");
+const midiOutput_1 = require("./services/midiOutput");
+const midiInput_1 = require("./services/midiInput");
+const automationScheduler_1 = require("./services/automationScheduler");
+const liveSources_1 = require("./services/liveSources");
 const presentations_1 = require("./services/presentations");
 const videoPreloader_1 = require("./services/videoPreloader");
 const presentation_2 = require("../../shared/presentation");
@@ -804,6 +810,15 @@ const AppInner = () => {
         if (!window.worship)
             return browserOutput_1.browserOutputs.onState(onState);
     }, [isOutput]);
+    react_1.default.useEffect(() => { if (!isOutput)
+        void (0, automationScheduler_1.setAutomationProject)(activeProjectId); }, [isOutput, activeProjectId]);
+    react_1.default.useEffect(() => { if (!isOutput)
+        return (0, midiInput_1.subscribeMidiTimecode)(automationScheduler_1.setAutomationTimecode); }, [isOutput]);
+    react_1.default.useEffect(() => {
+        if (isOutput)
+            return;
+        void (0, midiOutput_1.restoreMidiOutput)().catch((error) => console.warn('Saved MIDI output could not reconnect:', error));
+    }, [isOutput]);
     react_1.default.useEffect(() => {
         if (isOutput)
             return;
@@ -821,15 +836,6 @@ const AppInner = () => {
             return;
         let cancelled = false;
         const loadPersistentOutputSettings = async () => {
-            const normalizeRole = (role) => {
-                if (role === 'stage')
-                    return 'stage';
-                if (role === 'key-fill')
-                    return 'key-fill';
-                if (role === 'stream' || role === 'extended')
-                    return 'extended';
-                return 'primary';
-            };
             try {
                 let legacyConfigs = [];
                 try {
@@ -844,7 +850,7 @@ const AppInner = () => {
                 if (legacyConfigs.length) {
                     await Promise.all(legacyConfigs.map((config) => db_1.dbService.outputs.saveConfig({
                         id: Number(config.id),
-                        role: normalizeRole(String(config.role || 'primary')),
+                        role: (0, outputRoles_1.normalizeOutputRole)(config.role),
                         resolution: String(config.resolution || '1920x1080'),
                         active: Boolean(config.active),
                     })));
@@ -862,7 +868,7 @@ const AppInner = () => {
                 if (cancelled)
                     return;
                 if (storedConfigs.length) {
-                    const configs = storedConfigs.map((config) => ({ ...config, role: normalizeRole(config.role) }));
+                    const configs = storedConfigs.map((config) => ({ ...config, role: (0, outputRoles_1.normalizeOutputRole)(config.role) }));
                     store_1.useStore.setState({ outputConfigs: configs });
                     const selected = configs.find((config) => config.id === activeOutputId);
                     if (selected?.resolution)
@@ -1127,10 +1133,11 @@ const AppInner = () => {
         };
         targetOutputIds.forEach((id) => {
             const config = outputConfigs.find((item) => item.id === id);
-            const role = config?.role === 'stage' ? 'stage' : config?.role === 'key-fill' ? 'key-fill' : 'audience';
+            const role = (0, outputRoles_1.normalizeOutputRole)(config?.role, id === 3 ? 'stage' : 'primary');
             const outputState = {
                 ...state,
                 role,
+                ...(!window.worship ? { routedSource: (0, liveSources_1.getRoutedSource)(id) } : {}),
                 look: looks[id],
                 geometry: {
                     aspectRatio: config?.aspectRatio || '16:9',
@@ -1138,7 +1145,7 @@ const AppInner = () => {
                     resolution: config?.resolution || '1920x1080',
                 },
             };
-            if (role === 'stage') {
+            if ((0, outputRoles_1.isStageOutputRole)(role)) {
                 outputState.stageLayout = stageLayouts[id] || stageLayouts[3] || presentation_2.DEFAULT_STAGE_LAYOUT;
                 delete outputState.announcementText;
                 delete outputState.propsText;
@@ -1162,7 +1169,7 @@ const AppInner = () => {
             ? activeOutputWindows.map((item) => Number(item.id)).filter(Boolean)
             : outputConfigs.filter((item) => item.active).map((item) => item.id).length ? outputConfigs.filter((item) => item.active).map((item) => item.id) : OUTPUT_IDS;
         targetOutputIds.forEach((id) => {
-            const role = outputConfigs.find((item) => item.id === id)?.role || 'audience';
+            const role = (0, outputRoles_1.normalizeOutputRole)(outputConfigs.find((item) => item.id === id)?.role, id === 3 ? 'stage' : 'primary');
             if (window?.worship?.outputs?.setOverlayState)
                 window.worship.outputs.setOverlayState(id, { role, look: looks[id], overlays });
             else if (!window.worship) {
@@ -1185,12 +1192,12 @@ const AppInner = () => {
             return;
         const activeWindowIds = new Set(activeOutputWindows.map((item) => Number(item.id)));
         for (const config of outputConfigs) {
-            if (config.role !== 'stage' || !activeWindowIds.has(config.id))
+            if (!(0, outputRoles_1.isStageOutputRole)(config.role) || !activeWindowIds.has(config.id))
                 continue;
             const previous = (outputStates[config.id] || {});
             window?.worship?.outputs?.setState?.(config.id, {
                 ...previous,
-                role: 'stage',
+                role: config.role,
                 theme: previous.theme || theme,
                 look: looks[config.id],
                 stageLayout: stageLayouts[config.id] || stageLayouts[3] || presentation_2.DEFAULT_STAGE_LAYOUT,
@@ -1256,30 +1263,14 @@ const AppInner = () => {
             notify('Preview text updated', 'Review it in Preview, then send it live when ready', 'success');
             return;
         }
-        const textTargets = scene.layers.flatMap((layer, layerIndex) => layer.elements.flatMap((element, elementIndex) => element.type === 'text' || element.type === 'scripture' || element.type === 'overlay'
-            ? [{ key: `${layerIndex}:${elementIndex}`, layerIndex, elementIndex, element }]
-            : []));
-        const target = textTargets.find((item) => item.key === targetKey)
-            || textTargets.find((item) => /lyrics|passage|body|content|text/i.test(item.element.name || '') && !/reference/i.test(item.element.name || ''))
-            || textTargets.find((item) => !/reference/i.test(item.element.name || ''))
-            || textTargets[0];
-        if (!target) {
-            notify('This slide cannot be quick edited', 'Open it in Slide Designer to add a text element', 'warn');
+        const updatedScene = (0, sceneQuickEdit_1.applySceneQuickEdit)(scene, text, targetKey);
+        if (!updatedScene) {
+            notify('This slide cannot be quick edited', 'Open it in Slide Designer to add an editable element', 'warn');
             return;
         }
-        const updatedScene = {
-            ...scene,
-            layers: scene.layers.map((layer, layerIndex) => ({
-                ...layer,
-                elements: layer.elements.map((element, elementIndex) => {
-                    if (layerIndex === target.layerIndex && elementIndex === target.elementIndex) {
-                        return { ...element, content: { ...element.content, text } };
-                    }
-                    return element;
-                }),
-            })),
-        };
         setPreviewScene(updatedScene);
+        if (updatedScene.title !== scene.title)
+            setCurrentSlide(updatedScene.title);
         try {
             if (!window.worship) {
                 if (scene.projectId === 0 && scene.id)
@@ -1288,7 +1279,9 @@ const AppInner = () => {
                 return;
             }
             const savedScene = await presentations_1.presentationService.saveScene(updatedScene);
-            setPreviewScene((current) => current?.title === savedScene.title && current?.cueId === savedScene.cueId ? savedScene : current);
+            setPreviewScene((current) => current?.title === updatedScene.title && current?.cueId === savedScene.cueId ? savedScene : current);
+            if (updatedScene.title !== scene.title)
+                setCurrentSlide(savedScene.title);
             notify('Preview text updated', 'Scene saved. Send it live when ready', 'success');
         }
         catch (error) {
@@ -1853,13 +1846,18 @@ const AppInner = () => {
     };
     const runMacro = async (macro, depth = 0, silent = false, expectedLiveCueId) => {
         if (depth >= 8) {
-            if (!silent)
-                notify('Macro stopped', 'Nested macros exceeded the 8-level safety limit', 'warn');
-            return;
+            const error = new Error('Nested macros exceeded the 8-level safety limit');
+            if (!silent) {
+                notify('Macro stopped', error.message, 'warn');
+                return;
+            }
+            throw error;
         }
         const playlist = projectWorkspace?.playlists.find((item) => item.id === activePlaylistId);
         try {
             for (const action of macro.actions) {
+                if (macro.id > 0 && activeProjectIdRef.current !== macro.projectId)
+                    throw new Error('Macro stopped because the project changed.');
                 const [type, ...embeddedValue] = String(action.type || '').split(':');
                 const value = action.value ?? (embeddedValue.length ? embeddedValue.join(':') : undefined);
                 if (type === 'delay') {
@@ -1879,7 +1877,7 @@ const AppInner = () => {
                     const nested = macros.find((item) => item.id === Number(value));
                     if (!nested)
                         throw new Error(`Macro ${String(value)} is unavailable in this project.`);
-                    await runMacro(nested, depth + 1, silent, expectedLiveCueId);
+                    await runMacro(nested, depth + 1, true, expectedLiveCueId);
                 }
                 else if (type === 'osc.send') {
                     const result = await window?.worship?.devices?.sendOsc?.({
@@ -1891,6 +1889,14 @@ const AppInner = () => {
                     });
                     if (!result?.sent)
                         throw new Error('OSC message could not be sent.');
+                }
+                else if (type === 'dmx.send') {
+                    const result = await window?.worship?.devices?.sendDmx?.(action);
+                    if (!result?.sent)
+                        throw new Error('DMX requires the desktop app and an Art-Net receiver.');
+                }
+                else if (type === 'midi.send') {
+                    await (0, midiOutput_1.sendMidiOutput)({ messageType: action.messageType, channel: action.channel, number: action.number, value: action.value });
                 }
                 else if (type === 'cue.next' || type === 'cue.previous') {
                     if (!playlist?.cues.length)
@@ -1974,9 +1980,22 @@ const AppInner = () => {
         catch (error) {
             if (!silent)
                 notify('Macro stopped', String(error), 'warn');
+            else
+                throw error;
         }
     };
     runMacroRef.current = runMacro;
+    (0, automationScheduler_1.setAutomationRunner)(async (macroId) => {
+        const projectId = activeProjectId;
+        if (projectId == null)
+            throw new Error('Open a desktop project to run scheduled macros.');
+        const macro = (await presentations_1.presentationService.listMacros(projectId)).find((item) => item.id === macroId);
+        if (!macro)
+            throw new Error(`Macro ${macroId} is unavailable in this project.`);
+        if (activeProjectIdRef.current !== projectId)
+            throw new Error('The project changed before the macro could run.');
+        await runMacroRef.current(macro, 0, true);
+    });
     const liveCue = activePlaylist?.cues.find((cue) => cue.id === liveCueId);
     const liveCueIndex = activePlaylist?.cues.findIndex((cue) => cue.id === liveCueId) ?? -1;
     const liveCueAutoAdvanceSeconds = liveCue ? cueAutoAdvanceSeconds(liveCue) : 0;
@@ -2503,7 +2522,7 @@ const AppInner = () => {
                                         songs,
                                         outputConfigs: configs.map((config) => ({
                                             ...config,
-                                            role: config.role === 'stage' ? 'stage' : config.role === 'key-fill' ? 'key-fill' : config.role === 'stream' || config.role === 'extended' ? 'extended' : 'primary',
+                                            role: (0, outputRoles_1.normalizeOutputRole)(config.role),
                                         })),
                                     });
                                     setSelectedSongId((current) => songs.some((song) => song.id === current) ? current : songs[0]?.id || 0);

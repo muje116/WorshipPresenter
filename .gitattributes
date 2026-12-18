@@ -1,1 +1,4 @@
 README.md text diff
+
+# Handcrafted PDF fixtures use ASCII xref records but are binary assets.
+scripts/fixtures/*.pdf binary

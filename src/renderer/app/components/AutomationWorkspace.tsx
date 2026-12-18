@@ -1,8 +1,12 @@
 import React from 'react'
+import { AutomationScheduling } from './AutomationScheduling'
 import { presentationService } from '../services/presentations'
 import { ShowCue, ShowMacro, ShowTimer } from '../../../shared/presentation'
 import { MidiInputConfig, MidiInputDevice, MidiInputMapping, MidiInputStatus } from '../../../shared/midi'
 import { getMidiInputStatus, requestMidiInputs, startMidiInput, stopMidiInput, subscribeMidiInputStatus } from '../services/midiInput'
+import { DEFAULT_DMX_CONFIG } from '../../../shared/dmx'
+import { DEFAULT_MIDI_OUTPUT_CONFIG, MidiOutputConfig } from '../../../shared/midiOutput'
+import { configureMidiOutput, getMidiOutputStatus, readMidiOutputConfig, requestMidiOutputs, saveMidiOutputConfig, subscribeMidiOutputStatus, testMidiOutput } from '../services/midiOutput'
 
 declare const window: any
 
@@ -29,9 +33,12 @@ const ACTIONS = [
   { type: 'cue.previous', label: 'Go live to previous cue' },
   { type: 'macro.run', label: 'Run another macro' },
   { type: 'osc.send', label: 'Send OSC message' },
+  { type: 'midi.send', label: 'Send MIDI message' },
+  { type: 'dmx.send', label: 'Send DMX (Art-Net)' },
   { type: 'output.black', label: 'Black outputs' },
   { type: 'output.logo', label: 'Show logo' },
   { type: 'output.clear', label: 'Clear output override' },
+  { type: 'layer.visibility', label: 'Set scene layer visibility' },
   { type: 'media.play', label: 'Play output media' },
   { type: 'media.pause', label: 'Pause output media' },
   { type: 'media.stop', label: 'Stop output media' },
@@ -47,6 +54,7 @@ const ACTIONS = [
 const describeAction = (action: MacroAction, cues: ShowCue[], macros: ShowMacro[]) => {
   if (action.type === 'cue.select') return `Select ${cues.find((cue) => cue.id === Number(action.value))?.title || 'cue'}`
   if (action.type === 'macro.run') return `Run ${macros.find((macro) => macro.id === Number(action.value))?.name || 'macro'}`
+  if (action.type === 'dmx.send') return `Send Art-Net universe ${String(action.universe ?? 0)} from channel ${String(action.startChannel ?? 1)}`
   if (action.type === 'osc.send') return `Send OSC ${String(action.address || '/address')} to ${String(action.host || 'host')}:${String(action.port || 8000)}`
   const label = ACTIONS.find((item) => item.type === action.type)?.label || action.type
   return action.value == null || action.value === '' ? label : `${label}: ${String(action.value)}`
@@ -77,6 +85,11 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
   const [midiInputStatus, setMidiInputStatus] = React.useState<MidiInputStatus>(() => getMidiInputStatus())
   const [midiInputBusy, setMidiInputBusy] = React.useState(false)
   const [midiInputMessage, setMidiInputMessage] = React.useState('')
+  const [midiOutputConfig, setMidiOutputConfig] = React.useState<MidiOutputConfig>(DEFAULT_MIDI_OUTPUT_CONFIG)
+  const [midiOutputDevices, setMidiOutputDevices] = React.useState<MidiInputDevice[]>([])
+  const [midiOutputStatus, setMidiOutputStatus] = React.useState(getMidiOutputStatus)
+  const [midiOutputBusy, setMidiOutputBusy] = React.useState(false)
+  const [midiOutputMessage, setMidiOutputMessage] = React.useState('')
   const selectedMacro = macros.find((item) => item.id === selectedId)
   const selectedTimer = timers.find((item) => item.id === selectedTimerId)
   const activeTimer = timers.find((item) => item.active)
@@ -85,14 +98,15 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
     setActions((current) => current.map((item, i) => i === index ? { ...item, ...patch } : item))
   }
 
+  const projectGeneration = React.useRef(0)
   const refresh = React.useCallback(async () => {
-    if (!projectId) { setMacros([]); return }
+    const generation = ++projectGeneration.current
+    if (!projectId) { setMacros([]); setTimers([]); return }
     try {
       const [macroRows, timerRows] = await Promise.all([presentationService.listMacros(projectId), presentationService.listTimers(projectId)])
-      setMacros(macroRows)
-      setTimers(timerRows)
-    }
-    catch (error) { setMessage(String(error)) }
+      if (generation !== projectGeneration.current) return
+      setMacros(macroRows); setTimers(timerRows)
+    } catch (error) { if (generation === projectGeneration.current) setMessage(String(error)) }
   }, [projectId])
 
   React.useEffect(() => {
@@ -103,11 +117,13 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
     setTimerName('New Timer')
     setTimerMode('countdown')
     setTimerSeconds(300)
+    setMacros([]); setTimers([])
     void refresh()
   }, [projectId, refresh])
 
   React.useEffect(() => {
     let cancelled = false
+    if (!window.worship?.devices?.getOscInputConfig) return
     Promise.all([window.worship.devices.getOscInputConfig(), window.worship.devices.getOscInputStatus()])
       .then(([config, status]: [OscInputConfig, typeof oscInputStatus]) => {
         if (cancelled) return
@@ -121,11 +137,43 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
   React.useEffect(() => {
     let cancelled = false
     const unsubscribe = subscribeMidiInputStatus((status) => { if (!cancelled) setMidiInputStatus(status) })
-    window.worship.devices.getMidiInputConfig()
-      .then((config: MidiInputConfig) => { if (!cancelled) setMidiInputConfig(config) })
-      .catch((error: unknown) => { if (!cancelled) setMidiInputMessage(`MIDI settings could not load: ${String(error)}`) })
+    window.worship?.devices?.getMidiInputConfig?.()
+      ?.then((config: MidiInputConfig) => { if (!cancelled) setMidiInputConfig(config) })
+      ?.catch((error: unknown) => { if (!cancelled) setMidiInputMessage(`MIDI settings could not load: ${String(error)}`) })
     return () => { cancelled = true; unsubscribe() }
   }, [])
+
+  React.useEffect(() => {
+    let cancelled = false
+    const unsubscribe = subscribeMidiOutputStatus((next) => { if (!cancelled) setMidiOutputStatus(next) })
+    readMidiOutputConfig().then((config) => { if (!cancelled) setMidiOutputConfig(config) }).catch((error) => { if (!cancelled) setMidiOutputMessage(String(error)) })
+    return () => { cancelled = true; unsubscribe() }
+  }, [])
+
+  const discoverMidiOutputs = async () => {
+    setMidiOutputBusy(true)
+    try { const devices = await requestMidiOutputs(); setMidiOutputDevices(devices); setMidiOutputConfig((current) => !devices.length || devices.some((device) => device.id === current.deviceId) ? current : { ...current, deviceId: devices[0].id, deviceName: devices[0].name }); setMidiOutputMessage(devices.length ? `Found ${devices.length} MIDI output${devices.length === 1 ? '' : 's'}` : 'No MIDI output devices are connected.') }
+    catch (error) { setMidiOutputMessage(String(error)) } finally { setMidiOutputBusy(false) }
+  }
+
+  const applyMidiOutput = async (enabled: boolean) => {
+    setMidiOutputBusy(true)
+    try { const saved = await saveMidiOutputConfig({ ...midiOutputConfig, enabled }); setMidiOutputConfig(saved); const status = await configureMidiOutput(saved); setMidiOutputStatus(status); setMidiOutputMessage(enabled ? `Connected to ${status.deviceName}` : 'MIDI output stopped.') }
+    catch (error) { setMidiOutputMessage(String(error)) } finally { setMidiOutputBusy(false) }
+  }
+
+  const sendMidiTest = async () => {
+    setMidiOutputBusy(true)
+    try { const result = await testMidiOutput(midiOutputConfig.message); setMidiOutputMessage(`MIDI test sent: ${result.bytes.join(', ')}`) }
+    catch (error) { setMidiOutputMessage(String(error)) } finally { setMidiOutputBusy(false) }
+  }
+
+  const midiFields = (message: MidiOutputConfig['message'], change: (patch: Partial<MidiOutputConfig['message']>) => void, prefix: string) => <div className="automation-midi-fields">
+    <select aria-label={`${prefix} message type`} value={message.messageType} onChange={(event) => change({ messageType: event.target.value as MidiOutputConfig['message']['messageType'] })}><option value="note">Note-on</option><option value="control-change">Control change</option><option value="program-change">Program change</option></select>
+    <label>Channel<input aria-label={`${prefix} channel`} type="number" min={1} max={16} value={message.channel} onChange={(event) => change({ channel: Number(event.target.value) })} /></label>
+    <label>Number<input aria-label={`${prefix} number`} type="number" min={0} max={127} value={message.number} onChange={(event) => change({ number: Number(event.target.value) })} /></label>
+    {message.messageType !== 'program-change' && <label>Value<input aria-label={`${prefix} value`} type="number" min={0} max={127} value={message.value} onChange={(event) => change({ value: Number(event.target.value) })} /></label>}
+  </div>
 
   const selectMacro = (macro: ShowMacro) => {
     setSelectedId(macro.id)
@@ -168,6 +216,7 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
   }
 
   const newTimer = () => {
+    if (!projectId) return
     setSelectedTimerId(null)
     setTimerName('New Timer')
     setTimerMode('countdown')
@@ -346,10 +395,10 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
   ]
   const midiInputActions = oscInputActions
 
-  if (!projectId) return <div className="scene-empty">Create or select a project to save automation macros.</div>
 
   return <div className="automation-workspace">
-    <header className="automation-header"><div><span className="panel-eyebrow">AUTOMATION</span><h2>Macros and cue actions</h2><p>Build repeatable sequences for cue navigation, stage messages, timers, output controls, and OSC device messages. OSC uses UDP and does not receive confirmation from the device.</p></div><button className="soft-button" onClick={createNew}>+ New Macro</button></header>
+    <header className="automation-header"><div><span className="panel-eyebrow">AUTOMATION</span><h2>Macros and cue actions</h2><p>Build repeatable sequences for cue navigation, stage messages, timers, output controls, and OSC/MIDI device messages. OSC uses UDP and does not receive confirmation from the device.</p></div><button className="soft-button" disabled={!projectId} onClick={createNew}>+ New Macro</button></header>
+    {!projectId && <div className="scene-status">Create or select a desktop project to save macros and timers. MIDI output and device controls remain available.</div>}
     <div className="automation-grid">
       <aside className="automation-list panel">
         <div className="panel-header"><h3>Saved macros</h3><small>{macros.length}</small></div>
@@ -367,7 +416,7 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
               const type = event.target.value
               updateAction(index, type === 'osc.send'
                 ? { type, host: '127.0.0.1', port: 8000, address: '/worship', valueType: 'none', value: '' }
-                : { type, value: undefined })
+                : type === 'midi.send' ? { type, messageType: 'note', channel: 1, number: 60, value: 127 } : type === 'dmx.send' ? { type, ...DEFAULT_DMX_CONFIG } : { type, value: undefined })
             }}>
               {ACTIONS.map((entry) => <option key={entry.type} value={entry.type}>{entry.label}</option>)}
             </select>
@@ -389,6 +438,9 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
                         ? <input aria-label="OSC argument value" type={action.valueType === 'integer' || action.valueType === 'float' ? 'number' : 'text'} step={action.valueType === 'integer' ? 1 : 'any'} placeholder="Value" value={String(action.value ?? '')} onChange={(event) => updateAction(index, { value: event.target.value })} />
                         : null}
                   </div>
+              : action.type === 'dmx.send' ? <div className="automation-osc-fields"><input aria-label="DMX destination host" value={String(action.host ?? '127.0.0.1')} onChange={(event) => updateAction(index, { host: event.target.value })} /><input aria-label="DMX destination port" type="number" min={1} max={65535} value={String(action.port ?? 6454)} onChange={(event) => updateAction(index, { port: Number(event.target.value) })} /><input aria-label="DMX universe" type="number" min={0} max={32767} value={String(action.universe ?? 0)} onChange={(event) => updateAction(index, { universe: Number(event.target.value) })} /><input aria-label="DMX start channel" type="number" min={1} max={512} value={String(action.startChannel ?? 1)} onChange={(event) => updateAction(index, { startChannel: Number(event.target.value) })} /><input aria-label="DMX channel values" placeholder="255, 128, 0" value={Array.isArray(action.values) ? action.values.join(', ') : ''} onChange={(event) => updateAction(index, { values: event.target.value.split(',').filter((item) => item.trim()).map(Number) })} /></div>
+              : action.type === 'midi.send' ? midiFields({ messageType: action.messageType as MidiOutputConfig['message']['messageType'] || 'note', channel: Number(action.channel ?? 1), number: Number(action.number ?? 60), value: Number(action.value ?? 127) }, (patch) => updateAction(index, patch), `Macro MIDI ${index + 1}`)
+              : action.type === 'layer.visibility' ? <div className="automation-osc-fields"><input aria-label="Macro layer name" placeholder="Layer name" value={String(action.layer || '')} onChange={(event) => updateAction(index, { layer: event.target.value })} /><select aria-label="Macro layer visibility" value={action.visible === false ? 'hide' : 'show'} onChange={(event) => updateAction(index, { visible: event.target.value === 'show' })}><option value="show">Show</option><option value="hide">Hide</option></select></div>
               : ['stage.message', 'timer.start', 'delay', 'media.seek'].includes(action.type)
                 ? <input value={String(action.value ?? (action.type === 'timer.start' ? 300 : action.type === 'delay' ? 250 : action.type === 'media.seek' ? 0 : ''))} placeholder={action.type === 'media.seek' ? 'Seconds' : 'Value'} onChange={(event) => setActions((current) => current.map((item, i) => i === index ? { ...item, value: event.target.value } : item))} />
                 : <span className="automation-action-summary">{describeAction(action, cues, macros)}</span>}
@@ -401,15 +453,16 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
         <div className="automation-footer">
           <button className="soft-button" disabled={busy || !selectedMacro} onClick={() => { void remove() }}>Delete</button>
           <div />
-          <button className="soft-button" disabled={busy || !actions.length} onClick={() => { if (selectedMacro) void onRun(selectedMacro) }}>Run</button>
-          <button className="action-button live" disabled={busy || !name.trim() || !actions.length} onClick={() => { void save() }}>{busy ? 'Saving…' : 'Save Macro'}</button>
+          <button className="soft-button" disabled={busy || !selectedMacro || !actions.length} onClick={() => { if (selectedMacro) void onRun(selectedMacro) }}>Run</button>
+          <button className="action-button live" disabled={busy || !projectId || !name.trim() || !actions.length} onClick={() => { void save() }}>{busy ? 'Saving…' : 'Save Macro'}</button>
         </div>
       </section>
     </div>
+    <AutomationScheduling macros={macros} projectId={projectId} />
     <section className="timer-manager panel">
       <header className="timer-manager-header">
         <div><span className="panel-eyebrow">PROJECT TIMERS</span><h3>Saved timers</h3><p>Countdown and elapsed timers persist with this project. Only one project timer can run at a time.</p></div>
-        <div className="timer-manager-actions">{activeTimer && <button className="soft-button danger" disabled={timerBusy} onClick={() => { void stopTimer() }}>Stop {activeTimer.name}</button>}<button className="soft-button" onClick={newTimer}>+ New Timer</button></div>
+        <div className="timer-manager-actions">{activeTimer && <button className="soft-button danger" disabled={timerBusy} onClick={() => { void stopTimer() }}>Stop {activeTimer.name}</button>}<button className="soft-button" disabled={!projectId} onClick={newTimer}>+ New Timer</button></div>
       </header>
       <div className="timer-manager-grid">
         <div className="timer-preset-list">
@@ -424,7 +477,7 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
           <label className="scene-field"><span>Name</span><input value={timerName} onChange={(event) => setTimerName(event.target.value)} maxLength={120} /></label>
           <label className="scene-field"><span>Mode</span><select value={timerMode} onChange={(event) => setTimerMode(event.target.value as 'countdown' | 'elapsed')}><option value="countdown">Countdown</option><option value="elapsed">Elapsed</option></select></label>
           {timerMode === 'countdown' && <label className="scene-field"><span>Duration · seconds</span><input type="number" min={1} max={86400} value={timerSeconds} onChange={(event) => setTimerSeconds(Number(event.target.value))} /></label>}
-          <div className="timer-preset-footer"><button className="soft-button danger" disabled={timerBusy || !selectedTimer} onClick={() => { void removeTimer() }}>Delete</button><button className="action-button live" disabled={timerBusy || !timerName.trim()} onClick={() => { void saveTimer() }}>{timerBusy ? 'Working…' : 'Save Timer'}</button></div>
+          <div className="timer-preset-footer"><button className="soft-button danger" disabled={timerBusy || !selectedTimer} onClick={() => { void removeTimer() }}>Delete</button><button className="action-button live" disabled={timerBusy || !projectId || !timerName.trim()} onClick={() => { void saveTimer() }}>{timerBusy ? 'Working…' : 'Save Timer'}</button></div>
         </div>
       </div>
     </section>
@@ -499,13 +552,20 @@ export const AutomationWorkspace: React.FC<Props> = ({ projectId, cues, onRun, o
           </select>
           <button className="text-button danger" aria-label={`Remove MIDI mapping ${index + 1}`} onClick={() => setMidiInputConfig((current) => ({ ...current, mappings: current.mappings.filter((_, ruleIndex) => ruleIndex !== index) }))}>Remove</button>
         </div>)}
-        {!midiInputConfig.mappings.length && <div className="automation-empty">Connect a MIDI device, then add a note, CC, or program-change mapping.</div>}
+        {!midiInputConfig.mappings.length && <div className="automation-empty">Connect a MIDI device to monitor quarter-frame timecode, or add a note, CC, or program-change mapping.</div>}
       </div>
       <div className="osc-input-footer">
         <span className="scene-status">{midiInputMessage || (midiInputStatus.active ? `${midiInputConfig.mappings.length} active mapping${midiInputConfig.mappings.length === 1 ? '' : 's'}` : 'MIDI input remains stopped until you start it.')}</span>
-        <div><button className="soft-button" disabled={midiInputBusy || !midiInputConfig.deviceId || !midiInputConfig.mappings.length} onClick={() => { void applyMidiInputConfig(true) }}>{midiInputBusy ? 'Starting…' : midiInputStatus.active ? 'Apply & Restart' : 'Save & Start'}</button><button className="soft-button danger" disabled={midiInputBusy || (!midiInputConfig.enabled && !midiInputStatus.active)} onClick={() => { void applyMidiInputConfig(false) }}>Stop Input</button></div>
+        <div><button className="soft-button" disabled={midiInputBusy || !midiInputConfig.deviceId} onClick={() => { void applyMidiInputConfig(true) }}>{midiInputBusy ? 'Starting…' : midiInputStatus.active ? 'Apply & Restart' : 'Save & Start'}</button><button className="soft-button danger" disabled={midiInputBusy || (!midiInputConfig.enabled && !midiInputStatus.active)} onClick={() => { void applyMidiInputConfig(false) }}>Stop Input</button></div>
       </div>
-      <small className="osc-input-security-note">Web MIDI access is requested only after Connect MIDI is clicked. System Exclusive messages are not enabled. Note-off and zero-velocity note-on events are ignored; control changes trigger only when a value rises from zero, with a 120 ms repeat limit. Channel 0 matches all channels.</small>
+      <small className="osc-input-security-note">Web MIDI access is requested only after Connect MIDI is clicked. System Exclusive messages are not enabled; quarter-frame MIDI timecode is supported. Note-off and zero-velocity note-on events are ignored; control changes trigger only when a value rises from zero, with a 120 ms repeat limit. Channel 0 matches all channels.</small>
+    </section>
+    <section className="midi-input-panel panel">
+      <header className="osc-input-header"><div><span className="panel-eyebrow">DEVICE CONTROL</span><h3>MIDI Output</h3><p>Send notes, control changes and program changes from macros, or test a message directly.</p></div><span className={`output-tile-status ${midiOutputStatus.active ? 'online' : 'offline'}`}><span className={`connected-dot ${midiOutputStatus.active ? 'online' : 'offline'}`} />{midiOutputStatus.active ? `Connected · ${midiOutputStatus.deviceName}` : 'Stopped'}</span></header>
+      <div className="midi-input-device-row"><label className="scene-field"><span>Output device</span><select aria-label="MIDI output device" value={midiOutputConfig.deviceId} onChange={(event) => { const device = midiOutputDevices.find((item) => item.id === event.target.value); setMidiOutputConfig((current) => ({ ...current, deviceId: event.target.value, deviceName: device?.name || '' })) }}><option value="">Select a MIDI output</option>{midiOutputConfig.deviceId && !midiOutputDevices.some((device) => device.id === midiOutputConfig.deviceId) && <option value={midiOutputConfig.deviceId}>{midiOutputConfig.deviceName || 'Saved MIDI output'} · not connected</option>}{midiOutputDevices.map((device) => <option key={device.id} value={device.id}>{device.name}{device.manufacturer ? ` · ${device.manufacturer}` : ''}</option>)}</select></label><button className="soft-button" disabled={midiOutputBusy} onClick={() => { void discoverMidiOutputs() }}>Connect MIDI Output</button></div>
+      {midiFields(midiOutputConfig.message, (patch) => setMidiOutputConfig((current) => ({ ...current, message: { ...current.message, ...patch } })), 'MIDI output')}
+      <div className="osc-input-footer"><span className="scene-status" role="status">{midiOutputMessage || midiOutputStatus.error || 'Web MIDI access is requested only when Connect MIDI Output is clicked.'}</span><div><button className="soft-button" disabled={midiOutputBusy || !midiOutputConfig.deviceId} onClick={() => { void applyMidiOutput(true) }}>Save & Connect</button><button className="soft-button" disabled={midiOutputBusy || !midiOutputStatus.active} onClick={() => { void sendMidiTest() }}>Send MIDI Test</button><button className="soft-button danger" disabled={midiOutputBusy || !midiOutputStatus.active} onClick={() => { void applyMidiOutput(false) }}>Stop Output</button></div></div>
+      <small className="osc-input-security-note">Channels 1–16; note and control-change values 0–127. Notes automatically send note-off 150 ms after note-on. System Exclusive is disabled.</small>
     </section>
   </div>
 }

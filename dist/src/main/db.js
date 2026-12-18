@@ -10,7 +10,7 @@ const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const better_sqlite3_1 = __importDefault(require("better-sqlite3"));
 const bundledBible_1 = require("./bundledBible");
-const CURRENT_SCHEMA_VERSION = 7;
+const CURRENT_SCHEMA_VERSION = 8;
 function hasColumn(table, column) {
     try {
         const rows = exports.db.prepare(`PRAGMA table_info(${table})`).all();
@@ -140,6 +140,11 @@ async function initDB() {
       project_id INTEGER PRIMARY KEY,
       theme_json TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY(project_id) REFERENCES show_projects(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS show_project_automation (
+      project_id INTEGER PRIMARY KEY,
+      config_json TEXT NOT NULL DEFAULT '{}',
       FOREIGN KEY(project_id) REFERENCES show_projects(id) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS show_playlists (

@@ -1,7 +1,13 @@
 import React from 'react'
 import { useStore } from '../store'
+import { isStageOutputRole } from '../../../shared/outputRoles'
+import { GeneratedSourceConfig, RoutedSource, SourceFrame, SourceAudioLevel, audioReactiveLevel, routedSourceStyle } from '../../../shared/liveSources'
+import { subscribeSourceFrames, subscribeSourceAudioLevels } from '../services/liveSources'
 import { browserOutputs } from '../services/browserOutput'
+import { standbyOutputState } from '../../../shared/outputState'
 import { FitText, RichText, hasRichTextMarkup } from './RichText'
+import { normalizeCubeLut } from '../../../shared/effects'
+import { LutCanvas, LutImage, LutStatus, useCanvasMediaSource } from './LutMedia'
 import { AUDIO_BUSES, AudioBus, DEFAULT_STAGE_LAYOUT, OutputAudioMix, OutputLook, OutputSlice, OutputSliceRect, PresentationElement, PresentationScene, formatPlaybackTime, presentationAssetUrl, presentationMediaType, presentationElementFillStyle, presentationElementFilter, presentationFillAnimation, presentationFillAnimationDuration, presentationFillLayerBackground, presentationFillLayers, presentationMaskClipPath, StageDisplayLayout } from '../../../shared/presentation'
 
 type Props = {
@@ -11,6 +17,7 @@ type Props = {
 
 type State = {
   slideTitle?: string
+  liveRevision?: number
   slideHtml?: string
   mode?: string
   mediaPath?: string
@@ -25,6 +32,7 @@ type State = {
   lowerThirdText?: string
   lowerThirdImagePath?: string
   liveVideoLabel?: string
+  routedSource?: RoutedSource | null
   role?: string
   stageLayout?: StageDisplayLayout
   look?: OutputLook
@@ -71,6 +79,34 @@ type State = {
 
 const toFileUrl = (input?: string): string | null => presentationAssetUrl(input) || null
 
+const GeneratedSourceVisual: React.FC<{ config: GeneratedSourceConfig; level?: number }> = ({ config, level = 0 }) => {
+  const speed = config.speed || 8
+  const [smoothed, setSmoothed] = React.useState(0)
+  React.useEffect(() => { if (!config.reactive) { setSmoothed(0); return } setSmoothed((previous) => audioReactiveLevel(level, previous, config.sensitivity, config.smoothing)) }, [level, config.reactive, config.sensitivity, config.smoothing])
+  const base: React.CSSProperties = { position: 'absolute', inset: 0, backgroundColor: config.color }
+  if (config.preset === 'gradient') Object.assign(base, { backgroundImage: `linear-gradient(135deg, ${config.color}, ${config.secondaryColor})`, backgroundSize: '200% 200%' })
+  if (config.preset === 'grid') Object.assign(base, { backgroundImage: `linear-gradient(${config.secondaryColor} 1px, transparent 1px), linear-gradient(90deg, ${config.secondaryColor} 1px, transparent 1px)`, backgroundSize: '12.5% 12.5%' })
+  if (config.animate && config.preset !== 'bars') Object.assign(base, { animation: `generated-source-drift ${speed}s ease-in-out infinite alternate` })
+  if (config.reactive) Object.assign(base, { '--audio-scale': 1 + smoothed * 0.12, filter: `brightness(${100 + smoothed * 65}%)` })
+  return <div data-testid="generated-source" data-preset={config.preset} data-audio-level={config.reactive ? Math.round(smoothed * 100) : undefined} className={config.reactive ? 'generated-source-reactive' : undefined} style={base}>{config.preset === 'bars' && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', height: '100%', alignItems: 'end' }}>{['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0'].map((color, index) => <span key={color} style={{ background: color, height: config.reactive ? `${65 + smoothed * (25 + (index % 3) * 5)}%` : '100%' }} />)}</div>}</div>
+}
+
+export const RoutedSourcePreview: React.FC<{ source: RoutedSource; outputId: number; frame?: SourceFrame | null; audioLevel?: SourceAudioLevel | null; positioned?: boolean }> = ({ source, outputId, frame, audioLevel, positioned = true }) => {
+  const [localFrame, setLocalFrame] = React.useState<SourceFrame | null>(frame || null)
+  const [localAudio, setLocalAudio] = React.useState<SourceAudioLevel | null>(audioLevel || null)
+  React.useEffect(() => { if (frame) setLocalFrame(frame) }, [frame])
+  React.useEffect(() => { if (audioLevel) setLocalAudio(audioLevel) }, [audioLevel])
+  React.useEffect(() => subscribeSourceFrames(outputId, setLocalFrame), [outputId])
+  React.useEffect(() => subscribeSourceAudioLevels(outputId, setLocalAudio), [outputId])
+  const matching = localFrame?.outputId === outputId && localFrame.sourceId === source.id
+  const matchingAudio = localAudio?.outputId === outputId && localAudio.sourceId === source.id ? localAudio.level : 0
+  const fit = source.composition?.fit || 'contain'
+  const geometry = routedSourceStyle(source)
+  return <div className={`routed-source ${source.layout === 'pip' ? 'pip' : 'full'}`} aria-label={`${source.label} routed source`} style={{ position: 'absolute', ...(positioned ? geometry : { inset: 0, zIndex: 1 }), overflow: 'hidden', borderRadius: source.layout === 'pip' ? 12 : 0, background: '#0b1220', pointerEvents: 'none' }}>
+    {source.kind === 'generated' && source.generator ? <GeneratedSourceVisual key={source.id} config={source.generator} level={matchingAudio} /> : source.kind === 'network' && source.url ? <video src={source.url} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: fit }} onError={(event) => { event.currentTarget.dataset.failed = 'true' }} /> : matching ? <img src={localFrame!.data} alt={source.label} style={{ width: '100%', height: '100%', objectFit: fit }} /> : <span style={{ color: '#c6d4ef', position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 'clamp(10px, 2vw, 24px)' }}>Waiting for {source.label}…</span>}
+  </div>
+}
+
 export const PresentationBackground: React.FC<{ source?: string; type?: unknown; gradient?: string; opacity?: number; blur?: number; style?: React.CSSProperties; video?: boolean; poster?: string }> = ({ source, type, gradient, opacity = 100, blur = 0, style, video = true, poster }) => {
   const url = toFileUrl(source)
   const mediaType = presentationMediaType(source, type) || 'image'
@@ -109,6 +145,11 @@ export const DynamicText: React.FC<{ value: string }> = ({ value }) => {
 export const SceneVideoElement: React.FC<{ element: PresentationElement; style: React.CSSProperties; audioGain?: number }> = ({ element, style, audioGain = 1 }) => {
   const videoRef = React.useRef<HTMLVideoElement | null>(null)
   const source = elementString(element, 'src')
+  const normalizedLut = React.useMemo(() => normalizeCubeLut(element.content.lut), [element.content.lut])
+  const [lutStatus, setLutStatus] = React.useState<LutStatus>('idle')
+  const lutFailed = lutStatus === 'error'
+  const { url: canvasUrl, error: canvasError, pending: canvasPending } = useCanvasMediaSource(toFileUrl(source) || source, Boolean(normalizedLut))
+  React.useLayoutEffect(() => { setLutStatus('idle') }, [source, element.content.lut])
   const configuredStart = elementNumber(element, 'startAtSeconds', 0)
   const configuredEnd = elementNumber(element, 'endAtSeconds', 0)
   const configuredRate = elementNumber(element, 'playbackRate', 1)
@@ -245,12 +286,17 @@ export const SceneVideoElement: React.FC<{ element: PresentationElement; style: 
     ...(countdownPosition.endsWith('left') ? { left: '4%' } : { right: '4%' }),
   }
   const { filter: mediaFilter, ...wrapperStyle } = style
+  const failed = lutFailed || Boolean(canvasError)
+  const cors = normalizedLut && !failed && /^https?:/i.test(canvasUrl) ? 'anonymous' : undefined
+  const mediaKey = `${canvasUrl}-${cors || 'direct'}`
 
-  return <div style={{ ...wrapperStyle, position: style.position === 'absolute' ? 'absolute' : 'relative' }}>
+  return <div data-lut-status={normalizedLut ? failed ? 'error' : lutStatus : undefined} title={normalizedLut && failed ? '3D LUT unavailable; showing original media. Use a local asset or a CORS-enabled URL.' : undefined} style={{ ...wrapperStyle, position: style.position === 'absolute' ? 'absolute' : 'relative' }}>
     <video
       ref={videoRef}
-      key={source}
-      src={toFileUrl(source) || source}
+      key={mediaKey}
+      src={canvasPending ? undefined : canvasUrl}
+      crossOrigin={cors}
+      onError={() => { if (normalizedLut && !failed) setLutStatus('error') }}
       poster={toFileUrl(elementString(element, 'poster')) || undefined}
       autoPlay
       loop={loop && !hasMarkers && fadeOutMs === 0}
@@ -269,8 +315,9 @@ export const SceneVideoElement: React.FC<{ element: PresentationElement; style: 
           void event.currentTarget.play().catch(() => undefined)
         }
       }}
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', filter: mediaFilter, objectFit: elementString(element, 'fit', 'cover') as React.CSSProperties['objectFit'] }}
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', filter: mediaFilter, opacity: normalizedLut && lutStatus === 'ready' && !failed ? 0 : 1, objectFit: elementString(element, 'fit', 'cover') as React.CSSProperties['objectFit'] }}
     />
+    {normalizedLut && !failed && <LutCanvas media={videoRef} mediaKey={mediaKey} lut={normalizedLut} strength={elementNumber(element, 'lutStrength', 100)} style={{ objectFit: elementString(element, 'fit', 'cover') as React.CSSProperties['objectFit'], filter: mediaFilter, opacity: lutStatus === 'ready' ? 1 : 0 }} onStatus={setLutStatus} />}
     {countdownMode === 'remaining' && remainingSeconds !== null && <div
       aria-label={`Video time remaining ${formatPlaybackTime(remainingSeconds)}`}
       style={{ position: 'absolute', zIndex: 2, ...countdownAnchor, padding: '0.3em 0.55em', borderRadius: '0.25em', color: '#fff', background: 'rgba(0,0,0,0.72)', fontFamily: 'Manrope, sans-serif', fontSize: 'clamp(12px, 3vmin, 36px)', lineHeight: 1.15, fontWeight: 700, fontVariantNumeric: 'tabular-nums', textShadow: '0 1px 3px rgba(0,0,0,.8)', pointerEvents: 'none' }}
@@ -375,6 +422,10 @@ const SceneAudioElement: React.FC<{ element: PresentationElement; style: React.C
     fadeStartedRef.current = false
     if (audioRef.current) audioRef.current.volume = fadeInMs > 0 ? 0 : mixedVolume
   }, [source])
+  React.useEffect(() => {
+    const audio = audioRef.current
+    if (audio && element.content.slideTrigger === 'pause') audio.pause()
+  }, [element.content.slideTrigger, source])
 
   React.useLayoutEffect(() => {
     const audio = audioRef.current
@@ -394,7 +445,7 @@ const SceneAudioElement: React.FC<{ element: PresentationElement; style: React.C
     ref={audioRef}
     key={source}
     src={toFileUrl(source) || source}
-    autoPlay
+    autoPlay={element.content.slideTrigger !== 'manual' && element.content.slideTrigger !== 'pause'}
     loop={loop && fadeOutMs === 0}
     muted={muted}
     controls={element.content.controls === true}
@@ -443,7 +494,8 @@ const SceneCanvas: React.FC<{
   scaleY?: number
   playAudio?: boolean
   audioMix?: OutputAudioMix
-}> = ({ scene, look, background, backgroundImage, style, scaleX = 1, scaleY = 1, playAudio = false, audioMix }) => {
+  sourceBehind?: boolean
+}> = ({ scene, look, background, backgroundImage, style, scaleX = 1, scaleY = 1, playAudio = false, audioMix, sourceBehind = false }) => {
   const canvas = scene.canvas || { width: 1920, height: 1080 }
   const layerNames = new Set(['background', 'media', 'slide_content', 'props_overlays', 'announcements', 'lower_thirds', 'live_video', 'alerts'])
   const elementCategory = (layerName: string, type: string) => {
@@ -453,7 +505,7 @@ const SceneCanvas: React.FC<{
     if (type === 'overlay') return 'props_overlays'
     return 'slide_content'
   }
-  const showBackgroundImage = !look?.layers || look.layers.includes('background')
+  const showBackgroundImage = !sourceBehind && (!look?.layers || look.layers.includes('background'))
   const theme = scene.theme || {}
   return <div style={{ ...style, background }}>
     {showBackgroundImage && <PresentationBackground source={backgroundImage || undefined} type={theme.backgroundType} gradient={typeof theme.gradient === 'string' ? theme.gradient : undefined} opacity={typeof theme.opacity === 'number' ? theme.opacity : 100} blur={typeof theme.blur === 'number' ? theme.blur : 0} poster={typeof theme.poster === 'string' ? theme.poster : undefined} />}
@@ -479,7 +531,7 @@ const SceneCanvas: React.FC<{
         const fontSize = elementNumber(element, 'fontSize', element.type === 'timer' ? 112 : 64)
         const mappedFontSize = `min(${fontSize / canvas.height * 100 * scaleY}vh, ${fontSize / canvas.width * 100 * scaleX}vw)`
         if (element.type === 'timer') return <div key={element.id ?? elementIndex} style={{ ...base, display: 'grid', placeItems: 'center', color: elementString(element, 'color', '#fff'), fontFamily: elementString(element, 'fontFamily', 'Manrope'), fontSize: mappedFontSize, fontWeight: elementNumber(element, 'fontWeight', 700), fontVariantNumeric: 'tabular-nums', textShadow: '0 2px 8px rgba(0,0,0,.55)' }}><LiveTimerElement element={element} /></div>
-        if (element.type === 'image' && source) return <img key={element.id ?? elementIndex} src={source} alt={elementString(element, 'alt')} style={{ ...base, objectFit: fit }} />
+        if (element.type === 'image' && source) return <LutImage key={element.id ?? elementIndex} source={source} alt={elementString(element, 'alt')} style={{ ...base, objectFit: fit }} lut={element.content.lut} strength={elementNumber(element, 'lutStrength', 100)} />
         if (element.type === 'video' && source) return <SceneVideoElement key={element.id ?? elementIndex} element={element} style={base} audioGain={elementAudioGain} />
         if (element.type === 'audio' && source) return <SceneAudioElement key={element.id ?? elementIndex} element={element} style={base} audioGain={elementAudioGain} />
         if (element.type === 'shape') return <div key={element.id ?? elementIndex} style={{ ...base, borderRadius: elementNumber(element, 'borderRadius', 0) }}><SceneShapeFill content={element.content} /></div>
@@ -510,12 +562,13 @@ const normalizeOutputSlice = (slice: OutputSlice, index: number) => ({
   targetRect: normalizeSliceRect(slice.targetRect),
 })
 
-export const SceneRenderer: React.FC<{ scene: PresentationScene; mode?: string; logoImage?: string; look?: State['look']; showSafeAreaGuide?: boolean; playAudio?: boolean; keyFill?: boolean }> = ({ scene, mode, logoImage, look, showSafeAreaGuide = false, playAudio = false, keyFill = false }) => {
+export const SceneRenderer: React.FC<{ scene: PresentationScene; mode?: string; logoImage?: string; look?: State['look']; showSafeAreaGuide?: boolean; playAudio?: boolean; keyFill?: boolean; sourceBehind?: boolean }> = ({ scene, mode, logoImage, look, showSafeAreaGuide = false, playAudio = false, keyFill = false, sourceBehind = false }) => {
+  if (mode === 'standby') return <div data-testid="standby-mode" aria-label="Output standby" style={{ position: 'absolute', inset: 0, zIndex: 20, background: '#000' }} />
   if (mode === 'black') return <div data-testid="black-mode" style={{ position: 'absolute', inset: 0, zIndex: 20, background: '#000', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 72, fontWeight: 700 }}>BLACK</div>
   if (mode === 'logo') return <div style={{ position: 'absolute', inset: 0, zIndex: 20, background: '#000', display: 'grid', placeItems: 'center' }}>{logoImage ? <img src={toFileUrl(logoImage) || logoImage} alt="Church logo" style={{ maxWidth: '60%', maxHeight: '60%', objectFit: 'contain' }} /> : <span style={{ color: '#fff', fontSize: 72, fontWeight: 700 }}>Church Logo</span>}</div>
   const lookBackground = typeof look?.background === 'string' && (look.backgroundOverride === true || (look.backgroundOverride !== false && look.background.toLowerCase() !== '#111111')) ? look.background : undefined
-  const bg = keyFill ? 'transparent' : lookBackground || (typeof scene.theme?.bg === 'string' ? scene.theme.bg : look?.background || '#000')
-  const backgroundImage = !keyFill && typeof scene.theme?.backgroundImage === 'string' ? scene.theme.backgroundImage : null
+  const bg = keyFill || sourceBehind ? 'transparent' : lookBackground || (typeof scene.theme?.bg === 'string' ? scene.theme.bg : look?.background || '#000')
+  const backgroundImage = !keyFill && !sourceBehind && typeof scene.theme?.backgroundImage === 'string' ? scene.theme.backgroundImage : null
   const sceneLook = keyFill && look?.layers ? { ...look, layers: look.layers.filter((layer) => layer !== 'background') } : look
   const transition = scene.transition?.type
   const transitionMs = Math.max(50, Math.min(5000, scene.transition?.durationMs || 350))
@@ -559,7 +612,7 @@ export const SceneRenderer: React.FC<{ scene: PresentationScene; mode?: string; 
   const slices = Array.isArray(look?.slices)
     ? look.slices.filter((slice): slice is OutputSlice => Boolean(slice && typeof slice === 'object')).slice(0, 16).map(normalizeOutputSlice)
     : []
-  return <div data-testid="scene-output" style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: bg, animation: entranceAnimation, containerType: 'size' }}>
+  return <div data-testid="scene-output" style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: bg, zIndex: sourceBehind ? 2 : undefined, animation: entranceAnimation, containerType: 'size' }}>
     <div style={mappedViewport}>
       {slices.length ? slices.map((slice, index) => {
         const source = slice.sourceRect
@@ -574,10 +627,11 @@ export const SceneRenderer: React.FC<{ scene: PresentationScene; mode?: string; 
             scaleY={100 / source.height}
             playAudio={playAudio && index === 0}
             audioMix={look?.audio}
+            sourceBehind={sourceBehind}
             style={{ position: 'absolute', left: `${-source.x / source.width * 100}%`, top: `${-source.y / source.height * 100}%`, width: `${100 / source.width * 100}%`, height: `${100 / source.height * 100}%` }}
           />
         </div>
-      }) : <SceneCanvas scene={scene} look={sceneLook} background={bg} backgroundImage={backgroundImage} playAudio={playAudio} audioMix={look?.audio} style={{ position: 'absolute', inset: 0 }} />}
+      }) : <SceneCanvas scene={scene} look={sceneLook} background={bg} backgroundImage={backgroundImage} playAudio={playAudio} audioMix={look?.audio} sourceBehind={sourceBehind} style={{ position: 'absolute', inset: 0 }} />}
     </div>
     {blendGradients && <div aria-hidden="true" style={{ position: 'absolute', zIndex: 5, inset: 0, backgroundImage: blendGradients, pointerEvents: 'none' }} />}
     {showSafeAreaGuide && <div aria-hidden="true" style={{ position: 'absolute', zIndex: 10, left: `${safeLeft}%`, right: `${safeRight}%`, top: `${safeTop}%`, bottom: `${safeBottom}%`, border: '1px dashed rgba(255, 224, 130, 0.88)', boxShadow: '0 0 0 1px rgba(0, 0, 0, 0.3) inset', pointerEvents: 'none' }} />}
@@ -590,6 +644,7 @@ const StageOutput: React.FC<{ state: State; outId: number; logoImage?: string }>
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [])
+  if (state.mode === 'standby') return <div data-testid="standby-mode" aria-label="Output standby" style={{ position: 'fixed', inset: 0, background: '#000' }} />
   if (state.mode === 'black') return <div data-testid="black-mode" style={{ position: 'fixed', inset: 0, background: '#000' }} />
   if (state.mode === 'logo') return <div style={{ position: 'fixed', inset: 0, background: '#05080e', display: 'grid', placeItems: 'center' }}>{logoImage ? <img src={toFileUrl(logoImage) || logoImage} alt="Church logo" style={{ maxWidth: '45%', maxHeight: '45%', objectFit: 'contain' }} /> : <strong style={{ color: '#fff', fontSize: '6vh' }}>Church Logo</strong>}</div>
   const layout = state.stageLayout || DEFAULT_STAGE_LAYOUT
@@ -633,11 +688,14 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
   const storedLook = useStore((state) => state.looks?.[outId]) || {}
   const [state, setState] = React.useState<State>({ slideTitle: 'Idle' })
   const [mediaActionVersion, setMediaActionVersion] = React.useState(0)
+  const [sourceFrame, setSourceFrame] = React.useState<SourceFrame | null>(null)
+  const [sourceAudio, setSourceAudio] = React.useState<SourceAudioLevel | null>(null)
   const pendingMediaActions = React.useRef<Array<{ action?: string; seconds?: number }>>([])
   const videoRef = React.useRef<HTMLVideoElement | null>(null)
   const stateSentAtRef = React.useRef<number | null>(null)
   const stateReceivedAtRef = React.useRef<number | null>(null)
   const renderedLatencyRef = React.useRef<number | null>(null)
+  React.useEffect(() => { const previous = document.title; document.title = `WorshipPresenter · Output ${outId}`; return () => { document.title = previous } }, [outId])
 
   React.useEffect(() => {
     const api = (window as any).worship?.outputs
@@ -662,6 +720,8 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
           setState((prev) => ({ ...prev, mode: 'logo' }))
         } else if (action === 'CLEAR') {
           setState((prev) => ({ ...prev, mode: undefined }))
+        } else if (action === 'STANDBY') {
+          setState((prev) => standbyOutputState(prev))
         } else if (action === 'FULLSCREEN') {
           if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined)
           else void document.documentElement.requestFullscreen?.().catch(() => undefined)
@@ -671,6 +731,10 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
     if (typeof api?.onOutputState === 'function') { const cleanup = api.onOutputState(applyState); if (typeof cleanup === 'function') unsubscribe.push(cleanup) }
     if (typeof api?.onOutputAction === 'function') { const cleanup = api.onOutputAction(onAction); if (typeof cleanup === 'function') unsubscribe.push(cleanup) }
     if (typeof api?.onOutputMediaAction === 'function') { const cleanup = api.onOutputMediaAction(onMedia); if (typeof cleanup === 'function') unsubscribe.push(cleanup) }
+    if (typeof api?.onSourceFrame === 'function') unsubscribe.push(api.onSourceFrame((frame: SourceFrame) => { if (frame.outputId === outId) setSourceFrame(frame) }))
+    else if (local) unsubscribe.push(subscribeSourceFrames(outId, setSourceFrame))
+    if (typeof api?.onSourceAudioLevel === 'function') unsubscribe.push(api.onSourceAudioLevel((level: SourceAudioLevel) => { if (level.outputId === outId) setSourceAudio(level) }))
+    else if (local) unsubscribe.push(subscribeSourceAudioLevels(outId, setSourceAudio))
     if (local) { unsubscribe.push(browserOutputs.onState(applyState), browserOutputs.onAction(onAction)); const cached = browserOutputs.getState(outId); if (cached) applyState(cached); browserOutputs.ready(outId) }
     if (typeof api?.ready === 'function') api.ready(outId)
     return () => unsubscribe.forEach((cleanup) => cleanup())
@@ -759,6 +823,8 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
   const mediaPlayback = state?.mediaPlayback || {}
   const fallbackAudioGain = outputAudioGain(perOutLook.audio, mediaPlayback.audioBus) * normalizeAudioGain(mediaPlayback.volume)
   const liveVideoLabel = state?.liveVideoLabel || 'Live Camera'
+  const routedSource = state.routedSource
+  const sourceBehind = routedSource?.composition?.z === 'behind'
 
   React.useEffect(() => {
     if (videoRef.current) {
@@ -767,7 +833,8 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
     }
   }, [mediaPlayback.playbackRate, state?.mediaPath, fallbackAudioGain])
 
-  if (state.role === 'stage') return <StageOutput state={state} outId={outId} logoImage={logoImage} />
+  if (mode === 'standby') return <div data-testid="standby-mode" aria-label="Output standby" style={{ position: 'fixed', inset: 0, background: '#000' }} />
+  if (isStageOutputRole(state.role)) return <StageOutput state={state} outId={outId} logoImage={logoImage} />
 
   // Check if background is a video
   const inferredType = presentationMediaType(bgImage, state?.mediaPath ? state?.mediaType : theme?.backgroundType) || 'image'
@@ -824,13 +891,13 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
       }}
     >
       {!(window as any).worship && typeof document !== 'undefined' && !document.fullscreenElement && <button className="browser-output-fullscreen" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)}>Fullscreen</button>}
-      {state.scene ? <SceneRenderer key={`${state.scene.id ?? 'scene'}-${state.scene.cueId ?? state.scene.title}`} scene={state.scene} mode={mode} logoImage={logoImage} look={perOutLook} playAudio keyFill={keyFill} /> : <>
+      {state.scene ? <SceneRenderer key={`${state.scene.id ?? 'scene'}-${state.scene.cueId ?? state.scene.title}-${state.liveRevision ?? 0}`} scene={state.scene} mode={mode} logoImage={logoImage} look={perOutLook} playAudio keyFill={keyFill} sourceBehind={sourceBehind} /> : <>
       {/* Layer: background/image */}
-      {has('background') && bgImageUrl && !isVideo && <PresentationBackground source={bgImageUrl} type="image" gradient={theme?.gradient} opacity={theme?.opacity} blur={theme?.blur} style={{ zIndex: 0 }} />}
-      {has('background') && !bgImageUrl && theme?.gradient && <PresentationBackground gradient={theme.gradient} opacity={theme.opacity} blur={theme.blur} style={{ zIndex: 0 }} />}
+      {!sourceBehind && has('background') && bgImageUrl && !isVideo && <PresentationBackground source={bgImageUrl} type="image" gradient={theme?.gradient} opacity={theme?.opacity} blur={theme?.blur} style={{ zIndex: 0 }} />}
+      {!sourceBehind && has('background') && !bgImageUrl && theme?.gradient && <PresentationBackground gradient={theme.gradient} opacity={theme.opacity} blur={theme.blur} style={{ zIndex: 0 }} />}
 
       {/* Layer: media/video */}
-      {(state?.mediaPath ? has('media') : has('background')) && bgImageUrl && isVideo && (
+      {!sourceBehind && (state?.mediaPath ? has('media') : has('background')) && bgImageUrl && isVideo && (
         <video
           ref={videoRef}
           src={bgImageUrl}
@@ -948,6 +1015,8 @@ export const OutputView: React.FC<Props> = ({ outId, logoImage }) => {
       )}
 
       </>}
+
+      {routedSource && mode !== 'black' && mode !== 'logo' && <RoutedSourcePreview source={routedSource} outputId={outId} frame={sourceFrame} audioLevel={sourceAudio} />}
 
       <ProductionOverlayLayers state={state} look={perOutLook} />
 

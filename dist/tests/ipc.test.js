@@ -27,6 +27,12 @@ describe('IPC surface', () => {
         expect(electron_1.ipcMain.handle.mock.calls.length).toBeGreaterThan(3);
         expect(electron_1.ipcMain.on.mock.calls.length).toBeGreaterThan(1);
     });
+    test('restricts packaged PDF assets to the operator window', async () => {
+        (0, ipc_1.setupIPC)();
+        const handler = electron_1.ipcMain.handle.mock.calls.find(([name]) => name === 'pdf.asset')?.[1];
+        expect(handler).toBeDefined();
+        await expect(handler({ sender: { id: 999 } }, { category: 'worker', name: 'pdf.worker.min.mjs' })).rejects.toThrow('operator window');
+    });
     test('rejects Bible downloads outside the approved catalog before touching the database', async () => {
         (0, ipc_1.setupIPC)();
         const handler = electron_1.ipcMain.handle.mock.calls.find(([name]) => name === 'bibles.downloadFromUrl')?.[1];

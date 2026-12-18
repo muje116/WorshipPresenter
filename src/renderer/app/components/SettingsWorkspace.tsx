@@ -1,5 +1,7 @@
 import React from 'react'
+import { buildDiagnostics } from '../../../shared/diagnostics'
 import { AppIcon } from './ui'
+import { OUTPUT_ROLES, outputRoleLabel, OutputRole } from '../../../shared/outputRoles'
 import { browserOutputs } from '../services/browserOutput'
 import { displayNativeSize, displayResolution } from '../../../shared/displays'
 import { AUDIO_BUSES, AudioBus, OutputAudioMix, presentationAssetUrl, OutputLook, OutputSlice, OutputSliceRect, StageDisplayLayout } from '../../../shared/presentation'
@@ -20,7 +22,7 @@ const LAYER_META: Record<string, { icon: string; label: string }> = {
   alerts: { icon: '!', label: 'alerts' }
 }
 
-export type OutputRole = 'primary' | 'extended' | 'stage' | 'key-fill'
+export type { OutputRole } from '../../../shared/outputRoles'
 export type OutputConfig = { id: number; role: OutputRole; resolution: string; active: boolean; displayId?: number | null; aspectRatio?: '16:9' | '4:3' | '21:9' | 'FREE'; overscanPercent?: number }
 
 type Look = OutputLook
@@ -240,12 +242,23 @@ export const SettingsWorkspace: React.FC<Props> = ({
     setShortcutError('')
   }
 
+  const exportDiagnostics = async () => {
+    try {
+      const input = { appVersion, platform: navigator.platform, workspace: 'settings', outputWindows: activeOutputWindows, outputConfigs, remote: remoteStatus, memory: (performance as any).memory }
+      const data = buildDiagnostics(input)
+      if (window.worship?.app?.exportDiagnostics) { const file = await window.worship.app.exportDiagnostics(input); if (file) onNotify('Diagnostics exported', 'The file excludes audio, transcripts, tokens and media paths.', 'success'); return }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = 'worship-presenter-diagnostics.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      onNotify('Diagnostics exported', 'The file excludes audio, transcripts, tokens and media paths.', 'success')
+    } catch (error) { onNotify('Diagnostics could not be exported', String(error), 'warn') }
+  }
+
   const handleCreateOutput = async (displayId?: number, fullScreen = false, requestedId?: number) => {
-    const existing = requestedId ? activeOutputWindows.find((item) => Number(item.id) === requestedId) : activeOutputWindows.find((item) => displayId != null && Number(item.displayId) === displayId)
+    const currentWindows: typeof activeOutputWindows = window.worship?.outputs?.list ? await window.worship.outputs.list() : activeOutputWindows
+    const existing = requestedId ? currentWindows.find((item) => Number(item.id) === requestedId) : currentWindows.find((item) => displayId != null && Number(item.displayId) === displayId)
     if (existing) {
       if (displayId != null && existing.displayId !== displayId && window.worship?.outputs?.assignToDisplay) await window.worship.outputs.assignToDisplay(existing.id, displayId)
       if (displayId != null) onUpdateOutputConfig(existing.id, { ...assignmentPatch(displayId), active: true })
-      if (window.worship?.outputs?.windowControl) { window.worship.outputs.windowControl(existing.id, 'show'); if (fullScreen && !existing.isFullScreen) window.worship.outputs.windowControl(existing.id, 'toggle-fullscreen') }
+      if (window.worship?.outputs?.windowControl) { window.worship.outputs.windowControl(existing.id, 'show'); if (fullScreen && !existing.isFullScreen) window.worship.outputs.windowControl(existing.id, 'toggle-fullscreen'); else if (!fullScreen && existing.isFullScreen) window.worship.outputs.windowControl(existing.id, 'windowed') }
       else if (isBrowser) { if (!browserOutputs.open(existing.id)) { onNotify('Popup blocked', 'Allow popups, then try again.', 'warn'); return } if (fullScreen) browserOutputs.action('FULLSCREEN', existing.id) }
       onRefreshOutputWindows(); onNotify('Output ready', `Output ${existing.id}${fullScreen ? ' opened for fullscreen' : ' shown'}`, 'success'); return
     }
@@ -262,7 +275,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
   }
 
   const handleCreateForDisplays = async (displayIds: number[]) => {
-    if (!displayIds.length) { onNotify('No secondary display', 'Connect a projector or monitor first', 'warn'); return }
+    if (!displayIds.length) { await handleCreateOutput(displays.find((display) => display.isPrimary)?.id, false, activeOutputId); onNotify('No secondary display', 'Live output is open in a resizable window on the primary screen. Connect or extend a monitor for fullscreen output.', 'info'); return }
     if (window.worship?.outputs?.createForDisplays) {
       const result = await window.worship.outputs.createForDisplays(displayIds, true)
       if (Array.isArray(result?.ids)) result.ids.forEach((id: number, index: number) => onUpdateOutputConfig(id, { ...assignmentPatch(displayIds[index]), active: true }))
@@ -370,10 +383,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 onNotify('Output role changed', `Output ${output.id} is now ${role}`, 'info')
               }}
             >
-              <option value="primary">Primary</option>
-              <option value="extended">Extended</option>
-              <option value="stage">Stage</option>
-              <option value="key-fill">Alpha / Key Fill</option>
+              {OUTPUT_ROLES.map((role) => <option key={role} value={role}>{outputRoleLabel(role)}</option>)}
             </select>
             <label className="output-display-label"><span>Routing enabled <input type="checkbox" checked={output.active} onClick={(event) => event.stopPropagation()} onChange={(event) => onUpdateOutputConfig(output.id, { active: event.target.checked })} /></span></label><label className="output-display-label">Display<select className="input settings-select" value={output.displayId ?? ''} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); const value = event.target.value ? Number(event.target.value) : null; if (value != null && activeOutputWindows.some((item) => item.id === output.id)) void handleAssignOutput(output.id, value); else onUpdateOutputConfig(output.id, assignmentPatch(value)) }}><option value="">Automatic / current</option>{displays.map((display) => <option key={display.id} value={display.id}>{display.label}</option>)}</select></label>
             <div className="toolbar-inline settings-window-actions">
@@ -420,6 +430,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
           <h3>Detected Displays</h3>
           <small>{displays.length} display(s) found{isBrowser ? ' · browser preview' : ' · native pixel resolution'}</small>
         </div>
+        {!isBrowser && !displays.some((display) => !display.isPrimary) && <p className="settings-browser-note">No secondary display detected. The live output uses a resizable window on the primary screen. Connect a monitor and set your operating system to extend displays.</p>}
         {displays.length === 0 ? (
           <div style={{ padding: '12px 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
             No displays detected. Make sure your monitors are connected.
@@ -513,6 +524,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 >
                   Show
                 </button>
+                <button className="soft-button" onClick={() => handleWindowControl(ow.id, 'minimize')}>Minimize</button>
                 <button
                   className="soft-button"
                   onClick={() => handleWindowControl(ow.id, 'toggle-fullscreen')}
@@ -816,7 +828,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
 
       <section className="panel settings-stage-layout settings-card-group" id="settings-stage-layout" data-settings-section="stage-layout">
         <div className="panel-header"><h3>Stage Display Layout</h3><small>Output 3 · stage-only content</small></div>
-        <p className="settings-stage-description">Choose the information shown to musicians and operators. These fields are sent only to outputs assigned the Stage role.</p>
+        <p className="settings-stage-description">Choose the information shown to musicians and operators. These fields are sent only to Stage and Confidence outputs; audience, Stream and Lobby outputs never receive stage notes or messages.</p>
         <div className="settings-stage-toggles">
           {([
             ['showCurrent', 'Current lyrics / slide'], ['showChords', 'Song chords'], ['showNext', 'Next cue'], ['showNotes', 'Cue notes'],
@@ -1018,6 +1030,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
         <div className="panel-header">
           <h3>About WorshipPresenter</h3>
           <small>Application Information</small>
+          <button className="soft-button" onClick={() => { void exportDiagnostics() }}>Export diagnostics</button>
         </div>
         <div className="about-content">
           <div className="about-info-grid">

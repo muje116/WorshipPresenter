@@ -20,10 +20,15 @@ const presentationRepository_1 = require("./presentationRepository");
 const crypto_1 = require("crypto");
 const projectBundle_1 = require("./projectBundle");
 const osc_1 = require("./osc");
+const diagnostics_1 = require("../shared/diagnostics");
+const pdfAssets_1 = require("./pdfAssets");
+const dmx_1 = require("./dmx");
 const midi_1 = require("./midi");
 const path_1 = __importDefault(require("path"));
 const mediaPaths_1 = require("./mediaPaths");
 const displays_1 = require("../shared/displays");
+const outputRoles_1 = require("../shared/outputRoles");
+const liveSources_1 = require("../shared/liveSources");
 const fs_1 = __importDefault(require("fs"));
 const https_1 = __importDefault(require("https"));
 let outputWindows = [];
@@ -32,6 +37,7 @@ let ipcRegistered = false;
 let activeRemoteProjectId = null;
 const outputStateCache = new Map();
 const lockedOutputIds = new Set();
+const sourceFrames = new Map();
 let latestAudienceState = null;
 const ndiUnavailableReason = 'Native NDI output is not available in this build because no NDI SDK adapter is installed.';
 let overrideAction = null;
@@ -70,10 +76,24 @@ function registerOutputWindows(windows) {
 function registerOperatorWindow(window) {
     operatorWindow = window;
 }
+function emitOutputState(outId, target, state) {
+    const payload = { outputId: outId, state, sentAt: Date.now() };
+    if (target && !target.isDestroyed())
+        target.webContents.send('output-state', payload);
+    if (operatorWindow && !operatorWindow.isDestroyed() && operatorWindow !== target)
+        operatorWindow.webContents.send('output-state', payload);
+}
 function setupIPC() {
     if (ipcRegistered)
         return;
     ipcRegistered = true;
+    electron_1.ipcMain.handle('clipboard.writeText', async (event, text) => {
+        if (!operatorWindow || operatorWindow.isDestroyed() || event.sender !== operatorWindow.webContents)
+            throw new Error('Clipboard access requires the operator window.');
+        if (typeof text !== 'string' || !text.length || text.length > 100000)
+            throw new Error('Clipboard text is invalid or too large.');
+        electron_1.clipboard.writeText(text);
+    });
     // ── Versioned projects, playlists, cues, and scene editing ──────────────────
     electron_1.ipcMain.handle('projects.list', async () => (0, presentationRepository_1.listProjects)());
     electron_1.ipcMain.handle('projects.create', async (_ev, args) => {
@@ -83,6 +103,8 @@ function setupIPC() {
         return (0, presentationRepository_1.getProjectWorkspace)(Number(projectId));
     });
     electron_1.ipcMain.handle('projects.getTheme', async (_ev, projectId) => (0, presentationRepository_1.getProjectTheme)(Number(projectId)));
+    electron_1.ipcMain.handle('projects.getAutomation', async (_ev, projectId) => (0, presentationRepository_1.getProjectAutomation)(Number(projectId)));
+    electron_1.ipcMain.handle('projects.saveAutomation', async (_ev, args) => trackProjectEdit(Number(args.projectId), 'Update automation schedule', () => (0, presentationRepository_1.saveProjectAutomation)(Number(args.projectId), args.config)));
     electron_1.ipcMain.handle('projects.saveTheme', async (_ev, args) => trackProjectEdit(Number(args.projectId), 'Update project theme', () => (0, presentationRepository_1.saveProjectTheme)(Number(args.projectId), args.theme || {})));
     electron_1.ipcMain.handle('projects.history.getStatus', async (_ev, projectId) => (0, presentationRepository_1.getProjectHistoryStatus)(Number(projectId)));
     electron_1.ipcMain.handle('projects.history.undo', async (_ev, projectId) => (0, presentationRepository_1.undoProjectHistory)(Number(projectId)));
@@ -158,6 +180,7 @@ function setupIPC() {
         assertOperatorSender(event);
         return (0, osc_1.sendOscFeedbackTest)();
     });
+    electron_1.ipcMain.handle('devices.dmx.send', async (event, payload) => { assertOperatorSender(event); return (0, dmx_1.sendDmx)(payload); });
     electron_1.ipcMain.handle('devices.midi.getConfig', async (event) => {
         assertOperatorSender(event);
         return (0, midi_1.readMidiInputConfig)();
@@ -166,6 +189,8 @@ function setupIPC() {
         assertOperatorSender(event);
         return (0, midi_1.writeMidiInputConfig)(payload);
     });
+    electron_1.ipcMain.handle('devices.midi.output.getConfig', async (event) => { assertOperatorSender(event); return (0, midi_1.readMidiOutputConfig)(); });
+    electron_1.ipcMain.handle('devices.midi.output.configure', async (event, payload) => { assertOperatorSender(event); return (0, midi_1.writeMidiOutputConfig)(payload); });
     electron_1.ipcMain.handle('devices.midi.triggerAction', async (event, rawAction) => {
         assertOperatorSender(event);
         if (!(0, midi_1.isApprovedMidiAction)(rawAction))
@@ -448,6 +473,29 @@ function setupIPC() {
     // ── App Info ───────────────────────────────────────────────────────────────
     electron_1.ipcMain.handle('app.getVersion', async () => {
         return electron_1.app.getVersion();
+    });
+    electron_1.ipcMain.handle('pdf.asset', async (event, input) => {
+        assertOperatorSender(event);
+        return (0, pdfAssets_1.readPdfAsset)(path_1.default.join(electron_1.app.getAppPath(), 'dist', 'renderer', 'app'), input?.category, input?.name);
+    });
+    electron_1.ipcMain.handle('diagnostics.export', async (event, input) => {
+        assertOperatorSender(event);
+        const data = (0, diagnostics_1.buildDiagnostics)(input && typeof input === 'object' ? input : {});
+        const choice = await electron_1.dialog.showSaveDialog({ title: 'Export diagnostics', defaultPath: path_1.default.join(electron_1.app.getPath('downloads'), 'worship-presenter-diagnostics.json'), filters: [{ name: 'JSON', extensions: ['json'] }] });
+        if (choice.canceled || !choice.filePath)
+            return null;
+        const temporary = `${choice.filePath}.${(0, crypto_1.randomUUID)()}.tmp`;
+        try {
+            fs_1.default.writeFileSync(temporary, JSON.stringify(data, null, 2), { encoding: 'utf8', flag: 'wx' });
+            fs_1.default.renameSync(temporary, choice.filePath);
+        }
+        finally {
+            try {
+                fs_1.default.rmSync(temporary, { force: true });
+            }
+            catch { /* optional cleanup */ }
+        }
+        return choice.filePath;
     });
     electron_1.ipcMain.handle('app.getInfo', async () => {
         return {
@@ -934,7 +982,7 @@ function setupIPC() {
                         ? { ...baseState, mode: 'logo', slideTitle: 'Church Logo' }
                         : { ...baseState, mode: undefined };
                 (0, osc_1.sendOscOutputFeedback)(outId, state);
-                w.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() });
+                emitOutputState(outId, w, state);
             });
         }
         if (action === 'FADE_TO_BLACK') {
@@ -945,7 +993,7 @@ function setupIPC() {
                 const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle' };
                 const state = { ...baseState, mode: 'fade-to-black' };
                 (0, osc_1.sendOscOutputFeedback)(outId, state);
-                output.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() });
+                emitOutputState(outId, output, state);
                 try {
                     (0, sync_1.broadcastState)({ outId, state });
                 }
@@ -964,7 +1012,7 @@ function setupIPC() {
                     const baseState = outputStateCache.get(outId) || { slideTitle: 'Idle' };
                     const state = { ...baseState, mode: 'black' };
                     (0, osc_1.sendOscOutputFeedback)(outId, state);
-                    output.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() });
+                    emitOutputState(outId, output, state);
                     try {
                         (0, sync_1.broadcastState)({ outId, state });
                     }
@@ -1060,7 +1108,7 @@ function setupIPC() {
         if (target && !target.isDestroyed()) {
             (0, windowManager_1.markOutputStateSent)(outId);
             (0, osc_1.sendOscOutputFeedback)(outId, visibleState);
-            target.webContents.send('output-state', { outputId: outId, state: visibleState, sentAt: Date.now() });
+            emitOutputState(outId, target, visibleState);
         }
         try {
             (0, sync_1.broadcastState)({ outId, state: visibleState });
@@ -1076,23 +1124,83 @@ function setupIPC() {
             return;
         let cached = outputStateCache.get(outId);
         if (!cached) {
-            const source = latestAudienceState || [...outputStateCache.values()].reverse().find((item) => item?.role !== 'stage' && item?.slideTitle && item.slideTitle !== 'Idle');
+            const source = latestAudienceState || [...outputStateCache.values()].reverse().find((item) => !(0, outputRoles_1.isStageOutputRole)(item?.role) && item?.slideTitle && item.slideTitle !== 'Idle');
             const config = (0, presentationRepository_1.getOutputConfigs)().find((item) => item.id === outId);
-            const role = config?.role === 'stage' ? 'stage' : config?.role === 'key-fill' ? 'key-fill' : 'audience';
+            const role = (0, outputRoles_1.normalizeOutputRole)(config?.role, outId === 3 ? 'stage' : 'primary');
             cached = source ? { ...source, role, geometry: { aspectRatio: config?.aspectRatio || '16:9', overscanPercent: config?.overscanPercent || 0, resolution: config?.resolution || '1920x1080' } } : { slideTitle: 'Idle', role };
-            if (role === 'stage' && source) {
+            if ((0, outputRoles_1.isStageOutputRole)(role) && source) {
                 const passage = source.scene?.metadata?.generatedBy === 'scripture' ? source.scene.layers?.flatMap((layer) => layer.elements || []).filter((element) => element.type === 'scripture' && element.name !== 'Reference').map((element) => String(element.content?.text || '')).join('\n') : '';
                 cached.stage = source.stage || { currentText: passage ? `${source.slideTitle || ''}\n${passage}` : source.slideTitle || '' };
             }
-            if (role !== 'stage') {
+            if (!(0, outputRoles_1.isStageOutputRole)(role)) {
                 delete cached.stage;
                 delete cached.stageLayout;
             }
+            delete cached.routedSource;
         }
         const state = overrideAction === 'BLACK' ? { ...cached, mode: 'black' } : overrideAction === 'LOGO' ? { ...cached, mode: 'logo', slideTitle: 'Church Logo' } : cached;
-        target.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() });
+        emitOutputState(outId, target, state);
+        const frame = sourceFrames.get(outId)?.frame;
+        if (frame && cached.routedSource?.id === frame.sourceId && !lockedOutputIds.has(outId))
+            target.webContents.send('source-frame', frame);
     });
     // State updates to outputs (operator can push a new slide state)
+    electron_1.ipcMain.handle('sources.listScreens', async (event) => {
+        assertOperatorSender(event);
+        const sources = await electron_1.desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false });
+        return sources.map((source) => ({ id: source.id, name: source.name }));
+    });
+    electron_1.ipcMain.on('sources.route', (event, payload) => {
+        if (!operatorWindow || operatorWindow.isDestroyed() || event.sender !== operatorWindow.webContents)
+            return;
+        const outId = Number(payload?.outId), source = payload?.source;
+        if (!Number.isSafeInteger(outId) || outId < 1 || outId > 64)
+            return;
+        if (source !== null && (!source || !['camera', 'screen', 'network'].includes(source.kind) || !source.id || source.id.length > 200 || typeof source.label !== 'string'))
+            return;
+        if (source?.kind === 'network') {
+            try {
+                source.url = (0, liveSources_1.normalizeNetworkSource)(source.url);
+            }
+            catch {
+                return;
+            }
+        }
+        if (source && source.layout !== 'pip')
+            source.layout = 'full';
+        const config = (0, presentationRepository_1.getOutputConfigs)().find((item) => item.id === outId);
+        const previous = outputStateCache.get(outId);
+        const state = { ...(previous || { slideTitle: 'Idle', role: (0, outputRoles_1.normalizeOutputRole)(config?.role, outId === 3 ? 'stage' : 'primary') }), routedSource: source };
+        outputStateCache.set(outId, state);
+        if (previous?.routedSource?.id !== source?.id)
+            sourceFrames.delete(outId);
+        if (lockedOutputIds.has(outId))
+            return;
+        const target = (0, windowManager_1.getOutputWindows)().get(outId);
+        emitOutputState(outId, target, state);
+        try {
+            (0, sync_1.broadcastState)({ outId, state });
+        }
+        catch { /* remote not running */ }
+    });
+    electron_1.ipcMain.on('sources.frame', (event, frame) => {
+        if (!operatorWindow || operatorWindow.isDestroyed() || event.sender !== operatorWindow.webContents || !(0, liveSources_1.validSourceFrame)(frame))
+            return;
+        const route = outputStateCache.get(frame.outputId)?.routedSource;
+        if (!route || route.id !== frame.sourceId || route.kind === 'network' || lockedOutputIds.has(frame.outputId))
+            return;
+        const previous = sourceFrames.get(frame.outputId);
+        if (previous && frame.sentAt - previous.at < 70)
+            return;
+        sourceFrames.set(frame.outputId, { at: frame.sentAt, frame });
+        const target = (0, windowManager_1.getOutputWindows)().get(frame.outputId);
+        if (target && !target.isDestroyed())
+            target.webContents.send('source-frame', frame);
+        try {
+            (0, sync_1.broadcastSourceFrame)(frame);
+        }
+        catch { /* remote not running */ }
+    });
     electron_1.ipcMain.on('output-set-state', (_ev, payload) => {
         if (!payload || !Number.isSafeInteger(Number(payload.outId)) || !payload.state)
             return;
@@ -1101,8 +1209,11 @@ function setupIPC() {
         const target = windows.get(outId);
         if (target && !target.isDestroyed() && target.webContents.id === _ev?.sender?.id)
             return;
+        const priorSource = outputStateCache.get(outId)?.routedSource;
+        if (priorSource && !Object.prototype.hasOwnProperty.call(payload.state, 'routedSource'))
+            payload.state = { ...payload.state, routedSource: priorSource };
         outputStateCache.set(outId, payload.state);
-        if (payload.state.role !== 'stage' && payload.state.slideTitle && payload.state.slideTitle !== 'Idle')
+        if (!(0, outputRoles_1.isStageOutputRole)(payload.state.role) && payload.state.slideTitle && payload.state.slideTitle !== 'Idle')
             latestAudienceState = payload.state;
         if (lockedOutputIds.has(outId))
             return;
@@ -1114,7 +1225,7 @@ function setupIPC() {
                 : payload.state;
         if (target && !target.isDestroyed()) {
             (0, osc_1.sendOscOutputFeedback)(outId, state);
-            target.webContents.send('output-state', { outputId: outId, state, sentAt: Date.now() });
+            emitOutputState(outId, target, state);
         }
         try {
             (0, sync_1.broadcastState)({ outId, state });
@@ -1127,9 +1238,9 @@ function setupIPC() {
     electron_1.ipcMain.on('output-set-overlay-state', (_ev, payload) => {
         const existingState = outputStateCache.get(payload.outId) || { slideTitle: 'Idle' };
         const outputRole = existingState.role || payload.role || 'audience';
-        if (existingState.role === 'stage' || payload.role === 'stage' || outputRole === 'stage')
+        if ((0, outputRoles_1.isStageOutputRole)(existingState.role) || (0, outputRoles_1.isStageOutputRole)(payload.role) || (0, outputRoles_1.isStageOutputRole)(outputRole))
             return;
-        const allowedOverlayKeys = ['announcementText', 'propsText', 'propsImagePath', 'lowerThirdText', 'lowerThirdImagePath', 'alertText'];
+        const allowedOverlayKeys = ['announcementText', 'announcementImagePath', 'propsText', 'propsImagePath', 'lowerThirdText', 'lowerThirdImagePath', 'alertText', 'alertImagePath'];
         const overlayUpdates = {};
         for (const key of allowedOverlayKeys) {
             const value = payload.overlays?.[key];
@@ -1157,7 +1268,7 @@ function setupIPC() {
                 : state;
         if (target && !target.isDestroyed()) {
             (0, osc_1.sendOscOutputFeedback)(payload.outId, visibleState);
-            target.webContents.send('output-state', { outputId: payload.outId, state: visibleState, sentAt: Date.now() });
+            emitOutputState(payload.outId, target, visibleState);
         }
         try {
             (0, sync_1.broadcastState)({ outId: payload.outId, state: visibleState });

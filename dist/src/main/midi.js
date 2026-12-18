@@ -7,9 +7,12 @@ exports.isApprovedMidiAction = isApprovedMidiAction;
 exports.normalizeMidiInputConfig = normalizeMidiInputConfig;
 exports.readMidiInputConfig = readMidiInputConfig;
 exports.writeMidiInputConfig = writeMidiInputConfig;
+exports.readMidiOutputConfig = readMidiOutputConfig;
+exports.writeMidiOutputConfig = writeMidiOutputConfig;
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const electron_1 = require("electron");
+const midiOutput_1 = require("../shared/midiOutput");
 const DEFAULT_MIDI_INPUT_CONFIG = {
     enabled: false,
     deviceId: '',
@@ -69,6 +72,23 @@ function writeMidiInputConfig(value) {
     const config = normalizeMidiInputConfig(value);
     const target = midiInputConfigPath();
     const temporary = `${target}.tmp`;
+    fs_1.default.mkdirSync(path_1.default.dirname(target), { recursive: true });
+    fs_1.default.writeFileSync(temporary, JSON.stringify(config, null, 2), 'utf8');
+    fs_1.default.renameSync(temporary, target);
+    return config;
+}
+const midiOutputConfigPath = () => path_1.default.join(electron_1.app.getPath('userData'), 'midi-output.json');
+function readMidiOutputConfig() {
+    try {
+        return (0, midiOutput_1.normalizeMidiOutputConfig)(JSON.parse(fs_1.default.readFileSync(midiOutputConfigPath(), 'utf8')));
+    }
+    catch {
+        return { ...midiOutput_1.DEFAULT_MIDI_OUTPUT_CONFIG, message: { ...midiOutput_1.DEFAULT_MIDI_OUTPUT_CONFIG.message } };
+    }
+}
+function writeMidiOutputConfig(value) {
+    const config = (0, midiOutput_1.normalizeMidiOutputConfig)(value);
+    const target = midiOutputConfigPath(), temporary = `${target}.tmp`;
     fs_1.default.mkdirSync(path_1.default.dirname(target), { recursive: true });
     fs_1.default.writeFileSync(temporary, JSON.stringify(config, null, 2), 'utf8');
     fs_1.default.renameSync(temporary, target);

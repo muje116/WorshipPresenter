@@ -5,14 +5,22 @@ exports.startMidiInput = startMidiInput;
 exports.stopMidiInput = stopMidiInput;
 exports.getMidiInputStatus = getMidiInputStatus;
 exports.subscribeMidiInputStatus = subscribeMidiInputStatus;
+exports.subscribeMidiTimecode = subscribeMidiTimecode;
+const timecode_1 = require("../../../shared/timecode");
+const midiAccess_1 = require("./midiAccess");
 let access = null;
 let activeInput = null;
 let activeConfig = null;
+let attached = false;
+let inputOpening = false;
 let actionHandler = null;
 let status = { supported: false, active: false, deviceId: '', deviceName: '', inputCount: 0 };
 const statusSubscribers = new Set();
 const controlChangePressed = new Set();
 const lastTriggeredAt = new Map();
+const timecodeDecoder = new timecode_1.MidiTimecodeDecoder();
+const timecodeSubscribers = new Set();
+let latestTimecode = null;
 function publishStatus(next) {
     status = next;
     statusSubscribers.forEach((subscriber) => subscriber({ ...next }));
@@ -28,7 +36,18 @@ function matches(mapping, messageType, channel, number) {
     return mapping.messageType === messageType && mapping.number === number && (mapping.channel === 0 || mapping.channel === channel);
 }
 function dispatchMessage(data) {
-    if (!activeConfig || !actionHandler || data.length < 2)
+    if (!activeConfig || data.length < 2)
+        return;
+    if (data[0] === 0xf1 || data[0] === 0xf0) {
+        const frame = timecodeDecoder.decode(data);
+        if (frame) {
+            latestTimecode = frame;
+            timecodeSubscribers.forEach((listener) => listener(frame));
+        }
+        ;
+        return;
+    }
+    if (!actionHandler)
         return;
     const statusByte = data[0] & 0xff;
     if (statusByte >= 0xf0)
@@ -82,7 +101,7 @@ function dispatchMessage(data) {
     }
 }
 async function attachConfiguredInput() {
-    if (!access || !activeConfig?.enabled)
+    if (!access || !activeConfig?.enabled || inputOpening)
         return;
     const nextInput = access.inputs.get(activeConfig.deviceId);
     if (!nextInput || nextInput.state === 'disconnected') {
@@ -94,8 +113,11 @@ async function attachConfiguredInput() {
     }
     if (activeInput && activeInput.id !== nextInput.id)
         activeInput.onmidimessage = null;
+    inputOpening = true;
     try {
         await nextInput.open?.();
+        if (!activeConfig?.enabled || access.inputs.get(activeConfig.deviceId) !== nextInput)
+            return;
         nextInput.onmidimessage = (event) => dispatchMessage(event.data);
         activeInput = nextInput;
         publishStatus({ supported: true, active: true, deviceId: nextInput.id, deviceName: nextInput.name || activeConfig.deviceName || 'MIDI input', inputCount: availableInputs().length });
@@ -104,6 +126,9 @@ async function attachConfiguredInput() {
         activeInput = null;
         publishStatus({ supported: true, active: false, deviceId: activeConfig.deviceId, deviceName: activeConfig.deviceName, inputCount: availableInputs().length, error: String(error) });
         throw error;
+    }
+    finally {
+        inputOpening = false;
     }
 }
 function handleAccessStateChange() {
@@ -124,15 +149,18 @@ function handleAccessStateChange() {
     void attachConfiguredInput().catch(() => undefined);
 }
 async function requestMidiInputs() {
-    const navigatorObject = globalThis.navigator;
-    const request = navigatorObject?.requestMIDIAccess;
-    if (typeof request !== 'function') {
-        publishStatus({ ...status, supported: false, active: false, error: 'Web MIDI is unavailable in this app or system.' });
-        throw new Error('Web MIDI is unavailable in this app or system.');
+    try {
+        if (!access) {
+            access = await (0, midiAccess_1.requestMidiAccess)();
+            if (!attached) {
+                (0, midiAccess_1.subscribeMidiAccessState)(handleAccessStateChange);
+                attached = true;
+            }
+        }
     }
-    if (!access) {
-        access = await request.call(navigatorObject, { sysex: false });
-        access.onstatechange = handleAccessStateChange;
+    catch (error) {
+        publishStatus({ ...status, supported: false, active: false, error: String(error) });
+        throw error;
     }
     const inputs = availableInputs();
     publishStatus({ supported: true, active: status.active, deviceId: status.deviceId, deviceName: status.deviceName, inputCount: inputs.length });
@@ -143,8 +171,6 @@ async function startMidiInput(config, onAction) {
         throw new Error('Save an enabled MIDI input configuration before starting.');
     if (!config.deviceId)
         throw new Error('Choose a MIDI input device before starting.');
-    if (!config.mappings.length)
-        throw new Error('Add at least one MIDI mapping before starting.');
     if (activeInput) {
         activeInput.onmidimessage = null;
         await activeInput.close?.().catch(() => undefined);
@@ -153,6 +179,8 @@ async function startMidiInput(config, onAction) {
     controlChangePressed.clear();
     lastTriggeredAt.clear();
     activeConfig = config;
+    timecodeDecoder.reset();
+    latestTimecode = null;
     actionHandler = onAction;
     await requestMidiInputs();
     await attachConfiguredInput();
@@ -168,6 +196,8 @@ async function stopMidiInput() {
         await input.close?.().catch(() => undefined);
     }
     activeConfig = null;
+    timecodeDecoder.reset();
+    latestTimecode = null;
     actionHandler = null;
     controlChangePressed.clear();
     lastTriggeredAt.clear();
@@ -180,3 +210,5 @@ function subscribeMidiInputStatus(subscriber) {
     subscriber({ ...status });
     return () => statusSubscribers.delete(subscriber);
 }
+function subscribeMidiTimecode(listener) { timecodeSubscribers.add(listener); if (latestTimecode)
+    listener(latestTimecode); return () => timecodeSubscribers.delete(listener); }

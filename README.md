@@ -6,7 +6,7 @@ It provides operator controls for songs, scripture, media, display routing, and 
 ## Highlights
 
 - Ribbon-first operator UI with contextual tools and always-available output actions.
-- Live presentation workflow: `Preview -> Live` with `BLACK`, `LOGO`, and `CLEAR`.
+- Live presentation workflow: `Preview -> Live` with `BLACK`, `LOGO`, `CLEAR`, and clean End Live standby.
 - Song and slide editors with sequence management, multi-layer composition, styling, and image/video backgrounds.
 - Scripture picker with instant reference/text search, translation switching, chapter browsing, multi-verse selection, and send-to-live.
 - Live Scripture: microphone transcription, spoken reference and quotation detection, automatic display, and locally saved service notes.
@@ -65,7 +65,7 @@ npm audit --omit=dev
 npm run preview
 ```
 
-Open the printed URL. The preview opens Live Scripture and supports manual verse detection and notes, media import (25 MB per file), slide drafts and custom themes. Browser files, drafts and themes are stored locally when IndexedDB is available; this is separate from desktop SQLite. Desktop-only controls, local Whisper, and physical outputs require Electron; browser speech uses the system default microphone and may send audio to the browser speech provider. `npm run test:browser` runs the browser smoke test; install Playwright Chromium with `npx playwright install chromium` if it is not already available.
+Open the printed URL. The preview opens Live Scripture and supports manual verse detection and notes, media import (25 MB per file), slide drafts and custom themes. Browser files, drafts and themes are stored locally when IndexedDB is available; this is separate from desktop SQLite. Desktop-only controls, local Whisper, and physical outputs require Electron; browser speech uses the system default microphone and may send audio to the browser speech provider. `npm run test:browser` runs the HTTP and Electron-style `file://` renderer smoke tests; install Playwright Chromium with `npx playwright install chromium` if it is not already available. The file-mode test simulates the Electron asset bridge; actual Electron installation and hardware remain separate release gates.
 
 ## Core Workspaces
 
@@ -74,6 +74,9 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 - Service order list (drag reorder, current/next indicators).
 - Preview and Live monitor cards.
 - Output preview matrix with quick status.
+- Start up to four camera previews; route camera, screen, HTTP(S) network or generated solid/gradient/color-bar/grid sources independently to outputs in full-frame or picture-in-picture mode. Adjust geometry, opacity, fit and above/behind-slide stacking; routed sources appear in output multiview tiles. HTTP network media may be blocked by mixed-content rules on HTTPS browser previews.
+- Generated sources can react to opt-in audio input. Start/stop it explicitly in Console; only normalized amplitude is shared with routed native/browser/paired outputs, never audio samples. Sensitivity and smoothing are configurable; reduced-motion preferences suppress reactive scaling.
+- Browser-only selected-output recording: choose the matching output tab in the sharing prompt, then stop/download a silent WebM/MP4. Recording is capped at 60 minutes/500 MB.
 
 ### 2. Library
 
@@ -111,14 +114,25 @@ Open the printed URL. The preview opens Live Scripture and supports manual verse
 
 ### 7. Settings
 
-- Grouped displays, routing/windows, canvas/geometry, stage display, branding and workspace controls.
-- Output role cards (Primary/Extended/Stage).
+- Grouped displays, routing/windows, canvas/geometry, stage display, branding and workspace controls. In the desktop app, detected secondary screens open as live outputs; set the operating system to **extend** (not mirror) displays. With no secondary screen, the audience output opens as a resizable primary-screen window. If a projector disconnects, its output is recovered windowed on the primary screen. Use the window title bar or **Settings → Routing & Windows** to show, minimize, resize, fullscreen or close it; opening an output again restores the current live feed. Video and lower thirds use the same live compositor in either placement.
+- Output roles: Primary, Extended, Stage, Alpha/Key Fill, Stream, Lobby and Confidence. Confidence follows stage privacy.
+- **About → Export diagnostics** downloads a bounded report without raw errors, tokens, audio, transcripts, project names or media paths.
 - Custom theme presets, overscan, and NDI status (native adapter required).
 
 ### 8. Slide Designer
 
 - Compose text, scripture, images, videos, shapes and overlays on visible layers.
-- Preview/send live through the same compositor; save project scenes or browser drafts.
+- Preview/send live through the same compositor; save project scenes or browser drafts. Grouped overlays, keyboard movement/selection and slide preview/live/end actions are supported.
+- Apply repeatable ordered visual effects (brightness, contrast, saturation, hue, blur, grayscale, sepia, invert and opacity). Image/video elements accept 3D `.cube` LUTs (2–33) with strength; native files are read through a bounded canvas-safe bridge (100 MB), and remote media must allow CORS. LUT processing is capped at 1280×720 for stills and 960×540 at 24 fps for video.
+- Export a silent scene video (text, shapes, images and video) for 1–300 seconds, including ordered filters and media LUTs; rich inline styling and audio-inclusive/advanced rendered export are not supported.
+- Import PDF pages as slide images or basic PowerPoint `.pptx` text and embedded images as editable scenes (up to 50 MB / 200 slides). Legacy `.ppt`, animations, transitions, charts and embedded media are not imported.
+
+### 9. Automation
+
+- Save macros and timers, edit cue actions, and configure OSC, MIDI input/output and Art-Net UDP DMX actions. MIDI input is started manually in Automation; MIDI quarter-frame/full-frame timecode can auto-start or synchronize timelines at 24/25/29.97 drop-frame/30 fps.
+- Paired remote roles support operator playlist/preview/live controls, stage timer/notes and read-only monitor multiview/health. LAN access is opt-in and unencrypted; use a trusted network.
+- Calendar events fire once with a 60-second grace period; events older than that are marked missed, not replayed. Timelines execute ordered macro offsets while the operator app remains open, even when switching workspaces.
+- Build the Stream Deck SDK 2 plugin with `npm run streamdeck:package`; see [the integration guide](integrations/streamdeck/README.md) for installation and token setup. Physical MIDI, DMX and Stream Deck acceptance remains separate.
 
 ## Notification System
 
@@ -177,7 +191,7 @@ Primary fonts:
 
 ## Production readiness
 
-See [the production-readiness audit](docs/PRODUCTION_READINESS_AUDIT.md) for completed work, known limitations, release gates, and the prioritized plan. The [feature-parity roadmap](docs/FEATURE_PARITY_IMPLEMENTATION_PLAN.md) tracks broader hardware and integration work.
+See [the production-readiness audit](docs/PRODUCTION_READINESS_AUDIT.md) for completed work, known limitations, release gates, and the prioritized plan. The [feature-parity roadmap](docs/FEATURE_PARITY_IMPLEMENTATION_PLAN.md) tracks broader hardware and integration work; the [release acceptance runbook](docs/RELEASE_ACCEPTANCE_RUNBOOK.md) records the remaining OS/device/signing evidence.
 
 ## Roadmap Suggestions
 
